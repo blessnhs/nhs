@@ -1,3 +1,8 @@
+/**
+ *  파일 : MODULE/ftp.h
+ *
+ *  전체 기능 : FTP 클라이언트(ftp.c)의 명령 이름, 크기, 함수
+ */
 #ifndef __FTP_H__
 #define __FTP_H__
 

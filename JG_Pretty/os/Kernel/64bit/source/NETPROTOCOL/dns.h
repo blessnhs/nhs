@@ -1,3 +1,8 @@
+/**
+ *  파일 : NETPROTOCOL/dns.h
+ *
+ *  전체 기능 : DNS 묶음의 모양과 기억한 주소 목록, dns.c의 함수
+ */
 #ifndef _DNS_H
 #define _DNS_H
 

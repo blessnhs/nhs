@@ -176,7 +176,7 @@ static void uhci_updateFrameList(uhci_t* u)
  *  콜스택 : 부트로더 → START → Main() → (태스크) usb_pollInterruptTransfers() → usb_pollTransfer() → [USB_UHCI] uhci_pollDisk() → uhci_start() → uhci_initHC() → uhci_resetHC()
  *           또는 드라이버(.sys) → [gs_jgExports] dk_JgUsbBulk() → [USB_UHCI] uhci_pollDisk() → uhci_start() → uhci_initHC() → uhci_resetHC()
  *  호출하는 곳 : uhci_initHC()
- *  호출하는 함수 : WaitUsingDirectPIT(), printf(), pci_configRead(), OutPortWord, Sleep(), InPortWord, hc_constructRootPorts(), pci_configWrite_word(), AllocateMemory(), usb_allocAligned() 외 6개
+ *  호출하는 함수 : printf(), WaitUsingDirectPIT(), pci_configRead(), OutPortWord, Sleep(), InPortWord, hc_constructRootPorts(), pci_configWrite_word(), AllocateMemory(), usb_allocAligned() 외 6개
  */
 static void uhci_resetHC(uhci_t* u)
 {
@@ -339,7 +339,7 @@ static void uhci_enablePorts(uhci_t* u)
  *  콜스택 : 부트로더 → START → Main() → (태스크) usb_pollInterruptTransfers() → usb_pollTransfer() → [USB_UHCI] uhci_pollDisk() → uhci_portCheck() → uhci_resetPort()
  *           또는 드라이버(.sys) → [gs_jgExports] dk_JgUsbBulk() → [USB_UHCI] uhci_pollDisk() → uhci_portCheck() → uhci_resetPort()
  *  호출하는 곳 : uhci_portCheck()
- *  호출하는 함수 : WaitUsingDirectPIT(), printf(), OutPortWord, usb_delayMs(), InPortWord
+ *  호출하는 함수 : printf(), WaitUsingDirectPIT(), OutPortWord, usb_delayMs(), InPortWord
  */
 static void uhci_resetPort(uhci_t* u, uint8_t port)
 {

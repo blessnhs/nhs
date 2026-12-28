@@ -119,6 +119,7 @@ typedef struct
     uint32_t next;
 
     // TD CONTROL AND STATUS  (DWORD 1)
+    // [비트] 비트 필드: 이름 뒤의 수는 그 값이 차지하는 비트 수다 (아래 비트부터 차례로)
     uint32_t actualLength      : 11; //  0-10
     uint32_t reserved1         :  5; // 11-15
     uint32_t reserved2         :  1; //    16
@@ -138,6 +139,7 @@ typedef struct
 
     // TD TOKEN  (DWORD 2)
     uint8_t PacketID;                //  0-7
+    // [비트] 비트 필드(이름과 비트 번호, 비트 0이 가장 아래): deviceAddress 0~6, endpoint 7~10, dataToggle 11, maxLength 13~23
     uint32_t deviceAddress     :  7; //  8-14
     uint32_t endpoint          :  4; // 15-18
     uint32_t dataToggle        :  1; //    19

@@ -26,6 +26,7 @@ typedef struct tagFIS_REG_H2D
     // DWORD 0
     BYTE    fis_type;   // FIS_TYPE_REG_H2D
 
+    // [비트] 비트 필드(이름과 비트 번호, 비트 0이 가장 아래): pmport 0~3, c 7
     BYTE    pmport:4;   // Port multiplier
     BYTE    rsv0:3;     // Reserved
     BYTE    c:1;        // 1: Command, 0: Control
@@ -61,6 +62,7 @@ typedef struct tagFIS_REG_D2H
     // DWORD 0
     BYTE    fis_type;    // FIS_TYPE_REG_D2H
 
+    // [비트] 비트 필드(이름과 비트 번호, 비트 0이 가장 아래): pmport 0~3, i 6
     BYTE    pmport:4;    // Port multiplier
     BYTE    rsv0:2;      // Reserved
     BYTE    i:1;         // Interrupt bit
@@ -96,6 +98,7 @@ typedef struct tagFIS_DATA
     // DWORD 0
     BYTE    fis_type;   // FIS_TYPE_DATA
 
+    // [비트] 비트 필드(이름과 비트 번호, 비트 0이 가장 아래): pmport 0~3
     BYTE    pmport:4;   // Port multiplier
     BYTE    rsv0:4;     // Reserved
 
@@ -111,6 +114,7 @@ typedef struct tagFIS_PIO_SETUP
     // DWORD 0
     BYTE    fis_type;   // FIS_TYPE_PIO_SETUP
 
+    // [비트] 비트 필드(이름과 비트 번호, 비트 0이 가장 아래): pmport 0~3, d 5, i 6
     BYTE    pmport:4;   // Port multiplier
     BYTE    rsv0:1;     // Reserved
     BYTE    d:1;        // Data transfer direction, 1 - device to host
@@ -150,6 +154,7 @@ typedef struct tagFIS_DMA_SETUP
     // DWORD 0
     BYTE    fis_type;   // FIS_TYPE_DMA_SETUP
 
+    // [비트] 비트 필드(이름과 비트 번호, 비트 0이 가장 아래): pmport 0~3, d 5, i 6, a 7
     BYTE    pmport:4;   // Port multiplier
     BYTE    rsv0:1;     // Reserved
     BYTE    d:1;        // Data transfer direction, 1 - device to host
@@ -227,6 +232,8 @@ typedef volatile struct tagHBA_MEM
 typedef struct tagHBA_CMD_HEADER
 {
     // DW0
+    // [비트] 비트 필드(이름과 비트 번호, 비트 0이 가장 아래): cfl 0~4, a 5, w 6, p 7
+    //        r 0, b 1, c 2, pmp 4~7
     BYTE    cfl:5;      // Command FIS length in DWORDS, 2 ~ 16
     BYTE    a:1;        // ATAPI
     BYTE    w:1;        // Write, 1: H2D, 0: D2H
@@ -261,6 +268,7 @@ typedef struct tagHBA_PRDT_ENTRY
     DWORD   rsv0;       // Reserved
 
     // DW3
+    // [비트] 비트 필드(이름과 비트 번호, 비트 0이 가장 아래): dbc 0~21, i 31
     DWORD   dbc:22;     // Byte count, 4M max
     DWORD   rsv1:9;     // Reserved
     DWORD   i:1;        // Interrupt on completion

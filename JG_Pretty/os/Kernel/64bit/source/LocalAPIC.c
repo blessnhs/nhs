@@ -264,9 +264,11 @@ void InitializeLocalVectorTable( void )
     *( volatile DWORD* ) ( qwLocalAPICBaseAddress + APIC_REGISTER_LINT0 ) |= APIC_INTERRUPT_MASK;
     *( volatile DWORD* ) ( qwLocalAPICBaseAddress + APIC_REGISTER_LINT1 ) = APIC_TRIGGERMODE_EDGE | 
         APIC_POLARITY_ACTIVEHIGH | APIC_DELIVERYMODE_NMI;
+    // [비트] APIC_INTERRUPT_MASK 표시를 켠다 (다른 비트는 그대로)
     *( volatile DWORD* ) ( qwLocalAPICBaseAddress + APIC_REGISTER_ERROR ) |= APIC_INTERRUPT_MASK;
     *( volatile DWORD* ) ( qwLocalAPICBaseAddress + 
             APIC_REGISTER_PERFORMANCEMONITORINGCOUNTER ) |= APIC_INTERRUPT_MASK;
+    // [비트] 막기 비트(MASK)를 1로 하여 온도 센서 인터럽트를 받지 않는다
     *( volatile DWORD* ) ( qwLocalAPICBaseAddress + APIC_REGISTER_THERMALSENSOR ) |= 
         APIC_INTERRUPT_MASK;
 }

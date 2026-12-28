@@ -1,3 +1,8 @@
+/**
+ *  파일 : NETPROTOCOL/udp.h
+ *
+ *  전체 기능 : UDP 머리와 연결의 모양, udp.c와 udp6.c의 함수
+ */
 #ifndef _UDP_H
 #define _UDP_H
 

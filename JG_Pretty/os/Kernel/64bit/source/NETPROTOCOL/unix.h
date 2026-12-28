@@ -15,6 +15,11 @@
  *  You should have received a copy of the GNU General Public License
  *  along with this program.  If not, see <http://www.gnu.org/licenses/>.
  */
+/**
+ *  파일 : NETPROTOCOL/unix.h
+ *
+ *  전체 기능 : UNIX 소켓 연결의 모양과 unix.c의 함수
+ */
 
 #ifndef _UNIX_H
 #define _UNIX_H

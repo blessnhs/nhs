@@ -166,6 +166,7 @@ typedef struct
 // Endpoint Descriptor
 typedef struct
 {
+    // [비트] 비트 필드(이름과 비트 번호, 비트 0이 가장 아래): devAddr 0~6, endpNum 7~10, dir 11~12, speed 13, sKip 14, format 15, mps 16~26, ours 27~31
     volatile uint32_t devAddr :  7; // device address
     volatile uint32_t endpNum :  4; // number of endpoint
     volatile uint32_t dir     :  2; // transfer direction
@@ -184,6 +185,7 @@ typedef struct
 // Transfer Descriptor
 typedef struct
 {
+    // [비트] 비트 필드(이름과 비트 번호, 비트 0이 가장 아래): ours 0~17, bufRounding 18, direction 19~20, delayInt 21~23, toggle 24, toggleFromTD 25, errCnt 26~27, cond 28~31
     volatile uint32_t  ours               : 18;  // available
     volatile uint32_t  bufRounding        :  1;  // If the bit is 1, then the last data packet may be smaller than the defined buffer without causing an error
     volatile uint32_t  direction          :  2;  // transfer direction

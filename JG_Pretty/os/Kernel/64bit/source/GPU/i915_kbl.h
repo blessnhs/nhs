@@ -47,6 +47,7 @@
 
 /* Safe GGTT window inside BAR2/GMADR (default 128MB offset, well above GOP framebuffer) */
 #define I915_KBL_SCRATCH_VA         0x08000000ULL
+// [비트] 주소를 4096(2의 12제곱)으로 나누어 GGTT의 칸 번호를 얻는다
 #define I915_KBL_SCRATCH_PTE_IDX    (I915_KBL_SCRATCH_VA >> 12)
 
 /* Stage 2: BCS (Blitter) ring / HWS / staging aperture GGTT window */
@@ -74,6 +75,7 @@
 // [비트] 비트 하나씩을 쓰는 표시. |로 합쳐 함께 쓰고 &로 하나씩 확인한다
 #define I915_MI_FLUSH_DW_POST_IMM   (1U << 14)
 #define I915_MI_FLUSH_DW_USE_GGTT   (1U << 2)
+// [비트] 그리기 명령의 첫 값: 비트 31~29 = 2(복사 엔진), 비트 28~22 = 명령 번호, 아래 비트 = 명령의 길이(칸 수 - 2)
 #define I915_XY_COLOR_BLT_CMD       ((0x2U << 29) | (0x50U << 22) | 5U)
 #define I915_XY_SRC_COPY_BLT_CMD    ((0x2U << 29) | (0x53U << 22) | 8U)
 #define I915_BLT_WRITE_ALPHA        (1U << 21)

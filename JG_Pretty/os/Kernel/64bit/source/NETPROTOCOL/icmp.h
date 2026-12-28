@@ -15,6 +15,11 @@
  *  You should have received a copy of the GNU General Public License
  *  along with this program.  If not, see <http://www.gnu.org/licenses/>.
  */
+/**
+ *  파일 : NETPROTOCOL/icmp.h
+ *
+ *  전체 기능 : ICMP와 ICMPv6 묶음의 모양, 종류 번호, 함수
+ */
 
 #ifndef _ICMP_H
 #define _ICMP_H

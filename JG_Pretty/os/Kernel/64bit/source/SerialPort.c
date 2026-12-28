@@ -226,7 +226,9 @@ void ClearSerialFIFO( void )
     // 송수신 FIFO를 모두 비우고 버퍼에 데이터가 14바이트 찼을 때 인터럽트가 
     // 발생하도록 FIFO 제어 레지스터(포트 0x3FA)에 설정 값을 전송
     OutPortByte( SERIAL_PORT_COM1 + SERIAL_PORT_INDEX_FIFOCONTROL, 
+        // [비트] 두 값의 비트를 합친다
         SERIAL_FIFOCONTROL_FIFOENABLE | SERIAL_FIFOCONTROL_14BYTEFIFO |
+        // [비트] SERIAL_FIFOCONTROL_CLEARRECEIVEFIFO, SERIAL_FIFOCONTROL_CLEARTRANSMITFIFO 표시를 함께 쓴다
         SERIAL_FIFOCONTROL_CLEARRECEIVEFIFO | SERIAL_FIFOCONTROL_CLEARTRANSMITFIFO );
     
     // 동기화

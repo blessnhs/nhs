@@ -1,3 +1,8 @@
+/**
+ *  파일 : NETPROTOCOL/tcp.h
+ *
+ *  전체 기능 : TCP 머리와 연결의 모양, 시간과 크기의 한도, tcp.c와 tcp6.c의 함수
+ */
 #ifndef _TCP_H
 #define _TCP_H
 
@@ -164,6 +169,7 @@ typedef struct proto_tcp6_backlog_context {
 
 /* TCP header (20 bytes) */
 typedef struct proto_tcp_t {
+	// [비트] 비트 필드: 이름 뒤의 수는 그 값이 차지하는 비트 수다 (아래 비트부터 차례로)
 	net_port port_source:16;
 	net_port port_dest:16;
 
@@ -181,6 +187,7 @@ typedef struct proto_tcp_t {
 	unsigned short urgentPointer:16;
 } __attribute__((packed)) proto_tcp_t;
 
+// [비트] 비트 하나씩을 쓰는 표시. |로 합쳐 함께 쓰고 &로 하나씩 확인한다
 #define TCP_FIN		(1 << 0)
 #define TCP_SYN		(1 << 1)
 #define TCP_RST		(1 << 2)

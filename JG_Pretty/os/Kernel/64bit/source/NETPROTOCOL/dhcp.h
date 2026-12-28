@@ -1,3 +1,8 @@
+/**
+ *  파일 : NETPROTOCOL/dhcp.h
+ *
+ *  전체 기능 : DHCP 묶음의 모양, 옵션 번호, 오류 번호, dhcp.c의 함수
+ */
 
 #ifndef _DHCP_H
 #define _DHCP_H

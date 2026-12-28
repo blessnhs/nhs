@@ -1,3 +1,11 @@
+/**
+ *  파일 : NETPROTOCOL/http.c
+ *
+ *  전체 기능 : 커널에 들어 있는 간단한 HTTP 클라이언트: 바탕화면의 브라우저 창과 내려받기에 쓴다
+ *    http://만 된다. https://는 WinApps의 앱(webbrowser.exe)이 따로 처리한다
+ *
+ *  이 파일을 쓰는 곳 : WebBrowser.c, ConsoleShell.c
+ */
 #include "http.h"
 #include "socket.h"
 #include "fcntl.h"
@@ -12,8 +20,26 @@
 #define F_SETFL 4
 #endif
 
+/**
+ *  영어 대문자를 소문자로
+ *
+ *  입력   : c (int) - 글자
+ *  반환   : int - 소문자
+ *  콜스택 : 부트로더 → START → Main() → StartConsoleShell() → ExecuteCommand() → [gs_vstCommandTable] HttpCmd() → HTTP_Get() → http_istarts() → http_tolower()
+ *  호출하는 곳 : http_istarts()
+ */
 static int http_tolower( int c ) { return ( c >= 'A' && c <= 'Z' ) ? ( c + 32 ) : c; }
 
+/**
+ *  문자열이 정한 말로 시작하는가 (대소문자를 가리지 않는다)
+ *
+ *  입력   : s (const char*) - 문자열
+ *           prefix (const char*) - 앞부분
+ *  반환   : BOOL - 맞으면 TRUE
+ *  콜스택 : 부트로더 → START → Main() → StartConsoleShell() → ExecuteCommand() → [gs_vstCommandTable] HttpCmd() → HTTP_Get() → http_istarts()
+ *  호출하는 곳 : HTTP_ParseURL(), http_get_once(), HTTP_Get()
+ *  호출하는 함수 : http_tolower()
+ */
 static BOOL http_istarts( const char* s, const char* prefix )
 {
     while( *prefix )
@@ -25,6 +51,16 @@ static BOOL http_istarts( const char* s, const char* prefix )
     return TRUE;
 }
 
+/**
+ *  받을 곳의 크기를 넘지 않게 문자열 복사
+ *
+ *  입력   : src (const char*) - 원본
+ *           cap (int) - 받을 곳의 크기
+ *  출력   : dst (char*) - 받을 곳
+ *  반환   : 없음
+ *  콜스택 : 부트로더 → START → Main() → StartConsoleShell() → ExecuteCommand() → [gs_vstCommandTable] HttpCmd() → HTTP_Get() → http_strncpy()
+ *  호출하는 곳 : HTTP_ParseURL(), http_get_once(), HTTP_Get(), HTTP_DownloadToFile()
+ */
 static void http_strncpy( char* dst, const char* src, int cap )
 {
     if( !dst || cap <= 0 ) return;
@@ -34,6 +70,20 @@ static void http_strncpy( char* dst, const char* src, int cap )
     dst[ i ] = '\0';
 }
 
+/**
+ *  주소를 서버 이름, 포트, 경로로 나누기
+ *
+ *  입력   : url (const char*) - 주소
+ *           hostCap (int) - outHost의 크기
+ *           pathCap (int) - outPath의 크기
+ *  출력   : outHost (char*) - 서버 이름
+ *           outPort (WORD*) - 포트 (없으면 80)
+ *           outPath (char*) - 경로 (없으면 "/")
+ *  반환   : BOOL - 성공이면 TRUE, https이거나 틀린 주소면 FALSE
+ *  콜스택 : 부트로더 → START → Main() → StartConsoleShell() → ExecuteCommand() → [gs_vstCommandTable] HttpCmd() → HTTP_Get() → HTTP_ParseURL()
+ *  호출하는 곳 : http_get_once(), HTTP_Get(), wb_resolve_href()
+ *  호출하는 함수 : http_istarts(), http_strncpy()
+ */
 BOOL HTTP_ParseURL( const char* url, char* outHost, int hostCap, WORD* outPort,
                     char* outPath, int pathCap )
 {
@@ -84,7 +134,18 @@ BOOL HTTP_ParseURL( const char* url, char* outHost, int hostCap, WORD* outPort,
     return TRUE;
 }
 
-// Decode Transfer-Encoding: chunked in-place
+/**
+ *  조각으로 나뉘어 온 본문(chunked)을 하나로 잇기
+ *
+ *  기능   : Decode Transfer-Encoding: chunked in-place
+ *  입력   : buf (BYTE*) - 본문. 같은 자리에서 고친다
+ *           len (DWORD) - 바이트 수
+ *  출력   : buf (BYTE*) - 본문. 같은 자리에서 고친다
+ *  반환   : DWORD - 이은 뒤의 바이트 수
+ *  콜스택 : 부트로더 → START → Main() → StartConsoleShell() → ExecuteCommand() → [gs_vstCommandTable] HttpCmd() → HTTP_Get() → http_get_once() → http_decode_chunked()
+ *  호출하는 곳 : http_get_once()
+ *  호출하는 함수 : memcpy()
+ */
 static DWORD http_decode_chunked( BYTE* buf, DWORD len )
 {
     DWORD r = 0, w = 0;
@@ -96,6 +157,7 @@ static DWORD http_decode_chunked( BYTE* buf, DWORD len )
         while( r < len && buf[ r ] != '\r' && buf[ r ] != '\n' && buf[ r ] != ';' )
         {
             BYTE c = buf[ r++ ];
+            // [비트] 16진수 한 자리를 더한다 (4비트 밀고 아래에 넣는다)
             if( c >= '0' && c <= '9' )      { chunkSz = ( chunkSz << 4 ) | ( DWORD )( c - '0' ); hasDigit = TRUE; }
             else if( c >= 'a' && c <= 'f' ) { chunkSz = ( chunkSz << 4 ) | ( DWORD )( c - 'a' + 10 ); hasDigit = TRUE; }
             else if( c >= 'A' && c <= 'F' ) { chunkSz = ( chunkSz << 4 ) | ( DWORD )( c - 'A' + 10 ); hasDigit = TRUE; }
@@ -114,6 +176,18 @@ static DWORD http_decode_chunked( BYTE* buf, DWORD len )
     return w;
 }
 
+/**
+ *  주소 하나를 한 번 받아 오기 (다른 주소로 옮겨 가는 것은 하지 않는다)
+ *
+ *  기능   : 순서: 주소 나누기 → DNS → 연결 → 요청 보내기 → 머리와 본문 받기 → 본문 정리
+ *  입력   : url (const char*) - 주소
+ *           timeoutMs (DWORD) - 최대 시간 (ms)
+ *  출력   : resp (HTTP_RESPONSE*) - 결과
+ *  반환   : BOOL - 응답을 받았으면 TRUE
+ *  콜스택 : 부트로더 → START → Main() → StartConsoleShell() → ExecuteCommand() → [gs_vstCommandTable] HttpCmd() → HTTP_Get() → http_get_once()
+ *  호출하는 곳 : HTTP_Get()
+ *  호출하는 함수 : http_istarts(), http_strncpy(), HTTP_ParseURL(), inet_pton(), gethostbyname(), sprintf(), memcpy(), socket(), memset(), htons() 외 11개
+ */
 static BOOL http_get_once( const char* url, HTTP_RESPONSE* resp, DWORD timeoutMs )
 {
     char host[ 128 ];
@@ -349,6 +423,17 @@ static BOOL http_get_once( const char* url, HTTP_RESPONSE* resp, DWORD timeoutMs
     return TRUE;
 }
 
+/**
+ *  주소의 내용을 받아 오기. 다른 주소로 옮기라는 답이면 따라간다
+ *
+ *  입력   : url (const char*) - 주소
+ *           timeoutMs (DWORD) - 최대 시간 (ms), 0이면 6초
+ *  출력   : resp (HTTP_RESPONSE*) - 결과. 다 쓰면 HTTP_FreeResponse로 해제한다
+ *  반환   : BOOL - 응답을 받았으면 TRUE
+ *  콜스택 : 부트로더 → START → Main() → StartConsoleShell() → ExecuteCommand() → [gs_vstCommandTable] HttpCmd() → HTTP_Get()
+ *  호출하는 곳 : HTTP_DownloadToFile(), HttpCmd(), wb_navigate()
+ *  호출하는 함수 : memset(), http_strncpy(), HTTP_FreeResponse(), http_get_once(), http_istarts(), HTTP_ParseURL(), sprintf()
+ */
 BOOL HTTP_Get( const char* url, HTTP_RESPONSE* resp, DWORD timeoutMs )
 {
     if( !url || !resp ) return FALSE;
@@ -391,6 +476,15 @@ BOOL HTTP_Get( const char* url, HTTP_RESPONSE* resp, DWORD timeoutMs )
     return TRUE;
 }
 
+/**
+ *  결과의 본문 메모리 해제
+ *
+ *  입력   : resp (HTTP_RESPONSE*) - 결과 (상태 번호, 본문, 오류 설명)
+ *  반환   : 없음
+ *  콜스택 : 부트로더 → START → Main() → StartConsoleShell() → ExecuteCommand() → [gs_vstCommandTable] HttpCmd() → HTTP_FreeResponse()
+ *  호출하는 곳 : HTTP_Get(), HTTP_DownloadToFile(), HttpCmd(), wb_navigate()
+ *  호출하는 함수 : FreeMemory()
+ */
 void HTTP_FreeResponse( HTTP_RESPONSE* resp )
 {
     if( !resp ) return;
@@ -402,6 +496,20 @@ void HTTP_FreeResponse( HTTP_RESPONSE* resp )
     resp->bodyLen = 0;
 }
 
+/**
+ *  주소의 내용을 파일로 저장하기
+ *
+ *  입력   : url (const char*) - 주소
+ *           vfsPath (const char*) - 저장할 경로
+ *           errCap (int) - errBuf의 크기
+ *  출력   : outStatus (int*) - 상태 번호 (200 등), NULL이면 받지 않는다
+ *           outBytes (DWORD*) - 바이트 수, NULL이면 받지 않는다
+ *           errBuf (char*) - 오류 설명
+ *  반환   : BOOL - 저장했으면 TRUE
+ *  콜스택 : 부트로더 → START → Main() → StartConsoleShell() → ExecuteCommand() → [gs_vstCommandTable] WgetCmd() → HTTP_DownloadToFile()
+ *  호출하는 곳 : WgetCmd()
+ *  호출하는 함수 : HTTP_Get(), http_strncpy(), HTTP_FreeResponse(), VFS_WriteFile(), sprintf()
+ */
 BOOL HTTP_DownloadToFile( const char* url, const char* vfsPath, int* outStatus,
                           DWORD* outBytes, char* errBuf, int errCap )
 {

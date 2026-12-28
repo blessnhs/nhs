@@ -1,3 +1,12 @@
+/**
+ *  파일 : MODULE/ftp.c
+ *
+ *  전체 기능 : FTP 클라이언트: 콘솔에서 FTP 서버에 접속하여 파일 목록을 보고 내려받는다
+ *    연결은 둘이다. 하나(sock)로는 명령과 답을, 다른 하나(dtpSock)로는 파일 목록과 내용을 주고받는다
+ *    명령: open(접속) ls(목록) get(받기) cd pwd hash quit bye. put(올리기)과 !는 구현되어 있지 않다
+ *
+ *  이 파일을 쓰는 곳 : ConsoleShell.c, DriverInf.c
+ */
 #include "ftp.h"
 #include "../Console.h"
 #include "../DynamicMemory.h"
@@ -12,12 +21,31 @@ FtpCmdHandler ftpCmdHandler[] = { { CMD_OPEN, openCon }, { CMD_LIST, list }, {
 		CMD_HASH, hash }, { CMD_QUIT, quit }, { CMD_BYE, bye }, { CMD_SHELL,
 		shellEscape }, };
 
+/**
+ *  디버그 방식일 때만 글자 찍기
+ *
+ *  입력   : msg (char*) - 글자
+ *  반환   : 없음
+ *  콜스택 : 부트로더 → START → Main() → … → [gs_vstCommandTable] Ftp() → (태스크) ftpmain() → startFtpClient() → initializeFtpClient() → debug()
+ *  호출하는 곳 : initializeFtpClient(), get(), cd(), quit(), pwd(), hash()
+ *  호출하는 함수 : printf()
+ */
 void debug(char *msg) {
 	if (mode == MODE_DEBUG) {
 		printf("[debug] : %s \n", msg);
 	}
 }
 
+/**
+ *  서버 이름으로 접속하기 (DNS로 주소를 찾는다)
+ *
+ *  입력   : hostName (char*) - 서버 이름
+ *           port (short) - 포트
+ *  반환   : int - 소켓, 실패하면 -1
+ *  콜스택 : 부트로더 → START → Main() → … → (태스크) ftpmain() → startFtpClient() → commandHandle() → [ftpCmdHandler] openCon() → connectServer()
+ *  호출하는 곳 : openCon(), get()
+ *  호출하는 함수 : gethostbyname(), socket(), printf(), htons(), memcpy(), net_proto_ip_print(), connect()
+ */
 int connectServer(char *hostName, short port) {
 
 	hostent *host;
@@ -55,6 +83,16 @@ int connectServer(char *hostName, short port) {
 	return ncsock;
 }
 
+/**
+ *  IP 주소로 접속하기 (자료 연결에 쓴다)
+ *
+ *  입력   : ip (char*) - IP 주소 글자
+ *           port (short) - 포트
+ *  반환   : int - 소켓, 실패하면 -1
+ *  콜스택 : 부트로더 → START → Main() → … → dm_bind() → dm_start_file() → Inf_ReadParams() → (콜백) list() → connectServer2()
+ *  호출하는 곳 : list()
+ *  호출하는 함수 : socket(), printf(), htons(), net_proto_ip_convert(), net_proto_ip_print(), connect()
+ */
 int connectServer2(char *ip, short port) {
 
 	sockaddr_in serverSock;
@@ -87,6 +125,16 @@ int connectServer2(char *ip, short port) {
 }
 
 
+/**
+ *  서버에 명령 한 줄 보내기
+ *
+ *  입력   : sock (int) - 명령을 주고받는 소켓
+ *           protocol (char*) - 명령
+ *  반환   : 없음
+ *  콜스택 : 부트로더 → START → Main() → … → dm_bind() → dm_start_file() → Inf_ReadParams() → (콜백) list() → sendProtocol()
+ *  호출하는 곳 : openCon(), passiveMode(), list(), get(), cd(), quit(), pwd()
+ *  호출하는 함수 : send(), strlen(), printf()
+ */
 static void sendProtocol(int sock, char *protocol) {
 
 	if (send(sock, protocol, strlen(protocol), 0) != strlen(protocol)) {
@@ -95,6 +143,17 @@ static void sendProtocol(int sock, char *protocol) {
 	}
 }
 
+/**
+ *  서버의 답 받기
+ *
+ *  입력   : sock (int) - 명령을 주고받는 소켓
+ *           bufferSize (int) - recvBuffer의 크기
+ *  출력   : recvBuffer (char*) - 답. 끝에 0을 붙인다
+ *  반환   : int - 바이트 수, 실패하면 0
+ *  콜스택 : 부트로더 → START → Main() → … → dm_bind() → dm_start_file() → Inf_ReadParams() → (콜백) list() → recvProtocol()
+ *  호출하는 곳 : openCon(), passiveMode(), list(), get(), cd(), quit(), pwd()
+ *  호출하는 함수 : recv()
+ */
 static int recvProtocol(int sock, char *recvBuffer, int bufferSize) {
 	int recvLen;
 
@@ -110,6 +169,19 @@ static int recvProtocol(int sock, char *recvBuffer, int bufferSize) {
 	return recvLen;
 }
 
+/**
+ *  자료 연결로 오는 내용을 파일로 저장하기
+ *
+ *  입력   : sock (int) - 명령을 주고받는 소켓
+ *           dptsock (int) - 자료 연결 소켓
+ *           filePath (char*) - 저장할 경로
+ *           fileSize (unsigned int) - 서버가 알려 준 파일 크기
+ *           hashFlag (int) - 진행 표시(#)를 할지. 쓰지 않는다
+ *  반환   : unsigned int - 받은 바이트 수, 파일을 만들 수 없으면 0
+ *  콜스택 : 부트로더 → START → Main() → … → (태스크) ftpmain() → startFtpClient() → commandHandle() → [ftpCmdHandler] get() → downloadFile()
+ *  호출하는 곳 : get()
+ *  호출하는 함수 : printf(), fl_fopen(), recv(), fl_fwrite(), fl_fclose()
+ */
 unsigned int downloadFile(int sock,int dptsock, char *filePath, unsigned int fileSize,int hashFlag)
 {
 	char readBuffer[TEMP_BUFFER_SIZE];
@@ -152,6 +224,15 @@ unsigned int downloadFile(int sock,int dptsock, char *filePath, unsigned int fil
 	 return totalBytes;
 }
 
+/**
+ *  파일 올리기 (구현 안 됨: 몸통이 주석이고, 돌려주는 값도 없다)
+ *
+ *  입력   : sock (int) - 명령을 주고받는 소켓
+ *           filePath (char*) - 파일 경로
+ *           hashFlag (int) - 진행 표시(#)를 할지. 쓰지 않는다
+ *  반환   : unsigned int - 정해지지 않은 값
+ *  콜스택 : 지금은 커널 안에서 호출하는 곳이 없다
+ */
 unsigned int uploadFile(int sock, char *filePath, int hashFlag) {
 	/*	char readBuffer[TEMP_BUFFER_SIZE];
 	 unsigned int readBytes, totalBytes, numHash;
@@ -182,6 +263,14 @@ int mode = 1;
 int hashFlag;
 
 
+/**
+ *  실행 옵션 "-d"면 디버그 방식으로
+ *
+ *  입력   : option (const char*) - 옵션 글자
+ *  반환   : int - 정해진 방식
+ *  콜스택 : 지금은 커널 안에서 호출하는 곳이 없다
+ *  호출하는 함수 : strcmp()
+ */
 int modeCheck(const char *option) {
 	if (!strcmp(option, "-d")) {
 		// debug mode
@@ -192,7 +281,16 @@ int modeCheck(const char *option) {
 	return mode;
 }
 
-// initialize ftp client
+/**
+ *  처음 값을 정하고 화면 지우기
+ *
+ *  기능   : initialize ftp client
+ *  입력   : 없음
+ *  반환   : 없음
+ *  콜스택 : 부트로더 → START → Main() → StartConsoleShell() → ExecuteCommand() → [gs_vstCommandTable] Ftp() → (태스크) ftpmain() → startFtpClient() → initializeFtpClient()
+ *  호출하는 곳 : startFtpClient()
+ *  호출하는 함수 : debug(), ClearScreen(), SetCursor()
+ */
 void initializeFtpClient() {
 	hashFlag = 1;
 	debug("initialized");
@@ -200,7 +298,17 @@ void initializeFtpClient() {
 	 ClearScreen();
 	 SetCursor( 0, 1 );
 }
-// ftp client start
+/**
+ *  FTP 클라이언트 실행: "quit"을 칠 때까지 명령을 받아 처리한다
+ *
+ *  기능   : ftp client start
+ *  입력   : ip (char*) - 쓰지 않는다
+ *           port (char*) - 쓰지 않는다
+ *  반환   : 없음
+ *  콜스택 : 부트로더 → START → Main() → StartConsoleShell() → ExecuteCommand() → [gs_vstCommandTable] Ftp() → (태스크) ftpmain() → startFtpClient()
+ *  호출하는 곳 : ftpmain()
+ *  호출하는 함수 : memset(), initializeFtpClient(), printf(), GUICommandShell(), commandHandle(), strcmp()
+ */
 void startFtpClient(char *ip, char *port) {
 	char cmd[COMMAND_MAX_SIZE];
 	memset(cmd,0,COMMAND_MAX_SIZE);
@@ -223,7 +331,16 @@ void startFtpClient(char *ip, char *port) {
 
 }
 
-// map command to handler
+/**
+ *  명령 이름에 맞는 함수 부르기
+ *
+ *  기능   : map command to handler
+ *  입력   : cmd (char*) - 명령 글자
+ *  반환   : 없음
+ *  콜스택 : 부트로더 → START → Main() → StartConsoleShell() → ExecuteCommand() → [gs_vstCommandTable] Ftp() → (태스크) ftpmain() → startFtpClient() → commandHandle()
+ *  호출하는 곳 : startFtpClient()
+ *  호출하는 함수 : strcmp()
+ */
 void commandHandle(char *cmd) {
 	int i;
 	int numCmd = sizeof(ftpCmdHandler) / sizeof(FtpCmdHandler);
@@ -236,11 +353,29 @@ void commandHandle(char *cmd) {
 	}
 }
 
+/**
+ *  모르는 명령일 때 찍기 (부르는 곳이 없다)
+ *
+ *  입력   : cmd (char*) - 명령 글자
+ *  반환   : 없음
+ *  콜스택 : 지금은 커널 안에서 호출하는 곳이 없다
+ *  호출하는 함수 : printf()
+ */
 void defaultHandler(char *cmd) {
 	printf("default handler: %s\n", cmd);
 }
 
-// ftp server connect
+/**
+ *  서버 이름, 포트, 사용자 이름, 비밀번호를 물어 접속하기 (명령 "open")
+ *
+ *  기능   : ftp server connect
+ *           비밀번호는 화면에 그대로 보이고, 암호화하지 않고 보낸다
+ *  입력   : openCmd (char*) - 쓰지 않는다
+ *  반환   : 없음
+ *  콜스택 : 부트로더 → START → Main() → … → [gs_vstCommandTable] Ftp() → (태스크) ftpmain() → startFtpClient() → commandHandle() → [ftpCmdHandler] openCon()
+ *  등록된 표 : ftpCmdHandler
+ *  호출하는 함수 : printf(), GUICommandShell(), connectServer(), atoi(), recvProtocol(), printMessage(), sprintf(), send(), strlen(), sendProtocol(), memset()
+ */
 void openCon(char *openCmd) {
 	char hostname[26], serverPort[16];
 	char cmd[BUFFER_SIZE];
@@ -287,7 +422,19 @@ void openCon(char *openCmd) {
 
 }
 
-// send EPSV or PASS to Server
+/**
+ *  자료 연결에 쓸 주소와 포트 받기 (PASV)
+ *
+ *  기능   : send EPSV or PASS to Server
+ *           서버의 답 "227 … (h1,h2,h3,h4,p1,p2)"에서 주소와 포트를 꺼낸다. 포트 = p1 × 256 + p2
+ *  입력   : 없음
+ *  출력   : ip (char*) - IP 주소 글자
+ *           port (int*) - 포트
+ *  반환   : bool - 성공이면 true
+ *  콜스택 : 부트로더 → START → Main() → … → dm_bind() → dm_start_file() → Inf_ReadParams() → (콜백) list() → passiveMode()
+ *  호출하는 곳 : list(), get()
+ *  호출하는 함수 : memset(), sprintf(), sendProtocol(), recvProtocol(), printf(), strstr(), atoi()
+ */
 bool passiveMode(char *ip, int *port) {
 	 char sendBuffer[BUFFER_SIZE];
 	 char recvBuffer[BUFFER_SIZE];
@@ -379,7 +526,17 @@ bool passiveMode(char *ip, int *port) {
 	 return true;
 }
 
-// get remote working directory file list
+/**
+ *  서버의 파일 목록 보기 (명령 "ls")
+ *
+ *  기능   : get remote working directory file list
+ *  입력   : listCmd (char*) - 쓰지 않는다
+ *  반환   : 없음
+ *  콜스택 : 부트로더 → START → Main() → … → dm_bind_all() → dm_bind() → dm_start_file() → Inf_ReadParams() → (콜백) list()
+ *  등록된 표 : ftpCmdHandler
+ *  호출하는 곳 : Inf_ReadParams()(주소를 넘김)
+ *  호출하는 함수 : passiveMode(), printf(), sprintf(), sendProtocol(), recvProtocol(), printMessage(), connectServer2(), sclose()
+ */
 void list(char *listCmd) {
 	int port;
 	int len;
@@ -417,7 +574,17 @@ void list(char *listCmd) {
 
 }
 
-// file download
+/**
+ *  파일 받기 (명령 "get")
+ *
+ *  기능   : file download
+ *           크기를 묻고(SIZE), 그대로 받기로 정하고(TYPE I), 처음부터(REST 0) 받아(RETR) 저장한다
+ *  입력   : getCmd (char*) - 쓰지 않는다
+ *  반환   : 없음
+ *  콜스택 : 부트로더 → START → Main() → … → [gs_vstCommandTable] Ftp() → (태스크) ftpmain() → startFtpClient() → commandHandle() → [ftpCmdHandler] get()
+ *  등록된 표 : ftpCmdHandler
+ *  호출하는 함수 : memcpy(), GUICommandShell(), sprintf(), debug(), printf(), passiveMode(), sendProtocol(), recvProtocol(), printMessage(), atoi() 외 3개
+ */
 void get(char *getCmd) {
 	 int port;
 	 unsigned int fileSize;
@@ -481,7 +648,15 @@ void get(char *getCmd) {
 	 sclose(dtpSock);
 }
 
-// file upload
+/**
+ *  파일 올리기 (구현 안 됨: 몸통이 주석이다)
+ *
+ *  기능   : file upload
+ *  입력   : putCmd (char*) - 쓰지 않는다
+ *  반환   : 없음
+ *  콜스택 : 부트로더 → START → Main() → … → [gs_vstCommandTable] Ftp() → (태스크) ftpmain() → startFtpClient() → commandHandle() → [ftpCmdHandler] put()
+ *  등록된 표 : ftpCmdHandler
+ */
 void put(char *putCmd) {
 /*	 int port;
 	 unsigned int fileSize;
@@ -525,7 +700,16 @@ void put(char *putCmd) {
 	 printMessage(recvBuffer);*/
 }
 
-// change remote working directory
+/**
+ *  서버의 폴더 옮기기 (명령 "cd")
+ *
+ *  기능   : change remote working directory
+ *  입력   : cdCmd (char*) - 쓰지 않는다
+ *  반환   : 없음
+ *  콜스택 : 부트로더 → START → Main() → … → [gs_vstCommandTable] Ftp() → (태스크) ftpmain() → startFtpClient() → commandHandle() → [ftpCmdHandler] cd()
+ *  등록된 표 : ftpCmdHandler
+ *  호출하는 함수 : debug(), GUICommandShell(), sprintf(), sendProtocol(), recvProtocol(), printMessage()
+ */
 void cd(char *cdCmd) {
 	char sendBuffer[BUFFER_SIZE];
 	char recvBuffer[BUFFER_SIZE];
@@ -541,7 +725,17 @@ void cd(char *cdCmd) {
 	printMessage(recvBuffer,len);
 }
 
-// ftp client exit
+/**
+ *  접속 끝내기 (명령 "quit")
+ *
+ *  기능   : ftp client exit
+ *  입력   : quitCmd (char*) - 쓰지 않는다
+ *  반환   : 없음
+ *  콜스택 : 부트로더 → START → Main() → … → [gs_vstCommandTable] Ftp() → (태스크) ftpmain() → startFtpClient() → commandHandle() → [ftpCmdHandler] quit()
+ *  등록된 표 : ftpCmdHandler
+ *  호출하는 곳 : bye()
+ *  호출하는 함수 : debug(), sprintf(), sendProtocol(), recvProtocol(), printMessage(), sclose()
+ */
 void quit(char *quitCmd) {
 	char sendBuffer[BUFFER_SIZE];
 	char recvBuffer[BUFFER_SIZE];
@@ -556,12 +750,30 @@ void quit(char *quitCmd) {
 
 }
 
-// same quit
+/**
+ *  접속 끝내기 (quit과 같다)
+ *
+ *  기능   : same quit
+ *  입력   : byeCmd (char*) - 쓰지 않는다
+ *  반환   : 없음
+ *  콜스택 : 부트로더 → START → Main() → … → [gs_vstCommandTable] Ftp() → (태스크) ftpmain() → startFtpClient() → commandHandle() → [ftpCmdHandler] bye()
+ *  등록된 표 : ftpCmdHandler
+ *  호출하는 함수 : quit()
+ */
 void bye(char *byeCmd) {
 	quit(0);
 }
 
-// get remote working directory
+/**
+ *  서버의 지금 폴더 보기 (명령 "pwd")
+ *
+ *  기능   : get remote working directory
+ *  입력   : pwdCmd (char*) - 쓰지 않는다
+ *  반환   : 없음
+ *  콜스택 : 부트로더 → START → Main() → … → [gs_vstCommandTable] Ftp() → (태스크) ftpmain() → startFtpClient() → commandHandle() → [ftpCmdHandler] pwd()
+ *  등록된 표 : ftpCmdHandler
+ *  호출하는 함수 : debug(), sprintf(), sendProtocol(), recvProtocol(), printMessage()
+ */
 void pwd(char *pwdCmd) {
 	char sendBuffer[BUFFER_SIZE];
 	char recvBuffer[BUFFER_SIZE];
@@ -573,7 +785,16 @@ void pwd(char *pwdCmd) {
 	printMessage(recvBuffer,len);
 }
 
-// hash option on/off
+/**
+ *  진행 표시 켜고 끄기 (명령 "hash")
+ *
+ *  기능   : hash option on/off
+ *  입력   : hashCmd (char*) - 쓰지 않는다
+ *  반환   : 없음
+ *  콜스택 : 부트로더 → START → Main() → … → [gs_vstCommandTable] Ftp() → (태스크) ftpmain() → startFtpClient() → commandHandle() → [ftpCmdHandler] hash()
+ *  등록된 표 : ftpCmdHandler
+ *  호출하는 함수 : debug(), printMessage()
+ */
 void hash(char *hashCmd) {
 	debug("hash");
 	hashFlag = !hashFlag;
@@ -585,11 +806,30 @@ void hash(char *hashCmd) {
 	}
 }
 
-// shell command - not implemented
+/**
+ *  셸 명령 실행 (구현 안 됨)
+ *
+ *  기능   : shell command - not implemented
+ *  입력   : shellCmd (char*) - 쓰지 않는다
+ *  반환   : 없음
+ *  콜스택 : 부트로더 → START → Main() → … → [gs_vstCommandTable] Ftp() → (태스크) ftpmain() → startFtpClient() → commandHandle() → [ftpCmdHandler] shellEscape()
+ *  등록된 표 : ftpCmdHandler
+ *  호출하는 함수 : printMessage()
+ */
 void shellEscape(char *shellCmd) {
 	printMessage("not implemented",15);
 }
 
+/**
+ *  글자를 정한 길이만큼 찍기
+ *
+ *  입력   : msg (char*) - 글자
+ *           len (int) - 바이트 수
+ *  반환   : 없음
+ *  콜스택 : 부트로더 → START → Main() → … → dm_bind() → dm_start_file() → Inf_ReadParams() → (콜백) list() → printMessage()
+ *  호출하는 곳 : openCon(), list(), get(), cd(), quit(), pwd(), hash(), shellEscape()
+ *  호출하는 함수 : printf()
+ */
 void printMessage(char *msg,int len)
 {
 	int i=0;

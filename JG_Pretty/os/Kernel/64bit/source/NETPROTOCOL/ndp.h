@@ -1,3 +1,8 @@
+/**
+ *  파일 : NETPROTOCOL/ndp.h
+ *
+ *  전체 기능 : NDP 묶음의 모양과 종류 번호, ndp.c의 함수
+ */
 #ifndef _NDP_H
 #define _NDP_H
 

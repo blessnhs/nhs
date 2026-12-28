@@ -15,6 +15,14 @@
  *  You should have received a copy of the GNU General Public License
  *  along with this program.  If not, see <http://www.gnu.org/licenses/>.
  */
+/**
+ *  파일 : NETPROTOCOL/tun6.c
+ *
+ *  전체 기능 : IPv6 터널: IPv6 묶음을 IPv4 묶음 안에 넣어 보낸다 (6in4)
+ *    터널 서버의 주소를 정하지 않으면(0) 쓰지 않는다. ZeX/OS의 코드를 바탕으로 한다
+ *
+ *  이 파일을 쓰는 곳 : NETPROTOCOL/icmp6.c, NETPROTOCOL/tcp6.c, NETPROTOCOL/udp6.c, NETPROTOCOL/ip.c, NETPROTOCOL/packet.c
+ */
 
 
 #include "eth.h"
@@ -31,6 +39,14 @@ net_ipv4 tun6_ip;
 #define DEFAULT_TUN6_ADDRESS	NET_IPV4_TO_ADDR (216,66,80,30)
 
 
+/**
+ *  터널 서버의 IPv4 주소 정하기 (0이면 끄기)
+ *
+ *  입력   : tun6 (net_ipv4) - 주소
+ *  반환   : unsigned - 1
+ *  콜스택 : 부트로더 → START → Main() → InitNetwork() → init_packet() → init_net_proto_tun6() → tun6_addr()
+ *  호출하는 곳 : init_net_proto_tun6()
+ */
 unsigned tun6_addr (net_ipv4 tun6)
 {
 	tun6_ip = tun6;
@@ -38,11 +54,34 @@ unsigned tun6_addr (net_ipv4 tun6)
 	return 1;
 }
 
+/**
+ *  터널 서버의 주소
+ *
+ *  입력   : 없음
+ *  반환   : unsigned - 주소, 쓰지 않으면 0
+ *  콜스택 : Win32 앱 → [gs_vWin32Exports] w32_connect() → connect() → net_proto_tcp6_connect() → net_proto_tcp6_write() → tun6_addr_get()
+ *           또는 부트로더 → START → Main() → StartConsoleShell() → ExecuteCommand() → [gs_vstCommandTable] Ping() → net_proto_icmp6_ping() → net_proto_icmp6_send() → tun6_addr_get()
+ *  호출하는 곳 : net_proto_tun6_send(), net_proto_icmp6_send(), net_proto_tcp6_write(), net_proto_udp6_write()
+ */
 unsigned tun6_addr_get ()
 {
 	return tun6_ip;
 }
 
+/**
+ *  IPv6 묶음을 IPv4에 넣어 보내기
+ *
+ *  입력   : netif (netif_t*) - 네트워크 장치
+ *           packet (packet_t*) - 이더넷 머리 (보낸 쪽과 받는 쪽의 하드웨어 주소)
+ *           ip (proto_ipv6_t*) - IPv6 머리
+ *           buf (char*) - 자료
+ *           len (unsigned) - 바이트 수
+ *  반환   : unsigned - 보냈으면 0이 아닌 값
+ *  콜스택 : Win32 앱 → [gs_vWin32Exports] w32_connect() → connect() → net_proto_tcp6_connect() → net_proto_tcp6_write() → net_proto_tun6_send()
+ *           또는 부트로더 → START → Main() → StartConsoleShell() → ExecuteCommand() → [gs_vstCommandTable] Ping() → net_proto_icmp6_ping() → net_proto_icmp6_send() → net_proto_tun6_send()
+ *  호출하는 곳 : net_proto_icmp6_send(), net_proto_tcp6_write(), net_proto_udp6_write()
+ *  호출하는 함수 : AllocateMemory(), FreeMemory(), memcpy(), tun6_addr_get(), net_proto_ip_send()
+ */
 unsigned net_proto_tun6_send (netif_t *netif, packet_t *packet, proto_ipv6_t *ip, char *buf, unsigned len)
 {
 	char *buf_ip = (char *) NEW ((len + 1 + sizeof (proto_ipv6_t)));
@@ -91,6 +130,18 @@ unsigned net_proto_tun6_send (netif_t *netif, packet_t *packet, proto_ipv6_t *ip
 	return ret;
 }
 
+/**
+ *  터널로 온 묶음에서 IPv6 묶음을 꺼내 넘기기
+ *
+ *  입력   : packet (packet_t*) - 이더넷 머리 (보낸 쪽과 받는 쪽의 하드웨어 주소)
+ *           ip (proto_ip_t*) - IPv4 머리
+ *           buf (char*) - IPv6 머리와 자료
+ *           len (unsigned) - 바이트 수
+ *  반환   : unsigned - 1 처리함, 0 모르는 종류
+ *  콜스택 : 부트로더 → START → Main() → InitNetwork() → init_packet() → (태스크) task_net_packet() → net_packet_handler() → net_proto_ip_handler() → net_proto_tun6_handler()
+ *  호출하는 곳 : net_proto_ip_handler()
+ *  호출하는 함수 : net_proto_tcp6_handler(), net_proto_udp6_handler(), net_proto_icmp6_handler()
+ */
 unsigned net_proto_tun6_handler (packet_t *packet, proto_ip_t *ip, char *buf, unsigned len)
 {
 	proto_ipv6_t *ipv6 = (proto_ipv6_t *) buf;
@@ -112,6 +163,15 @@ unsigned net_proto_tun6_handler (packet_t *packet, proto_ip_t *ip, char *buf, un
 	return 0;
 }
 
+/**
+ *  터널 준비 (처음에는 꺼져 있다)
+ *
+ *  입력   : 없음
+ *  반환   : unsigned - 1
+ *  콜스택 : 부트로더 → START → Main() → InitNetwork() → init_packet() → init_net_proto_tun6()
+ *  호출하는 곳 : init_packet()
+ *  호출하는 함수 : tun6_addr()
+ */
 unsigned init_net_proto_tun6 ()
 {
 	tun6_addr (0);

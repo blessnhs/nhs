@@ -1,3 +1,11 @@
+/**
+ *  파일 : NETPROTOCOL/packet.c
+ *
+ *  전체 기능 : 이더넷 묶음 보내기와 받기, 네트워크 전체를 시작하는 곳
+ *    받는 흐름: 랜카드 인터럽트 → netdev_rx_add_queue()가 줄에 넣음 → task_net_packet()이 꺼냄 → net_packet_handler() → IP → TCP 또는 UDP
+ *
+ *  이 파일을 쓰는 곳 : NETPROTOCOL/arp.c, NETPROTOCOL/ip.c, NETPROTOCOL/ipv6.c, NETPROTOCOL/tcp.c, Main.c
+ */
 #include "eth.h"
 #include "net.h"
 #include "if.h"
@@ -15,6 +23,15 @@ extern int net_proto_tcp_loopback (void);
 static SPINLOCK g_tx_pkt_lock;
 static int g_tx_pkt_lock_init = 0;
 
+/**
+ *  잠금을 아직 만들지 않았으면 만들기
+ *
+ *  입력   : 없음
+ *  반환   : 없음
+ *  콜스택 : 부트로더 → START → Main() → InitNetwork() → init_packet() → packet_ensure_lock()
+ *  호출하는 곳 : net_packet_send(), net_packet_send2(), init_packet()
+ *  호출하는 함수 : InitializeSpinLock()
+ */
 static void packet_ensure_lock (void)
 {
 	if (!g_tx_pkt_lock_init) {
@@ -23,6 +40,19 @@ static void packet_ensure_lock (void)
 	}
 }
 
+/**
+ *  이더넷 머리를 붙여 보내기
+ *
+ *  입력   : netif (netif_t*) - 네트워크 장치
+ *           packet (packet_t*) - 이더넷 머리 (보낸 쪽과 받는 쪽의 하드웨어 주소)
+ *           buf (char*) - 머리 뒤에 붙일 자료
+ *           len (unsigned) - 바이트 수
+ *  반환   : unsigned - 1 보냄, 0 실패
+ *  콜스택 : 부트로더 → START → Main() → BootDevices() → (태스크) BootNetworkDhcpTask() → dhcp_config_if() → ndp_send_rrequest() → net_proto_ipv6_send() → net_packet_send()
+ *           또는 Win32 앱 → [gs_vWin32Exports] w32_JG_NetRunDhcp() → dhcp_config_if() → ndp_send_rrequest() → net_proto_ipv6_send() → net_packet_send()
+ *  호출하는 곳 : arp_send_request(), arp_send_reply(), net_proto_ip_send(), net_proto_ipv6_send()
+ *  호출하는 함수 : printf(), packet_ensure_lock(), LockForSpinLock(), memcpy(), UnlockForSpinLock()
+ */
 unsigned net_packet_send (netif_t *netif, packet_t *packet, char *buf, unsigned len)
 {
 	if (!netif || !packet || !buf || !netif->dev || !netif->dev->write) {
@@ -47,6 +77,18 @@ unsigned net_packet_send (netif_t *netif, packet_t *packet, char *buf, unsigned 
 	return ret ? 1 : 0;
 }
 
+/**
+ *  머리까지 다 만들어진 묶음 보내기
+ *
+ *  입력   : netif (netif_t*) - 네트워크 장치
+ *           buf (char*) - 이더넷 머리부터 시작하는 묶음
+ *           len (unsigned) - 바이트 수
+ *  반환   : unsigned - 보낸 바이트 수, 실패하면 0
+ *  콜스택 : 부트로더 → START → Main() → … → net_proto_tcp_loopback() → HandleIPPacket() → tcp_send_reset() → frame_send() → net_packet_send2()
+ *           또는 Win32 앱 → [gs_vWin32Exports] w32_connect() → connect() → net_proto_tcp_connect() → tcp_send_segment() → tcp_output() → frame_send() → net_packet_send2()
+ *  호출하는 곳 : frame_send()
+ *  호출하는 함수 : printf(), packet_ensure_lock(), LockForSpinLock(), memcpy(), UnlockForSpinLock()
+ */
 unsigned net_packet_send2 (netif_t *netif, char *buf, unsigned len)
 {
 	if (!netif || !buf || !netif->dev || !netif->dev->write) {
@@ -69,7 +111,17 @@ unsigned net_packet_send2 (netif_t *netif, char *buf, unsigned len)
 	return ret ? len : 0;
 }
 
-/* Dispatch received Ethernet frame */
+/**
+ *  받은 묶음을 종류(IPv4, ARP, IPv6)에 따라 넘기기
+ *
+ *  기능   : Dispatch received Ethernet frame
+ *  입력   : buf (char*) - 이더넷 머리부터 시작하는 묶음
+ *           len (unsigned) - 바이트 수
+ *  반환   : unsigned - 1 처리함, 0 잘못된 묶음
+ *  콜스택 : 부트로더 → START → Main() → InitNetwork() → init_packet() → (태스크) task_net_packet() → net_packet_handler()
+ *  호출하는 곳 : task_net_packet()
+ *  호출하는 함수 : net_proto_ip_handler(), net_proto_arp_handler(), net_proto_ipv6_handler()
+ */
 unsigned net_packet_handler (char *buf, unsigned len)
 {
 	if (!buf || len < sizeof (packet_t))
@@ -91,7 +143,17 @@ unsigned net_packet_handler (char *buf, unsigned len)
 	return 1;
 }
 
-/* Background task polling received frames from NIC ring (batch-drained for high throughput) */
+/**
+ *  네트워크 태스크 (끝나지 않는다)
+ *
+ *  기능   : Background task polling received frames from NIC ring (batch-drained for high throughput)
+ *           모든 랜카드에서 받은 묶음을 처리하고, 밀린 확인 응답을 보내고, TCP의 시간을 확인한다. 할 일이 없으면 잠깐 쉰다
+ *  입력   : 없음
+ *  반환   : unsigned - 1 (실제로는 돌아오지 않는다)
+ *  콜스택 : 부트로더 → START → Main() → InitNetwork() → init_packet() → (태스크) task_net_packet()
+ *  호출하는 곳 : init_packet()(주소를 넘김)
+ *  호출하는 함수 : netdev_rx(), net_packet_handler(), net_proto_tcp_loopback(), net_proto_tcp_timer(), net_proto_tcp_flush_acks(), Schedule(), Sleep()
+ */
 unsigned task_net_packet ()
 {
 	netif_t *netif;
@@ -129,6 +191,15 @@ unsigned task_net_packet ()
 	return 1;
 }
 
+/**
+ *  네트워크의 모든 부분을 준비하고 네트워크 태스크 만들기
+ *
+ *  입력   : 없음
+ *  반환   : unsigned - 1 성공, 0 실패
+ *  콜스택 : 부트로더 → START → Main() → InitNetwork() → init_packet()
+ *  호출하는 곳 : InitNetwork()
+ *  호출하는 함수 : packet_ensure_lock(), init_net_proto_unix(), printf(), init_hostname(), init_net_proto_tcp(), init_net_proto_tcp6(), init_net_proto_udp(), init_net_proto_udp6(), init_net_proto_dns(), init_net_proto_tun6() 외 2개
+ */
 unsigned init_packet ()
 {
 	packet_ensure_lock ();
@@ -173,6 +244,7 @@ unsigned init_packet ()
 		return 0;
 	}
 
+	// [비트] TASK_FLAGS_THREAD, TASK_FLAGS_HIGH 표시를 함께 쓴다
 	TCB *task_netcore = CreateTask (TASK_FLAGS_THREAD | TASK_FLAGS_HIGH, 0, 0,
 		(QWORD) task_net_packet, TASK_LOADBALANCINGID);
 

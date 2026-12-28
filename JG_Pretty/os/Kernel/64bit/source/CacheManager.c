@@ -126,6 +126,7 @@ CACHEBUFFER* AllocateCacheBuffer( int iCacheTableIndex )
             pstCacheBuffer[ i ].dwAccessTime = 
                 gs_stCacheManager.vdwAccessTime[ iCacheTableIndex ]++;
             
+            // [비트] pstCacheBuffer에 해당하는 비트를 확인한다
             return &( pstCacheBuffer[ i ] );
         }
     }
@@ -166,6 +167,7 @@ CACHEBUFFER* FindCacheBuffer( int iCacheTableIndex, DWORD dwTag )
             pstCacheBuffer[ i ].dwAccessTime = 
                 gs_stCacheManager.vdwAccessTime[ iCacheTableIndex ]++;
             
+            // [비트] pstCacheBuffer에 해당하는 비트를 확인한다
             return &( pstCacheBuffer[ i ] );
         }
     }
@@ -304,6 +306,7 @@ CACHEBUFFER* GetVictimInCacheBuffer( int iCacheTableIndex )
     pstCacheBuffer[ iOldIndex ].dwAccessTime = 
         gs_stCacheManager.vdwAccessTime[ iCacheTableIndex ]++;
     
+    // [비트] pstCacheBuffer에 해당하는 비트를 확인한다
     return &( pstCacheBuffer[ iOldIndex ] );
 }
 

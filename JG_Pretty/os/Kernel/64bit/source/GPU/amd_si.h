@@ -54,6 +54,7 @@
 #define AMD_SI_DMA_CMD_NOP          0x0FU
 
 /* SI PM4 Type-3 packet header helper */
+// [비트] 명령 묶음의 첫 값: 비트 31~30 = 묶음의 종류(3형), 비트 29~16 = 뒤에 오는 값의 수 - 1, 비트 15~8 = 명령 번호
 #define AMD_SI_PKT3(op, count) \
     ((3U << 30) | (((DWORD)(count) & 0x3FFFU) << 16) | (((DWORD)(op) & 0xFFU) << 8))
 

@@ -15,6 +15,11 @@
  *  You should have received a copy of the GNU General Public License
  *  along with this program.  If not, see <http://www.gnu.org/licenses/>.
  */
+/**
+ *  파일 : NETPROTOCOL/tun.h
+ *
+ *  전체 기능 : IPv6 터널(tun6.c)의 함수
+ */
 
 #ifndef _TUN_H
 #define _TUN_H

@@ -1,3 +1,11 @@
+/**
+ *  파일 : NETPROTOCOL/dhcp.c
+ *
+ *  전체 기능 : DHCP: 공유기에서 IP 주소, 게이트웨이, DNS 서버 주소를 자동으로 받는다
+ *    주고받는 순서: DISCOVER(주소 주세요) → OFFER(이 주소 쓸래요?) → REQUEST(네, 그 주소요) → ACK(확정)
+ *
+ *  이 파일을 쓰는 곳 : DriverKernel.c, Main.c, NETWORK/rtl8169.c, NetworkSettings.c, SettingsApp.c, WIN32/Win32API.c
+ */
 #include "if.h"
 #include "ip.h"
 #include "dhcp.h"
@@ -11,6 +19,19 @@
 
 #define DHCP_REQUEST_MAX_LEN 4096
 
+/**
+ *  요청의 앞부분 만들기 (하드웨어 주소, 요청 번호 등)
+ *
+ *  입력   : request (dhcp_request_t) - 보낼 요청
+ *           netif (netif_t*) - 네트워크 장치
+ *           req_type (char) - 요청의 종류 (BOOTREQUEST)
+ *  출력   : request (dhcp_request_t) - 보낼 요청
+ *  반환   : int - 앞부분의 바이트 수. 옵션은 이 자리부터 쓴다
+ *  콜스택 : 부트로더 → START → Main() → BootDevices() → (태스크) BootNetworkDhcpTask() → dhcp_config_if() → dhcp_request_header_prepare()
+ *           또는 Win32 앱 → [gs_vWin32Exports] w32_JG_NetRunDhcp() → dhcp_config_if() → dhcp_request_header_prepare()
+ *  호출하는 곳 : dhcp_config_if()
+ *  호출하는 함수 : memset(), memcpy()
+ */
 int dhcp_request_header_prepare (dhcp_request_t request, netif_t *netif, char req_type)
 {
 	memset (request.buffer, 0, sizeof (dhcp_bootp_header_t));
@@ -37,6 +58,21 @@ int dhcp_request_header_prepare (dhcp_request_t request, netif_t *netif, char re
 	return sizeof (dhcp_bootp_header_t);
 }
 
+/**
+ *  요청에 옵션 하나 더하기 ([종류][길이][값])
+ *
+ *  입력   : request (dhcp_request_t) - 보낼 요청
+ *           option_type (char) - 옵션의 종류
+ *           buffer (char*) - 값
+ *           buffer_len (int) - 값의 바이트 수
+ *           pos (int) - 쓸 자리
+ *  출력   : request (dhcp_request_t) - 보낼 요청
+ *  반환   : int - 다음 옵션을 쓸 자리
+ *  콜스택 : 부트로더 → START → Main() → BootDevices() → (태스크) BootNetworkDhcpTask() → dhcp_config_if() → dhcp_request_option_add()
+ *           또는 Win32 앱 → [gs_vWin32Exports] w32_JG_NetRunDhcp() → dhcp_config_if() → dhcp_request_option_add()
+ *  호출하는 곳 : dhcp_config_if()
+ *  호출하는 함수 : memcpy()
+ */
 int dhcp_request_option_add (dhcp_request_t request, char option_type, char *buffer,
 	int buffer_len, int pos)
 {
@@ -48,6 +84,17 @@ int dhcp_request_option_add (dhcp_request_t request, char option_type, char *buf
 	return pos + 2 + buffer_len;
 }
 
+/**
+ *  랜카드의 주소를 DHCP로 받아 설정하기
+ *
+ *  기능   : DISCOVER를 최대 네 번 보내고, 답의 옵션에서 서브넷 마스크, 게이트웨이, DNS 서버, 빌린 시간을 읽는다. 다 받으면 랜카드와 DNS에 넣는다
+ *  입력   : netif (netif_t*) - 랜카드
+ *  반환   : int - 0 성공, 아니면 DHCP_… 오류 번호
+ *  콜스택 : 부트로더 → START → Main() → BootDevices() → (태스크) BootNetworkDhcpTask() → dhcp_config_if()
+ *           또는 Win32 앱 → [gs_vWin32Exports] w32_JG_NetRunDhcp() → dhcp_config_if()
+ *  호출하는 곳 : dk_dhcp_task(), BootNetworkDhcpTask(), rtl_auto_dhcp_task(), ns_apply_and_connect(), Click(), w32_JG_NetRunDhcp()
+ *  호출하는 함수 : AllocateMemory(), FreeMemory(), htonl(), printf(), ndp_send_rrequest(), socket(), memset(), htons(), memcpy(), connect() 외 19개
+ */
 int dhcp_config_if (netif_t *netif)
 {
 	net_ipv4 server_addr = INADDR_BROADCAST;
@@ -139,6 +186,7 @@ int dhcp_config_if (netif_t *netif)
 	unsigned int tx_len = pos;
 	int request_try = 0;
 	xid = (unsigned) GetTickCount () * 1103515245U + 12345U;
+	// [비트] 하드웨어 주소의 끝 두 바이트를 섞어 컴퓨터마다 다른 요청 번호를 만든다
 	xid ^= ((unsigned) (unsigned char) netif->dev->dev_addr[4] << 8) | (unsigned char) netif->dev->dev_addr[5];
 	request.bootp_header->xid = xid;
 	memcpy (tx_packet, request.buffer, tx_len);

@@ -1,3 +1,8 @@
+/**
+ *  파일 : NETPROTOCOL/arp.h
+ *
+ *  전체 기능 : ARP 묶음의 모양과 기억한 주소 목록, arp.c의 함수
+ */
 #ifndef _ARP_H
 #define _ARP_H
 

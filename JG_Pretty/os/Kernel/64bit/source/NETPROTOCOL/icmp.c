@@ -1,3 +1,10 @@
+/**
+ *  파일 : NETPROTOCOL/icmp.c
+ *
+ *  전체 기능 : ICMP: ping을 보내고, 다른 장치의 ping에 답한다
+ *
+ *  이 파일을 쓰는 곳 : ConsoleShell.c, NETPROTOCOL/ip.c, NetworkSettings.c
+ */
 #include "eth.h"
 #include "net.h"
 #include "if.h"
@@ -14,6 +21,19 @@ static volatile unsigned char net_icmp_ping = 0;
 static volatile unsigned short net_icmp_expected_seq = 0;
 static unsigned short net_icmp_seq = 1;
 
+/**
+ *  ICMP 묶음 보내기 (상대의 하드웨어 주소를 모르면 물어보고 최대 0.4초 기다린다)
+ *
+ *  입력   : netif (netif_t*) - 네트워크 장치
+ *           dest (net_ipv4) - 받는 쪽 IP 주소
+ *           icmp (proto_icmp_t*) - ICMP 머리
+ *           data (char*) - 자료
+ *           data_len (unsigned) - 자료의 바이트 수
+ *  반환   : unsigned - 보냈으면 0이 아닌 값
+ *  콜스택 : 부트로더 → START → Main() → StartConsoleShell() → ExecuteCommand() → [gs_vstCommandTable] Ping() → net_proto_icmp_ping() → net_proto_icmp_send()
+ *  호출하는 곳 : net_proto_icmp_handler(), net_proto_icmp_ping()
+ *  호출하는 함수 : AllocateMemory(), FreeMemory(), arp_cache_get(), arp_send_request(), Sleep(), memset(), memcpy(), checksum16(), net_proto_ip_send()
+ */
 static unsigned net_proto_icmp_send (netif_t *netif, net_ipv4 dest, proto_icmp_t *icmp, char *data, unsigned data_len)
 {
 	if (!netif || !netif->dev || !icmp)
@@ -72,6 +92,18 @@ static unsigned net_proto_icmp_send (netif_t *netif, net_ipv4 dest, proto_icmp_t
 	return ret;
 }
 
+/**
+ *  받은 ICMP 처리: ping에는 답하고, 우리 ping의 답이면 표시한다
+ *
+ *  입력   : packet (packet_t*) - 이더넷 머리 (보낸 쪽과 받는 쪽의 하드웨어 주소)
+ *           ip (proto_ip_t*) - IP 머리
+ *           buf (char*) - ICMP 머리와 자료
+ *           len (unsigned) - 바이트 수
+ *  반환   : unsigned - 1 처리함, 0 우리 것이 아니거나 잘못됨
+ *  콜스택 : 부트로더 → START → Main() → InitNetwork() → init_packet() → (태스크) task_net_packet() → net_packet_handler() → net_proto_ip_handler() → net_proto_icmp_handler()
+ *  호출하는 곳 : net_proto_ip_handler()
+ *  호출하는 함수 : netif_get_default(), net_proto_ip_network(), arp_cache_add(), net_proto_icmp_send()
+ */
 unsigned net_proto_icmp_handler (packet_t *packet, proto_ip_t *ip, char *buf, unsigned len)
 {
 	if (!packet || !ip || !buf || len < sizeof (proto_icmp_t))
@@ -111,6 +143,16 @@ unsigned net_proto_icmp_handler (packet_t *packet, proto_ip_t *ip, char *buf, un
 	return 0;
 }
 
+/**
+ *  ping 한 번 보내고 답 기다리기 (콘솔 명령 "ping")
+ *
+ *  입력   : netif (netif_t*) - 네트워크 장치
+ *           dest (net_ipv4) - 받는 쪽 IP 주소
+ *  반환   : unsigned - 1 답이 왔음, 0 답이 없음
+ *  콜스택 : 부트로더 → START → Main() → StartConsoleShell() → ExecuteCommand() → [gs_vstCommandTable] Ping() → net_proto_icmp_ping()
+ *  호출하는 곳 : Ping(), NetTest(), ns_test_connection()
+ *  호출하는 함수 : net_proto_icmp_send(), GetTickCount(), Sleep()
+ */
 unsigned net_proto_icmp_ping (netif_t *netif, net_ipv4 dest)
 {
 	if (!netif)

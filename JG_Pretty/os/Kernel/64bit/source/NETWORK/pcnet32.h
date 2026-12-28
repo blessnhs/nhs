@@ -8,6 +8,11 @@
 **  License: NewOS License
 **
 */
+/**
+ *  파일 : NETWORK/pcnet32.h
+ *
+ *  전체 기능 : AMD PCnet 랜카드 드라이버(pcnet32.c)의 함수
+ */
 
 #ifndef _PCNET32_DEV_H
 #define _PCNET32_DEV_H

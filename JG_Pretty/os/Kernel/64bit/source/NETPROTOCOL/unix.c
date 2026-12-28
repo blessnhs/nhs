@@ -15,6 +15,14 @@
  *  You should have received a copy of the GNU General Public License
  *  along with this program.  If not, see <http://www.gnu.org/licenses/>.
  */
+/**
+ *  파일 : NETPROTOCOL/unix.c
+ *
+ *  전체 기능 : UNIX 소켓: 네트워크를 거치지 않고 같은 컴퓨터 안의 프로그램끼리 주고받는 소켓
+ *    경로(글자)를 주소로 쓴다. ZeX/OS의 코드를 바탕으로 한다
+ *
+ *  이 파일을 쓰는 곳 : NETPROTOCOL/socket.c, NETPROTOCOL/packet.c
+ */
 
 #include "file.h"
 #include "fd.h"
@@ -40,14 +48,34 @@ unsigned net_proto_unix_conn_del (proto_unix_conn_t *conn);
 int net_proto_unix_conn_add ();
 int net_proto_unix_backlog_add (proto_unix_conn_t *conn, proto_unix_conn_t *session);
 
-/** Unix protocol
- *  User-friendly socket functions
+/**
+ *  소켓에 UNIX 연결 만들기
+ *
+ *  기능   : Unix protocol
+ *           User-friendly socket functions
+ *  입력   : fd (fd_t*) - 소켓의 번호표
+ *  반환   : int - 0 성공, -1 실패
+ *  콜스택 : Win32 앱 → [gs_vWin32Exports] w32_socket() → socket() → net_proto_unix_socket()
+ *           또는 부트로더 → START → Main() → BootDevices() → (태스크) BootNetworkDhcpTask() → dhcp_config_if() → socket() → net_proto_unix_socket()
+ *  호출하는 곳 : socket()
+ *  호출하는 함수 : net_proto_unix_conn_add()
  */
 int net_proto_unix_socket (fd_t *fd)
 {
 	return net_proto_unix_conn_add (fd);
 }
 
+/**
+ *  경로에서 기다리는 소켓에 연결하기
+ *
+ *  입력   : fd (int) - 소켓 번호
+ *           addr (sockaddr_un*) - 경로를 담은 주소
+ *  반환   : int - 0 이상 성공, -1 실패
+ *  콜스택 : Win32 앱 → [gs_vWin32Exports] w32_connect() → connect() → net_proto_unix_connect()
+ *           또는 부트로더 → START → Main() → BootDevices() → (태스크) BootNetworkDhcpTask() → dhcp_config_if() → connect() → net_proto_unix_connect()
+ *  호출하는 곳 : connect()
+ *  호출하는 함수 : net_proto_unix_conn_findbypath(), net_proto_unix_conn_find(), net_proto_unix_conn_set(), net_proto_unix_backlog_add(), GetTickCount(), Schedule()
+ */
 int net_proto_unix_connect (int fd, sockaddr_un *addr)
 {
 	int ret = -1;
@@ -72,6 +100,7 @@ int net_proto_unix_connect (int fd, sockaddr_un *addr)
 	unsigned long stime = GetTickCount();
 
 	/* blocking mode */
+	// [비트] 기다리는 소켓이면 상대가 받을 때까지 쉰다
 	if (!(conn->flags & O_NONBLOCK)) {
 		if (!ret)
 			return -1;
@@ -95,6 +124,18 @@ int net_proto_unix_connect (int fd, sockaddr_un *addr)
 	return ret;
 }
 
+/**
+ *  자료 보내기 (상대의 버퍼에 바로 넣는다)
+ *
+ *  입력   : fd (int) - 소켓 번호
+ *           msg (char*) - 자료를 담은 곳
+ *           size (unsigned) - 바이트 수
+ *  반환   : int - 바이트 수, 실패하면 -1
+ *  콜스택 : Win32 앱 → [gs_vWin32Exports] w32_send() → send() → net_proto_unix_send()
+ *           또는 부트로더 → START → Main() → BootDevices() → (태스크) BootNetworkDhcpTask() → dhcp_config_if() → send() → net_proto_unix_send()
+ *  호출하는 곳 : send()
+ *  호출하는 함수 : net_proto_unix_conn_find(), net_proto_unix_write()
+ */
 int net_proto_unix_send (int fd, char *msg, unsigned size)
 {
 	proto_unix_conn_t *conn = net_proto_unix_conn_find (fd);
@@ -106,6 +147,7 @@ int net_proto_unix_send (int fd, char *msg, unsigned size)
 
 	if (ret) {
 		/* blocking mode */
+		// [비트] 기다리지 않는 소켓인지 본다 (지금은 하는 일이 같다)
 		if (!(conn->flags & O_NONBLOCK)) {
 			
 		} else {
@@ -118,6 +160,18 @@ int net_proto_unix_send (int fd, char *msg, unsigned size)
 	return size;
 }
 
+/**
+ *  자료 받기 (최대 10초 기다린다)
+ *
+ *  입력   : fd (int) - 소켓 번호
+ *           size (unsigned) - 바이트 수
+ *  출력   : msg (char*) - 받은 자료
+ *  반환   : int - 바이트 수, 시간이 지나면 0, 실패하면 음수
+ *  콜스택 : Win32 앱 → [gs_vWin32Exports] w32_recv() → recv() → net_proto_unix_recv()
+ *           또는 부트로더 → START → Main() → BootDevices() → (태스크) BootNetworkDhcpTask() → dhcp_config_if() → recv() → net_proto_unix_recv()
+ *  호출하는 곳 : recv()
+ *  호출하는 함수 : FreeMemory(), net_proto_unix_conn_find(), GetTickCount(), Schedule(), memcpy()
+ */
 int net_proto_unix_recv (int fd, char *msg, unsigned size)
 {
 	proto_unix_conn_t *conn = net_proto_unix_conn_find (fd);
@@ -131,6 +185,7 @@ int net_proto_unix_recv (int fd, char *msg, unsigned size)
 	int ret = 0;
 
 	/* blocking mode */
+	// [비트] 기다리는 소켓이면 자료가 올 때까지 쉰다
 	if (!(conn->flags & O_NONBLOCK)) {
 		unsigned long stime = GetTickCount();
 
@@ -164,6 +219,16 @@ int net_proto_unix_recv (int fd, char *msg, unsigned size)
 }
 
 
+/**
+ *  연결 닫기
+ *
+ *  입력   : fd (int) - 소켓 번호
+ *  반환   : int - 1 성공, -1 그런 소켓이 없음
+ *  콜스택 : Win32 앱 → [gs_vWin32Exports] w32_closesocket() → sclose() → net_proto_unix_close()
+ *           또는 부트로더 → START → Main() → BootDevices() → (태스크) BootNetworkDhcpTask() → dhcp_config_if() → sclose() → net_proto_unix_close()
+ *  호출하는 곳 : sclose()
+ *  호출하는 함수 : net_proto_unix_conn_find(), net_proto_unix_conn_del()
+ */
 int net_proto_unix_close (int fd)
 {
 	proto_unix_conn_t *conn = net_proto_unix_conn_find (fd);
@@ -176,6 +241,18 @@ int net_proto_unix_close (int fd)
 	return ret;
 }
 
+/**
+ *  소켓의 표시 읽거나 바꾸기
+ *
+ *  입력   : fd (int) - 소켓 번호
+ *           cmd (int) - 명령 (F_GETFL = 표시 읽기, F_SETFL = 표시 바꾸기)
+ *           arg (long) - 새 표시 (O_NONBLOCK 등)
+ *  반환   : int - 표시 또는 0, 실패하면 -1
+ *  콜스택 : Win32 앱 → [gs_vWin32Exports] w32_ioctlsocket() → sfcntl() → net_proto_unix_fcntl()
+ *           또는 부트로더 → START → Main() → … → [gs_vstCommandTable] HttpCmd() → HTTP_Get() → http_get_once() → sfcntl() → net_proto_unix_fcntl()
+ *  호출하는 곳 : sfcntl()
+ *  호출하는 함수 : net_proto_unix_conn_find()
+ */
 int net_proto_unix_fcntl (int fd, int cmd, long arg)
 {
 	proto_unix_conn_t *conn = net_proto_unix_conn_find (fd);
@@ -194,6 +271,18 @@ int net_proto_unix_fcntl (int fd, int cmd, long arg)
 	return -1;
 }
 
+/**
+ *  소켓에 경로 정하기
+ *
+ *  입력   : fd (int) - 소켓 번호
+ *           addr (sockaddr_un*) - 경로를 담은 주소
+ *           len (socklen_t) - 주소 구조체의 크기 (쓰지 않는다)
+ *  반환   : int - 0 성공, -1 실패
+ *  콜스택 : Win32 앱 → [gs_vWin32Exports] w32_bind() → bind() → net_proto_unix_bind()
+ *           또는 부트로더 → START → Main() → StartConsoleShell() → ExecuteCommand() → [gs_vstCommandTable] SVR() → bind() → net_proto_unix_bind()
+ *  호출하는 곳 : bind()
+ *  호출하는 함수 : net_proto_unix_conn_find(), net_proto_unix_conn_set()
+ */
 int net_proto_unix_bind (int fd, sockaddr_un *addr, socklen_t len)
 {
 	proto_unix_conn_t *conn = net_proto_unix_conn_find (fd);
@@ -209,6 +298,15 @@ int net_proto_unix_bind (int fd, sockaddr_un *addr, socklen_t len)
 	return -1;
 }
 
+/**
+ *  기다리기 시작하기 (따로 할 일이 없다)
+ *
+ *  입력   : fd (int) - 소켓 번호
+ *           backlog (int) - 기다릴 수 있는 연결의 수 (쓰지 않는다)
+ *  반환   : int - 0
+ *  콜스택 : Win32 앱 → [gs_vWin32Exports] w32_listen() → listen() → net_proto_unix_listen()
+ *  호출하는 곳 : listen()
+ */
 int net_proto_unix_listen (int fd, int backlog)
 {
 	/* TODO */
@@ -216,6 +314,18 @@ int net_proto_unix_listen (int fd, int backlog)
 	return 0;
 }
 
+/**
+ *  들어온 연결 하나 받기
+ *
+ *  입력   : fd (int) - 소켓 번호
+ *           addrlen (socklen_t*) - 주소 구조체의 크기 (쓰지 않거나 채워 준다)
+ *  출력   : addr (sockaddr_un*) - 쓰지 않는다
+ *  반환   : int - 새 소켓 번호, 실패하면 -1
+ *  콜스택 : Win32 앱 → [gs_vWin32Exports] w32_accept() → accept() → net_proto_unix_accept()
+ *           또는 부트로더 → START → Main() → StartConsoleShell() → ExecuteCommand() → [gs_vstCommandTable] SVR() → accept() → net_proto_unix_accept()
+ *  호출하는 곳 : accept()
+ *  호출하는 함수 : FreeMemory(), net_proto_unix_conn_find(), Schedule(), fd_create(), net_proto_unix_conn_add(), net_proto_unix_conn_set()
+ */
 int net_proto_unix_accept (int fd, sockaddr_un *addr, socklen_t *addrlen)
 {
 	proto_unix_conn_t *conn = net_proto_unix_conn_find (fd);
@@ -228,6 +338,7 @@ int net_proto_unix_accept (int fd, sockaddr_un *addr, socklen_t *addrlen)
 	proto_unix_backlog_t *backlog = 0;
 
 	/* blocking mode */
+	// [비트] 기다리는 소켓이면 요청이 올 때까지 쉰다
 	if (!(conn->flags & O_NONBLOCK)) {
 		while (!i) {
 			for (backlog = proto_unix_backlog_list.next; backlog != &proto_unix_backlog_list; backlog = backlog->next) {
@@ -284,6 +395,18 @@ int net_proto_unix_accept (int fd, sockaddr_un *addr, socklen_t *addrlen)
  *  hardcore code :P
  */
 
+/**
+ *  상대 연결의 버퍼에 자료 더하기
+ *
+ *  입력   : conn (proto_unix_conn_t*) - 연결
+ *           data (char*) - 자료
+ *           len (unsigned) - 바이트 수
+ *  반환   : int - 상대의 버퍼에 쌓인 바이트 수, 실패하면 0 또는 -1
+ *  콜스택 : Win32 앱 → [gs_vWin32Exports] w32_send() → send() → net_proto_unix_send() → net_proto_unix_write()
+ *           또는 부트로더 → START → Main() → BootDevices() → (태스크) BootNetworkDhcpTask() → dhcp_config_if() → send() → net_proto_unix_send() → net_proto_unix_write()
+ *  호출하는 곳 : net_proto_unix_send()
+ *  호출하는 함수 : AllocateMemory(), krealloc(), memcpy()
+ */
 int net_proto_unix_write (proto_unix_conn_t *conn, char *data, unsigned len)
 {
 	if (!data || !conn || !len)
@@ -310,7 +433,17 @@ int net_proto_unix_write (proto_unix_conn_t *conn, char *data, unsigned len)
 }
 
 
-/* Create new UNIX connection */
+/**
+ *  연결을 하나 만들어 목록에 넣기
+ *
+ *  기능   : Create new UNIX connection
+ *  입력   : fd (fd_t*) - 소켓의 번호표
+ *  반환   : int - 0 성공, -1 실패
+ *  콜스택 : Win32 앱 → [gs_vWin32Exports] w32_socket() → socket() → net_proto_unix_socket() → net_proto_unix_conn_add()
+ *           또는 부트로더 → START → Main() → BootDevices() → (태스크) BootNetworkDhcpTask() → dhcp_config_if() → socket() → net_proto_unix_socket() → net_proto_unix_conn_add()
+ *  호출하는 곳 : net_proto_unix_socket(), net_proto_unix_accept()
+ *  호출하는 함수 : AllocateMemory(), errno_set(), memset()
+ */
 int net_proto_unix_conn_add (fd_t *fd)
 {
 	proto_unix_conn_t *conn;
@@ -340,7 +473,19 @@ int net_proto_unix_conn_add (fd_t *fd)
 	return 0;
 }
 
-/* Setup new connection */
+/**
+ *  연결의 경로 정하기
+ *
+ *  기능   : Setup new connection
+ *  입력   : conn (proto_unix_conn_t*) - 연결
+ *           path (char*) - 경로
+ *           bind (unsigned char) - 1이면 기다리는 쪽
+ *  반환   : int - 1 성공, 0 실패
+ *  콜스택 : Win32 앱 → [gs_vWin32Exports] w32_connect() → connect() → net_proto_unix_connect() → net_proto_unix_conn_set()
+ *           또는 부트로더 → START → Main() → BootDevices() → (태스크) BootNetworkDhcpTask() → dhcp_config_if() → connect() → net_proto_unix_connect() → net_proto_unix_conn_set()
+ *  호출하는 곳 : net_proto_unix_connect(), net_proto_unix_bind(), net_proto_unix_accept()
+ *  호출하는 함수 : AllocateMemory(), strlen(), memcpy()
+ */
 int net_proto_unix_conn_set (proto_unix_conn_t *conn, char *path, unsigned char bind)
 {
 	if (!conn)
@@ -366,7 +511,17 @@ int net_proto_unix_conn_set (proto_unix_conn_t *conn, char *path, unsigned char 
 	return 1;
 }
 
-/* Delete existing connection from list */
+/**
+ *  연결을 목록에서 빼고 지우기
+ *
+ *  기능   : Delete existing connection from list
+ *  입력   : conn (proto_unix_conn_t*) - 연결
+ *  반환   : unsigned - 1 성공, 0 실패
+ *  콜스택 : Win32 앱 → [gs_vWin32Exports] w32_closesocket() → sclose() → net_proto_unix_close() → net_proto_unix_conn_del()
+ *           또는 부트로더 → START → Main() → BootDevices() → (태스크) BootNetworkDhcpTask() → dhcp_config_if() → sclose() → net_proto_unix_close() → net_proto_unix_conn_del()
+ *  호출하는 곳 : net_proto_unix_close()
+ *  호출하는 함수 : FreeMemory()
+ */
 unsigned net_proto_unix_conn_del (proto_unix_conn_t *conn)
 {
 	if (!conn)
@@ -388,6 +543,15 @@ unsigned net_proto_unix_conn_del (proto_unix_conn_t *conn)
 	return 1;
 }
 
+/**
+ *  소켓 번호로 연결 찾기
+ *
+ *  입력   : fd (int) - 소켓 번호
+ *  반환   : proto_unix_conn_t* - 연결, 없으면 0
+ *  콜스택 : Win32 앱 → [gs_vWin32Exports] w32_connect() → connect() → net_proto_unix_connect() → net_proto_unix_conn_find()
+ *           또는 부트로더 → START → Main() → BootDevices() → (태스크) BootNetworkDhcpTask() → dhcp_config_if() → connect() → net_proto_unix_connect() → net_proto_unix_conn_find()
+ *  호출하는 곳 : net_proto_unix_connect(), net_proto_unix_send(), net_proto_unix_recv(), net_proto_unix_close(), net_proto_unix_fcntl(), net_proto_unix_bind(), net_proto_unix_accept()
+ */
 proto_unix_conn_t *net_proto_unix_conn_find (int fd)
 {
 	proto_unix_conn_t *conn = NULL;
@@ -399,6 +563,16 @@ proto_unix_conn_t *net_proto_unix_conn_find (int fd)
 	return 0;
 }
 
+/**
+ *  경로에서 기다리는 연결 찾기
+ *
+ *  입력   : path (char*) - 경로
+ *  반환   : proto_unix_conn_t* - 연결, 없으면 0
+ *  콜스택 : Win32 앱 → [gs_vWin32Exports] w32_connect() → connect() → net_proto_unix_connect() → net_proto_unix_conn_findbypath()
+ *           또는 부트로더 → START → Main() → BootDevices() → (태스크) BootNetworkDhcpTask() → dhcp_config_if() → connect() → net_proto_unix_connect() → net_proto_unix_conn_findbypath()
+ *  호출하는 곳 : net_proto_unix_connect()
+ *  호출하는 함수 : strcmp()
+ */
 proto_unix_conn_t *net_proto_unix_conn_findbypath (char *path)
 {
 	proto_unix_conn_t *conn = NULL;
@@ -413,7 +587,18 @@ proto_unix_conn_t *net_proto_unix_conn_findbypath (char *path)
 	return 0;
 }
 
-/* Create new UNIX backlog stamp */
+/**
+ *  연결 요청을 기다리는 쪽의 줄에 넣기
+ *
+ *  기능   : Create new UNIX backlog stamp
+ *  입력   : conn (proto_unix_conn_t*) - 연결
+ *           session (proto_unix_conn_t*) - 연결을 요청한 쪽
+ *  반환   : int - 1 성공, 0 실패
+ *  콜스택 : Win32 앱 → [gs_vWin32Exports] w32_connect() → connect() → net_proto_unix_connect() → net_proto_unix_backlog_add()
+ *           또는 부트로더 → START → Main() → BootDevices() → (태스크) BootNetworkDhcpTask() → dhcp_config_if() → connect() → net_proto_unix_connect() → net_proto_unix_backlog_add()
+ *  호출하는 곳 : net_proto_unix_connect()
+ *  호출하는 함수 : AllocateMemory()
+ */
 int net_proto_unix_backlog_add (proto_unix_conn_t *conn, proto_unix_conn_t *session)
 {
 	if (!conn)
@@ -439,7 +624,15 @@ int net_proto_unix_backlog_add (proto_unix_conn_t *conn, proto_unix_conn_t *sess
 	return 1;
 }
 
-/* init of unix protocol */
+/**
+ *  UNIX 소켓 목록 준비
+ *
+ *  기능   : init of unix protocol
+ *  입력   : 없음
+ *  반환   : unsigned - 1
+ *  콜스택 : 부트로더 → START → Main() → InitNetwork() → init_packet() → init_net_proto_unix()
+ *  호출하는 곳 : init_packet()
+ */
 unsigned init_net_proto_unix ()
 {
 	proto_unix_conn_list.next = &proto_unix_conn_list;

@@ -15,6 +15,14 @@
  *  You should have received a copy of the GNU General Public License
  *  along with this program.  If not, see <http://www.gnu.org/licenses/>.
  */
+/**
+ *  파일 : NETPROTOCOL/ips.c
+ *
+ *  전체 기능 : IPS(시리얼 선을 통한 네트워크)의 자리. 지금은 모든 함수가 아무 일도 하지 않고 0을 돌려준다
+ *    ZeX/OS에서 가져온 틀로, socket.c의 AF_RS232가 부른다
+ *
+ *  이 파일을 쓰는 곳 : NETPROTOCOL/socket.c
+ */
 
 
 #include "socket.h"
@@ -39,6 +47,15 @@ MUTEX_CREATE (mutex_ips);
  *  For easy connection to network
  */
 
+/**
+ *  소켓 만들기 (구현 안 됨)
+ *
+ *  입력   : 없음
+ *  반환   : int - 0
+ *  콜스택 : Win32 앱 → [gs_vWin32Exports] w32_socket() → socket() → ips_socket()
+ *           또는 부트로더 → START → Main() → BootDevices() → (태스크) BootNetworkDhcpTask() → dhcp_config_if() → socket() → ips_socket()
+ *  호출하는 곳 : socket()
+ */
 int ips_socket ()
 {
 	int len = 0;
@@ -64,6 +81,16 @@ int ips_socket ()
 	return fd;
 }
 
+/**
+ *  연결하기 (구현 안 됨)
+ *
+ *  입력   : fd (int) - 소켓 번호
+ *           addr (sockaddr_in*) - 주소와 포트
+ *  반환   : int - 0
+ *  콜스택 : Win32 앱 → [gs_vWin32Exports] w32_connect() → connect() → ips_connect()
+ *           또는 부트로더 → START → Main() → BootDevices() → (태스크) BootNetworkDhcpTask() → dhcp_config_if() → connect() → ips_connect()
+ *  호출하는 곳 : connect()
+ */
 int ips_connect (int fd, sockaddr_in *addr)
 {
 	int len = 0;
@@ -93,6 +120,17 @@ int ips_connect (int fd, sockaddr_in *addr)
 	return len;
 }
 
+/**
+ *  보내기 (구현 안 됨)
+ *
+ *  입력   : fd (int) - 소켓 번호
+ *           msg (char*) - 자료를 담은 곳
+ *           size (size_t) - 바이트 수
+ *  반환   : int - 0
+ *  콜스택 : Win32 앱 → [gs_vWin32Exports] w32_send() → send() → ips_send22()
+ *           또는 부트로더 → START → Main() → BootDevices() → (태스크) BootNetworkDhcpTask() → dhcp_config_if() → send() → ips_send22()
+ *  호출하는 곳 : send()
+ */
 int ips_send22 (int fd, char *msg, size_t size)
 {
 	int len = 0;
@@ -121,6 +159,17 @@ int ips_send22 (int fd, char *msg, size_t size)
 	return len;
 }
 
+/**
+ *  받기 (구현 안 됨)
+ *
+ *  입력   : fd (int) - 소켓 번호
+ *           msg (char*) - 자료를 담은 곳
+ *           size (size_t) - 바이트 수
+ *  반환   : int - 0
+ *  콜스택 : Win32 앱 → [gs_vWin32Exports] w32_recv() → recv() → ips_recv()
+ *           또는 부트로더 → START → Main() → BootDevices() → (태스크) BootNetworkDhcpTask() → dhcp_config_if() → recv() → ips_recv()
+ *  호출하는 곳 : recv()
+ */
 int ips_recv (int fd, char *msg, size_t size)
 {
 	int len = 0;
@@ -161,6 +210,16 @@ int ips_recv (int fd, char *msg, size_t size)
 	return len;
 }
 
+/**
+ *  포트 정하기 (구현 안 됨)
+ *
+ *  입력   : fd (int) - 소켓 번호
+ *           addr (sockaddr_in*) - 주소와 포트
+ *  반환   : int - 0
+ *  콜스택 : Win32 앱 → [gs_vWin32Exports] w32_bind() → bind() → ips_bind()
+ *           또는 부트로더 → START → Main() → StartConsoleShell() → ExecuteCommand() → [gs_vstCommandTable] SVR() → bind() → ips_bind()
+ *  호출하는 곳 : bind()
+ */
 int ips_bind (int fd, sockaddr_in *addr)
 {
 	int ret = 0;
@@ -184,6 +243,15 @@ int ips_bind (int fd, sockaddr_in *addr)
 	return ret;
 }
 
+/**
+ *  기다리기 (구현 안 됨)
+ *
+ *  입력   : fd (int) - 소켓 번호
+ *           backlog (int) - 기다릴 수 있는 연결의 수 (쓰지 않는다)
+ *  반환   : int - 0
+ *  콜스택 : Win32 앱 → [gs_vWin32Exports] w32_listen() → listen() → ips_listen()
+ *  호출하는 곳 : listen()
+ */
 int ips_listen (int fd, int backlog)
 {
 	int ret = 0;
@@ -208,6 +276,17 @@ int ips_listen (int fd, int backlog)
 	return ret;
 }
 
+/**
+ *  연결 받기 (구현 안 됨)
+ *
+ *  입력   : fd (int) - 소켓 번호
+ *           addr (sockaddr_in*) - 주소와 포트
+ *           addrlen (socklen_t*) - 주소 구조체의 크기 (쓰지 않거나 채워 준다)
+ *  반환   : int - 0
+ *  콜스택 : Win32 앱 → [gs_vWin32Exports] w32_accept() → accept() → ips_accept()
+ *           또는 부트로더 → START → Main() → StartConsoleShell() → ExecuteCommand() → [gs_vstCommandTable] SVR() → accept() → ips_accept()
+ *  호출하는 곳 : accept()
+ */
 int ips_accept (int fd, sockaddr_in *addr, socklen_t *addrlen)
 {
 	int ret = 0;
@@ -230,6 +309,15 @@ int ips_accept (int fd, sockaddr_in *addr, socklen_t *addrlen)
 	return ret;
 }
 
+/**
+ *  닫기 (구현 안 됨)
+ *
+ *  입력   : fd (int) - 소켓 번호
+ *  반환   : int - 1
+ *  콜스택 : Win32 앱 → [gs_vWin32Exports] w32_closesocket() → sclose() → ips_close()
+ *           또는 부트로더 → START → Main() → BootDevices() → (태스크) BootNetworkDhcpTask() → dhcp_config_if() → sclose() → ips_close()
+ *  호출하는 곳 : sclose()
+ */
 int ips_close (int fd)
 {
 //	Lock (&mutex_ips);
@@ -244,6 +332,17 @@ int ips_close (int fd)
 	return 1;
 }
 
+/**
+ *  표시 바꾸기 (구현 안 됨)
+ *
+ *  입력   : fd (int) - 소켓 번호
+ *           cmd (int) - 명령 (F_GETFL = 표시 읽기, F_SETFL = 표시 바꾸기)
+ *           arg (long) - 새 표시 (O_NONBLOCK 등)
+ *  반환   : int - 0
+ *  콜스택 : Win32 앱 → [gs_vWin32Exports] w32_ioctlsocket() → sfcntl() → ips_fcntl()
+ *           또는 부트로더 → START → Main() → … → [gs_vstCommandTable] HttpCmd() → HTTP_Get() → http_get_once() → sfcntl() → ips_fcntl()
+ *  호출하는 곳 : sfcntl()
+ */
 int ips_fcntl (int fd, int cmd, long arg)
 {
 	int ret = 0;

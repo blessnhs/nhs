@@ -1,3 +1,11 @@
+/**
+ *  파일 : NETPROTOCOL/ndp.c
+ *
+ *  전체 기능 : NDP: IPv6에서 상대의 하드웨어 주소를 알아내고, 공유기가 알려 주는 정보로 IPv6 주소를 정한다
+ *    IPv4의 ARP와 DHCP가 하는 일을 IPv6에서는 이것이 한다 (RFC 4861, RFC 4862)
+ *
+ *  이 파일을 쓰는 곳 : NETPROTOCOL/icmp6.c, NETPROTOCOL/tcp6.c, NETPROTOCOL/udp6.c, NetworkSettings.c, NETPROTOCOL/dhcp.c, NETPROTOCOL/if.c
+ */
 /*
  *  IPv6 Neighbor Discovery Protocol (RFC 4861) & SLAAC (RFC 4862)
  */
@@ -18,7 +26,17 @@ ndp_cache_t ndp_cache_list;
 static mac_addr_t ndp_macgw;
 static int ndp_macgw_valid = 0;
 
-/* Send ICMPv6 Router Solicitation (Type 133) to all-routers multicast ff02::2 */
+/**
+ *  "공유기 있나요?"(종류 133)를 모두에게 묻기
+ *
+ *  기능   : Send ICMPv6 Router Solicitation (Type 133) to all-routers multicast ff02::2
+ *  입력   : i (netif_t*) - 네트워크 장치
+ *  반환   : unsigned - 보냈으면 0이 아닌 값
+ *  콜스택 : 부트로더 → START → Main() → BootDevices() → (태스크) BootNetworkDhcpTask() → dhcp_config_if() → ndp_send_rrequest()
+ *           또는 Win32 앱 → [gs_vWin32Exports] w32_JG_NetRunDhcp() → dhcp_config_if() → ndp_send_rrequest()
+ *  호출하는 곳 : dhcp_config_if(), ns_apply_and_connect()
+ *  호출하는 함수 : memset(), memcpy(), NET_IPV6_TO_ADDR(), checksum16_ipv6(), net_proto_ipv6_send()
+ */
 unsigned ndp_send_rrequest (netif_t *i)
 {
 	if (!i || !i->dev)
@@ -62,7 +80,19 @@ unsigned ndp_send_rrequest (netif_t *i)
 	return net_proto_ipv6_send (i, &packet, &ip, (char *) &rsol, sizeof (proto_ndp_rsol_t));
 }
 
-/* Send ICMPv6 Neighbor Solicitation (Type 135) to solicited-node multicast */
+/**
+ *  "이 IPv6 주소를 쓰는 장치의 하드웨어 주소는?"(종류 135) 묻기
+ *
+ *  기능   : Send ICMPv6 Neighbor Solicitation (Type 135) to solicited-node multicast
+ *           바깥의 주소면 공유기의 주소를 대신 묻는다
+ *  입력   : i (netif_t*) - 네트워크 장치
+ *           dest (net_ipv6) - 알고 싶은 IPv6 주소
+ *  반환   : unsigned - 보냈으면 0이 아닌 값
+ *  콜스택 : Win32 앱 → [gs_vWin32Exports] w32_connect() → connect() → net_proto_tcp6_connect() → net_proto_tcp6_write() → ndp_send_nbrequest()
+ *           또는 부트로더 → START → Main() → StartConsoleShell() → ExecuteCommand() → [gs_vstCommandTable] Ping() → net_proto_icmp6_ping() → net_proto_icmp6_send() → ndp_send_nbrequest()
+ *  호출하는 곳 : net_proto_icmp6_send(), net_proto_tcp6_write(), net_proto_udp6_write(), ns_apply_and_connect()
+ *  호출하는 함수 : net_proto_ipv6_is_multicast(), net_proto_ipv6_network(), net_proto_ipv6_is_unspecified(), memcpy(), memset(), net_proto_ipv6_select_src(), NET_IPV6_TO_ADDR(), checksum16_ipv6(), net_proto_ipv6_send()
+ */
 unsigned ndp_send_nbrequest (netif_t *i, net_ipv6 dest)
 {
 	if (!i || !i->dev)
@@ -105,6 +135,7 @@ unsigned ndp_send_nbrequest (netif_t *i, net_ipv6 dest)
 
 	net_proto_ipv6_select_src (i, target_ip, ip.ip_source);
 	NET_IPV6_TO_ADDR (ip.ip_dest, 0xff02, 0, 0, 0, 0, 0x0001,
+		// [비트] 묻는 주소의 끝 세 바이트로 "그 주소만 듣는" 여러 명 주소(ff02::1:ffXX:XXXX)를 만든다
 		(unsigned short) (0xff00 | tb[13]),
 		(unsigned short) (((unsigned short) tb[14] << 8) | tb[15]));
 
@@ -124,7 +155,19 @@ unsigned ndp_send_nbrequest (netif_t *i, net_ipv6 dest)
 	return net_proto_ipv6_send (i, &packet, &ip, (char *) &ndp, sizeof (proto_ndp_t));
 }
 
-/* Send ICMPv6 Neighbor Advertisement (Type 136) reply */
+/**
+ *  "그 주소는 저예요"(종류 136)라고 답하기
+ *
+ *  기능   : Send ICMPv6 Neighbor Advertisement (Type 136) reply
+ *  입력   : i (netif_t*) - 네트워크 장치
+ *           source (net_ipv6) - 받을 쪽 IPv6 주소
+ *           target (net_ipv6) - 물어본 주소 (우리 주소)
+ *           mac_dest (mac_addr_t) - 받을 쪽 하드웨어 주소
+ *  반환   : unsigned - 보냈으면 0이 아닌 값
+ *  콜스택 : 부트로더 → START → Main() → … → net_packet_handler() → net_proto_ipv6_handler() → net_proto_icmp6_handler() → ndp_nbsol_handler() → ndp_send_nbreply()
+ *  호출하는 곳 : ndp_nbsol_handler()
+ *  호출하는 함수 : memset(), memcpy(), net_proto_ipv6_is_unspecified(), NET_IPV6_TO_ADDR(), checksum16_ipv6(), net_proto_ipv6_send()
+ */
 unsigned ndp_send_nbreply (netif_t *i, net_ipv6 source, net_ipv6 target, mac_addr_t mac_dest)
 {
 	if (!i || !i->dev)
@@ -178,7 +221,20 @@ unsigned ndp_send_nbreply (netif_t *i, net_ipv6 source, net_ipv6 target, mac_add
 	return net_proto_ipv6_send (i, &packet, &ip, (char *) &ndp, sizeof (proto_ndp_t));
 }
 
-/* Handle incoming Neighbor Solicitation (Type 135) */
+/**
+ *  누가 하드웨어 주소를 물어보면(종류 135) 우리 주소일 때 답하기
+ *
+ *  기능   : Handle incoming Neighbor Solicitation (Type 135)
+ *  입력   : i (netif_t*) - 네트워크 장치
+ *           packet (packet_t*) - 이더넷 머리 (보낸 쪽과 받는 쪽의 하드웨어 주소)
+ *           source (net_ipv6) - 보낸 쪽 IPv6 주소
+ *           buf (char*) - ICMPv6 묶음
+ *           len (unsigned) - 바이트 수
+ *  반환   : unsigned - 1 처리함, 0 잘못된 묶음
+ *  콜스택 : 부트로더 → START → Main() → … → (태스크) task_net_packet() → net_packet_handler() → net_proto_ipv6_handler() → net_proto_icmp6_handler() → ndp_nbsol_handler()
+ *  호출하는 곳 : net_proto_icmp6_handler()
+ *  호출하는 함수 : memcpy(), net_proto_ipv6_is_unspecified(), ndp_cache_add(), net_proto_ipv6_is_local_addr(), ndp_send_nbreply()
+ */
 unsigned ndp_nbsol_handler (netif_t *i, packet_t *packet, net_ipv6 source, char *buf, unsigned len)
 {
 	if (!i || !packet || !buf || len < 24)
@@ -215,7 +271,19 @@ unsigned ndp_nbsol_handler (netif_t *i, packet_t *packet, net_ipv6 source, char 
 	return 1;
 }
 
-/* Handle incoming Neighbor Advertisement (Type 136) */
+/**
+ *  하드웨어 주소의 답(종류 136)을 기억하기
+ *
+ *  기능   : Handle incoming Neighbor Advertisement (Type 136)
+ *  입력   : i (netif_t*) - 네트워크 장치
+ *           source (net_ipv6) - 보낸 쪽 IPv6 주소
+ *           buf (char*) - ICMPv6 묶음
+ *           len (unsigned) - 바이트 수
+ *  반환   : unsigned - 1 처리함, 0 잘못된 묶음
+ *  콜스택 : 부트로더 → START → Main() → … → (태스크) task_net_packet() → net_packet_handler() → net_proto_ipv6_handler() → net_proto_icmp6_handler() → ndp_nbadvert_handler()
+ *  호출하는 곳 : net_proto_icmp6_handler()
+ *  호출하는 함수 : memcpy(), ndp_cache_add(), net_proto_ipv6_is_unspecified()
+ */
 unsigned ndp_nbadvert_handler (netif_t *i, net_ipv6 source, char *buf, unsigned len)
 {
 	if (!i || !buf || len < 24)
@@ -247,7 +315,20 @@ unsigned ndp_nbadvert_handler (netif_t *i, net_ipv6 source, char *buf, unsigned 
 	return 1;
 }
 
-/* Handle incoming Router Advertisement (Type 134) for SLAAC IPv6 autoconfiguration */
+/**
+ *  공유기의 알림(종류 134) 처리: 공유기 주소를 기억하고, 앞부분(prefix)으로 우리 IPv6 주소를 만든다
+ *
+ *  기능   : Handle incoming Router Advertisement (Type 134) for SLAAC IPv6 autoconfiguration
+ *  입력   : i (netif_t*) - 네트워크 장치
+ *           packet (packet_t*) - 이더넷 머리 (보낸 쪽과 받는 쪽의 하드웨어 주소)
+ *           source (net_ipv6) - 보낸 쪽 IPv6 주소
+ *           buf (char*) - ICMPv6 묶음
+ *           len (unsigned) - 바이트 수
+ *  반환   : unsigned - 1 처리함, 0 잘못된 묶음
+ *  콜스택 : 부트로더 → START → Main() → … → (태스크) task_net_packet() → net_packet_handler() → net_proto_ipv6_handler() → net_proto_icmp6_handler() → ndp_radvert_handler()
+ *  호출하는 곳 : net_proto_icmp6_handler()
+ *  호출하는 함수 : memcpy(), netif_ipv6_addr(), net_proto_ipv6_is_unspecified(), netif_gwv6_addr(), ndp_cache_add()
+ */
 unsigned ndp_radvert_handler (netif_t *i, packet_t *packet, net_ipv6 source, char *buf, unsigned len)
 {
 	if (!i || !i->dev || !buf || len < sizeof (proto_ndp_radv_hdr_t))
@@ -279,11 +360,13 @@ unsigned ndp_radvert_handler (netif_t *i, packet_t *packet, net_ipv6 source, cha
 		} else if (opt_type == NET_NDP_OPT_PREFIX_INFO && opt_bytes >= sizeof (proto_ndp_prefix_opt_t)) {
 			proto_ndp_prefix_opt_t *popt = (proto_ndp_prefix_opt_t *) (buf + off);
 			/* Autonomous address-configuration (A flag = 0x40) with /64 prefix */
+			// [비트] 비트 6 = 이 앞부분으로 스스로 주소를 만들어도 된다
 			if (popt->prefix_len == 64 && (popt->pflags & 0x40)) {
 				net_ipv6 slaac;
 				memcpy (slaac, popt->prefix, 8);
 				/* Proper IEEE EUI-64 from NIC MAC: flip Universal/Local bit (0x02) */
 				unsigned char *mac = i->dev->dev_addr;
+				// [비트] 하드웨어 주소 첫 바이트의 비트 1을 뒤집고, 가운데에 FF FE를 넣어 뒤 64비트를 만든다
 				slaac[4] = swap16 ((unsigned short) ((((unsigned short) (mac[0] ^ 0x02)) << 8) | mac[1]));
 				slaac[5] = swap16 ((unsigned short) ((((unsigned short) mac[2]) << 8) | 0xff));
 				slaac[6] = swap16 ((unsigned short) ((0xfe << 8) | mac[3]));
@@ -309,7 +392,17 @@ unsigned ndp_radvert_handler (netif_t *i, packet_t *packet, net_ipv6 source, cha
 	return 1;
 }
 
-/* NDP Neighbor Cache */
+/**
+ *  IPv6 주소와 하드웨어 주소의 짝 기억하기
+ *
+ *  기능   : NDP Neighbor Cache
+ *  입력   : mac (mac_addr_t) - 하드웨어 주소
+ *           ip (net_ipv6) - IPv6 주소
+ *  반환   : unsigned - 1 성공, 0 실패
+ *  콜스택 : 부트로더 → START → Main() → … → (태스크) task_net_packet() → net_packet_handler() → net_proto_ipv6_handler() → net_proto_icmp6_handler() → ndp_cache_add()
+ *  호출하는 곳 : ndp_nbsol_handler(), ndp_nbadvert_handler(), ndp_radvert_handler(), net_proto_icmp6_handler(), net_proto_tcp6_handler(), net_proto_udp6_handler()
+ *  호출하는 함수 : AllocateMemory(), net_proto_ipv6_is_unspecified(), net_proto_ipv6_cmp(), memcpy()
+ */
 unsigned ndp_cache_add (mac_addr_t mac, net_ipv6 ip)
 {
 	if (net_proto_ipv6_is_unspecified (ip))
@@ -338,6 +431,18 @@ unsigned ndp_cache_add (mac_addr_t mac, net_ipv6 ip)
 	return 1;
 }
 
+/**
+ *  IPv6 주소의 하드웨어 주소 찾기
+ *
+ *  기능   : 여러 명에게 보내는 주소면 33:33으로 시작하는 주소를 만들고, 바깥 주소면 공유기의 주소를 준다
+ *  입력   : ip (net_ipv6) - IPv6 주소
+ *  출력   : mac (mac_addr_t*) - 하드웨어 주소
+ *  반환   : unsigned - 1 찾음, 0 모름 (물어봐야 한다)
+ *  콜스택 : Win32 앱 → [gs_vWin32Exports] w32_connect() → connect() → net_proto_tcp6_connect() → net_proto_tcp6_write() → ndp_cache_get()
+ *           또는 부트로더 → START → Main() → StartConsoleShell() → ExecuteCommand() → [gs_vstCommandTable] Ping() → net_proto_icmp6_ping() → net_proto_icmp6_send() → ndp_cache_get()
+ *  호출하는 곳 : net_proto_icmp6_send(), net_proto_tcp6_write(), net_proto_udp6_write()
+ *  호출하는 함수 : net_proto_ipv6_is_multicast(), net_proto_ipv6_network(), memcpy(), netif_findbyname(), net_proto_ipv6_is_unspecified(), net_proto_ipv6_cmp()
+ */
 unsigned ndp_cache_get (net_ipv6 ip, mac_addr_t *mac)
 {
 	if (!mac)
@@ -386,6 +491,15 @@ unsigned ndp_cache_get (net_ipv6 ip, mac_addr_t *mac)
 	return 0;
 }
 
+/**
+ *  기억한 주소의 목록 준비
+ *
+ *  입력   : 없음
+ *  반환   : unsigned - 1
+ *  콜스택 : 부트로더 → START → Main() → InitNetwork() → init_netif() → init_proto_ndp()
+ *  호출하는 곳 : init_netif()
+ *  호출하는 함수 : memset()
+ */
 unsigned init_proto_ndp ()
 {
 	ndp_cache_list.next = &ndp_cache_list;

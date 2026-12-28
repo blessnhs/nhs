@@ -1,3 +1,8 @@
+/**
+ *  파일 : NETPROTOCOL/socket.h
+ *
+ *  전체 기능 : 소켓의 자료형(sockaddr 등)과 상수, socket.c의 함수
+ */
 #ifndef _SOCKET_H
 #define _SOCKET_H
 

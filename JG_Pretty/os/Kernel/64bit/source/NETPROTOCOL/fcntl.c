@@ -17,6 +17,11 @@
  *  You should have received a copy of the GNU General Public License
  *  along with this program.  If not, see <http://www.gnu.org/licenses/>.
  */
+/**
+ *  파일 : NETPROTOCOL/fcntl.c
+ *
+ *  전체 기능 : fcntl: 파일이나 소켓의 표시(기다리지 않기 등)를 읽거나 바꾼다
+ */
 
 
 #include "socket.h"
@@ -25,6 +30,16 @@
 #include "../DynamicMemory.h"
 #include "../Utility.h"
 
+/**
+ *  표시 읽거나 바꾸기. 소켓이면 sfcntl()로 넘긴다
+ *
+ *  입력   : fd (int) - 번호
+ *           cmd (int) - 명령 (F_GETFL = 표시 읽기, F_SETFL = 표시 바꾸기)
+ *           arg (long) - 새 표시 (O_NONBLOCK 등)
+ *  반환   : int - 표시 또는 0, 실패하면 -1
+ *  콜스택 : 지금은 커널 안에서 호출하는 곳이 없다
+ *  호출하는 함수 : fd_get(), sfcntl()
+ */
 int fcntl (int fd, int cmd, long arg)
 {
 	fd_t *fd_p = fd_get (fd);
@@ -32,6 +47,7 @@ int fcntl (int fd, int cmd, long arg)
 	if (!fd_p)
 		return -1;
 
+	// [비트] 소켓인지 확인한다
 	if (fd_p->flags & FD_SOCK)	// socket fcntl
 		return sfcntl (fd, cmd, arg);
 

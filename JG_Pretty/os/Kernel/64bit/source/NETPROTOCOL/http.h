@@ -1,3 +1,8 @@
+/**
+ *  파일 : NETPROTOCOL/http.h
+ *
+ *  전체 기능 : HTTP 결과(HTTP_RESPONSE)의 모양과 http.c의 함수
+ */
 #ifndef __NETPROTOCOL_HTTP_H__
 #define __NETPROTOCOL_HTTP_H__
 

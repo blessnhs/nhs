@@ -1,3 +1,8 @@
+/**
+ *  파일 : NETPROTOCOL/fcntl.h
+ *
+ *  전체 기능 : fcntl 명령과 표시의 번호
+ */
 
 #ifndef _FCNTL_H
 #define	_FCNTL_H

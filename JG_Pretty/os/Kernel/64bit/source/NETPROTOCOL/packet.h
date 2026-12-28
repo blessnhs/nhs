@@ -16,6 +16,11 @@
  *  You should have received a copy of the GNU General Public License
  *  along with this program.  If not, see <http://www.gnu.org/licenses/>.
  */
+/**
+ *  파일 : NETPROTOCOL/packet.h
+ *
+ *  전체 기능 : 이더넷 머리의 모양과 종류 번호, packet.c의 함수
+ */
 
 
 #ifndef _PACKET_H

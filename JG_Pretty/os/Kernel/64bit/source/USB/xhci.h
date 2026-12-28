@@ -182,6 +182,7 @@ typedef struct
 
 typedef struct
 {
+    // [비트] 비트 필드(이름과 비트 번호, 비트 0이 가장 아래): MFINDEX 0~13
     volatile uint32_t MFINDEX        : 14;             // 5.5.1 - Microframe Index Register    0x00
     volatile uint32_t reserved1      : 18;
 
@@ -199,6 +200,7 @@ typedef struct
 
 typedef struct
 {
+    // [비트] 비트 필드(이름과 비트 번호, 비트 0이 가장 아래): routeString 0~19, speed 20~23, MTT 25, hub 26, contextEntries 27~31
     volatile uint32_t routeString       : 20;
     volatile uint32_t speed             :  4;
     volatile uint32_t reserved1         :  1;
@@ -212,11 +214,13 @@ typedef struct
 
     volatile uint8_t TThubSlotID;
     volatile uint8_t TTportNumber;
+    // [비트] 비트 필드(이름과 비트 번호, 비트 0이 가장 아래): TTT 0~1, errupterTarget 6~15
     volatile uint32_t TTT               :  2;
     volatile uint32_t reserved2         :  4;
     volatile uint32_t interrupterTarget : 10;
 
     volatile uint8_t usbDeviceAddress;
+    // [비트] 비트 필드(이름과 비트 번호, 비트 0이 가장 아래): slotState 19~23
     volatile uint32_t reserved3         : 19;
     volatile uint32_t slotState         :  5;
 
@@ -225,6 +229,7 @@ typedef struct
 
 typedef struct
 {
+    // [비트] 비트 필드(이름과 비트 번호, 비트 0이 가장 아래): epState 0~2, mult 8~9, maxPStreams 10~14, lsa 15
     volatile uint32_t epState           :  3;
     volatile uint32_t reserved1         :  5;
     volatile uint32_t mult              :  2;
@@ -233,6 +238,7 @@ typedef struct
     volatile uint8_t  interval;
     volatile uint8_t  reserved2;
 
+    // [비트] 비트 필드(이름과 비트 번호, 비트 0이 가장 아래): errCount 1~2, epType 3~5, hid 7
     volatile uint32_t reserved3         :  1;
     volatile uint32_t errCount          :  2;
     volatile uint32_t epType            :  3;
@@ -241,6 +247,7 @@ typedef struct
     volatile uint8_t  maxBurstSize;
     volatile uint16_t maxPacketSize;
 
+    // [비트] 비트 필드(이름과 비트 번호, 비트 0이 가장 아래): dcs 0, TRdequeuePtrLo 4~31
     volatile uint32_t dcs               :  1;
     volatile uint32_t reserved5         :  3;
     volatile uint32_t TRdequeuePtrLo    : 28;
@@ -288,6 +295,7 @@ typedef struct
 
     uint32_t reserved1;              // RsvdZ
 
+    // [비트] 비트 필드(이름과 비트 번호, 비트 0이 가장 아래): cycle 0, BSR_DC 9, TRBtype 10~15
     uint32_t cycle             :  1;
     uint32_t reserved2         :  8; // RsvdZ
     uint32_t BSR_DC            :  1;
@@ -302,6 +310,7 @@ typedef struct
     uint32_t reserved2;              // RsvdZ
     uint32_t reserved3;              // RsvdZ
 
+    // [비트] 비트 필드(이름과 비트 번호, 비트 0이 가장 아래): cycle 0, TSP 9, TRBtype 10~15, EndpointID 16~20
     uint32_t cycle             :  1;
     uint32_t reserved4         :  8; // RsvdZ
     uint32_t TSP               :  1;
@@ -317,6 +326,7 @@ typedef struct
     uint32_t reserved2;              // RsvdZ
     uint32_t reserved3;              // RsvdZ
 
+    // [비트] 비트 필드(이름과 비트 번호, 비트 0이 가장 아래): cycle 0, TRBtype 10~15, EndpointID 16~20, SP 23
     uint32_t cycle             :  1;
     uint32_t reserved4         :  9; // RsvdZ
     uint32_t TRBtype           :  6;
@@ -331,6 +341,8 @@ typedef struct
     uint32_t NewTRDeqPtrLo;
     uint32_t NewTRDeqPtrHi;
 
+    // [비트] 비트 필드(이름과 비트 번호, 비트 0이 가장 아래): StreamID 16~31
+    //        cycle 0, TRBtype 10~15, EndpointID 16~20
     uint32_t reserved1         :  16; // RsvdZ
     uint32_t StreamID          :  16;
 
@@ -348,6 +360,8 @@ typedef struct
     uint32_t RingSegmentPtrLo;       // only high order valid! - must be aligned on a 16-byte address boundary
     uint32_t RingSegmentPtrHi;
 
+    // [비트] 비트 필드(이름과 비트 번호, 비트 0이 가장 아래): IntTarget 22~31
+    //        cycle 0, TC 1, CH 4, IOC 5, TRBtype 10~15
     uint32_t reserved1         : 22; // RsvdZ
     uint32_t IntTarget         : 10; // Interrupter Target
 
@@ -366,9 +380,11 @@ typedef struct
     uint32_t eventDataLo;            // physical memory pointer
     uint32_t eventDataHi;
 
+    // [비트] 비트 필드(이름과 비트 번호, 비트 0이 가장 아래): transferLength 0~23
     uint32_t transferLength    : 24; // only Transfer Event
     uint8_t  completionCode;
 
+    // [비트] 비트 필드(이름과 비트 번호, 비트 0이 가장 아래): cycle 0, ED 2, TRBtype 10~15
     uint32_t cycle             :  1;
     uint32_t reserved1         :  1;
     uint32_t ED                :  1; // only Transfer Event
@@ -386,6 +402,8 @@ typedef struct
     uint32_t dataBufferPtrLo;
     uint32_t dataBufferPtrHi;
 
+    // [비트] 비트 필드(이름과 비트 번호, 비트 0이 가장 아래): transferLength 0~16, TDsize 17~21, IntTarget 22~31
+    //        cycle 0, ENT 1, ISP 2, NS 3, CH 4, IOC 5, IDT 6, BEI 9, TRBtype 10~15
     uint32_t transferLength    : 17;
     uint32_t TDsize            :  5; // indicator of the number of packets remaining in the TD, cf. 4.11.2.4
     uint32_t IntTarget         : 10; // Interrupter Target
@@ -412,6 +430,8 @@ typedef struct
     uint16_t wIndex;
     uint16_t wLength;
 
+    // [비트] 비트 필드(이름과 비트 번호, 비트 0이 가장 아래): transferLength 0~16, IntTarget 22~31
+    //        cycle 0, IOC 5, IDT 6, TRBtype 10~15, TRT 16~17
     uint32_t transferLength    : 17;
     uint32_t reserved1         :  5;
     uint32_t IntTarget         : 10;
@@ -431,6 +451,8 @@ typedef struct
     uint32_t dataBufferPtrLo;
     uint32_t dataBufferPtrHi;
 
+    // [비트] 비트 필드(이름과 비트 번호, 비트 0이 가장 아래): transferLength 0~16, TDsize 17~21, IntTarget 22~31
+    //        cycle 0, ENT 1, ISP 2, NS 3, CH 4, IOC 5, IDT 6, TRBtype 10~15, DIR 16
     uint32_t transferLength    : 17;
     uint32_t TDsize            :  5; // indicator of the number of packets remaining in the TD, cf. 4.11.2.4
     uint32_t IntTarget         : 10; // Interrupter Target
@@ -453,6 +475,8 @@ typedef struct
     uint32_t reserved1;
     uint32_t reserved2;
 
+    // [비트] 비트 필드(이름과 비트 번호, 비트 0이 가장 아래): IntTarget 22~31
+    //        cycle 0, ENT 1, CH 4, IOC 5, TRBtype 10~15, DIR 16
     uint32_t reserved3         : 22;
     uint32_t IntTarget         : 10; // Interrupter Target
 

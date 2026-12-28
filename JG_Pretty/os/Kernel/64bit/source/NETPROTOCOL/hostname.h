@@ -15,6 +15,11 @@
  *  You should have received a copy of the GNU General Public License
  *  along with this program.  If not, see <http://www.gnu.org/licenses/>.
  */
+/**
+ *  파일 : NETPROTOCOL/hostname.h
+ *
+ *  전체 기능 : 컴퓨터 이름(hostname.c)의 함수
+ */
 
 #ifndef _HOSTNAME_H
 #define _HOSTNAME_H

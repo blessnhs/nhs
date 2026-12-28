@@ -1,3 +1,8 @@
+/**
+ *  파일 : NETPROTOCOL/eth.h
+ *
+ *  전체 기능 : 랜카드의 정보(netdev_t)와 eth.c의 함수
+ */
 
 #ifndef _ETH_H
 #define _ETH_H

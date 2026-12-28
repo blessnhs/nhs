@@ -1,3 +1,10 @@
+/**
+ *  파일 : NETPROTOCOL/icmp6.c
+ *
+ *  전체 기능 : ICMPv6: IPv6의 ping과, 하드웨어 주소를 묻고 답하는 묶음(NDP)의 입구
+ *
+ *  이 파일을 쓰는 곳 : ConsoleShell.c, NETPROTOCOL/ipv6.c, NETPROTOCOL/tun6.c, NetworkSettings.c
+ */
 #include "eth.h"
 #include "net.h"
 #include "if.h"
@@ -15,6 +22,19 @@
 static volatile unsigned char net_icmp6_ping = 0;
 static unsigned short net_icmp6_seq = 1;
 
+/**
+ *  ICMPv6 묶음 보내기 (상대의 하드웨어 주소를 모르면 물어보고 최대 0.4초 기다린다)
+ *
+ *  입력   : netif (netif_t*) - 네트워크 장치
+ *           dest (net_ipv6) - 받는 쪽 IPv6 주소
+ *           icmp (proto_icmp_t*) - ICMPv6 머리
+ *           data (char*) - 자료
+ *           data_len (unsigned) - 자료의 바이트 수
+ *  반환   : unsigned - 보냈으면 0이 아닌 값
+ *  콜스택 : 부트로더 → START → Main() → StartConsoleShell() → ExecuteCommand() → [gs_vstCommandTable] Ping() → net_proto_icmp6_ping() → net_proto_icmp6_send()
+ *  호출하는 곳 : net_proto_icmp6_handler(), net_proto_icmp6_ping()
+ *  호출하는 함수 : AllocateMemory(), FreeMemory(), tun6_addr_get(), ndp_cache_get(), ndp_send_nbrequest(), Sleep(), arp_cache_get(), arp_send_request(), memset(), memcpy() 외 4개
+ */
 static unsigned net_proto_icmp6_send (netif_t *netif, net_ipv6 dest, proto_icmp_t *icmp, char *data, unsigned data_len)
 {
 	if (!netif || !netif->dev || !icmp)
@@ -96,6 +116,18 @@ static unsigned net_proto_icmp6_send (netif_t *netif, net_ipv6 dest, proto_icmp_
 	return ret;
 }
 
+/**
+ *  받은 ICMPv6 묶음 처리: NDP는 ndp.c로 넘기고, ping에는 답한다
+ *
+ *  입력   : packet (packet_t*) - 이더넷 머리 (보낸 쪽과 받는 쪽의 하드웨어 주소)
+ *           ip (proto_ipv6_t*) - IPv6 머리
+ *           buf (char*) - ICMPv6 머리와 자료
+ *           len (unsigned) - 바이트 수
+ *  반환   : unsigned - 1 처리함, 0 우리 것이 아니거나 잘못됨
+ *  콜스택 : 부트로더 → START → Main() → InitNetwork() → init_packet() → (태스크) task_net_packet() → net_packet_handler() → net_proto_ipv6_handler() → net_proto_icmp6_handler()
+ *  호출하는 곳 : net_proto_ipv6_handler(), net_proto_tun6_handler()
+ *  호출하는 함수 : netif_findbyname(), ndp_nbsol_handler(), ndp_nbadvert_handler(), ndp_radvert_handler(), net_proto_ipv6_network(), net_proto_ipv6_is_unspecified(), ndp_cache_add(), net_proto_ipv6_is_local_addr(), net_proto_ipv6_is_multicast(), net_proto_icmp6_send()
+ */
 unsigned net_proto_icmp6_handler (packet_t *packet, proto_ipv6_t *ip, char *buf, unsigned len)
 {
 	if (!packet || !ip || !buf || len < 4)
@@ -151,6 +183,16 @@ unsigned net_proto_icmp6_handler (packet_t *packet, proto_ipv6_t *ip, char *buf,
 	return 0;
 }
 
+/**
+ *  IPv6 ping 한 번 보내고 최대 2초 기다리기
+ *
+ *  입력   : netif (netif_t*) - 네트워크 장치
+ *           dest (net_ipv6) - 받는 쪽 IPv6 주소
+ *  반환   : unsigned - 1 답이 왔음, 0 답이 없음
+ *  콜스택 : 부트로더 → START → Main() → StartConsoleShell() → ExecuteCommand() → [gs_vstCommandTable] Ping() → net_proto_icmp6_ping()
+ *  호출하는 곳 : Ping(), NetTest(), ns_test_connection()
+ *  호출하는 함수 : net_proto_icmp6_send(), GetTickCount(), Sleep()
+ */
 unsigned net_proto_icmp6_ping (netif_t *netif, net_ipv6 dest)
 {
 	if (!netif)

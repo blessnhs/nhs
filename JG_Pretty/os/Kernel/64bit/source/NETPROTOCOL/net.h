@@ -16,6 +16,11 @@
  *  You should have received a copy of the GNU General Public License
  *  along with this program.  If not, see <http://www.gnu.org/licenses/>.
  */
+/**
+ *  파일 : NETPROTOCOL/net.h
+ *
+ *  전체 기능 : 주소의 자료형(IPv4, IPv6, 하드웨어 주소)과 바이트 순서를 바꾸는 매크로
+ */
 
 #ifndef _NET_H
 #define _NET_H
@@ -25,6 +30,7 @@
 #define SOCK_FLAG_TIMEOUT 1
 
 #define NETADDR_TO_IPV4(naddr) (*(ipv4_addr_t *)(&((&(naddr))->addr[0])))
+// [비트] 비트를 나누어 하나로 합친다: 비트 24부터 (ipv4_addr_t)(a), 비트 16부터 (ipv4_addr_t)(b), 비트 8부터 (ipv4_addr_t)(c), 비트 0부터 (ipv4_addr_t)(d)
 #define IPV4_DOTADDR_TO_ADDR(a, b, c, d) \
 	(((ipv4_addr_t)(a) << 24) | (((ipv4_addr_t)(b) & 0xff) << 16) | (((ipv4_addr_t)(c) & 0xff) << 8) | ((ipv4_addr_t)(d) & 0xff))
 

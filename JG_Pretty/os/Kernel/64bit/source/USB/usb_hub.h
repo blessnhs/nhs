@@ -59,6 +59,8 @@ typedef struct // cf. 11.23.2.1 Hub Descriptor, Table 11-13
     uint8_t  descriptorType;    // descriptor type, value: 29H for hub descriptor
     uint8_t  numberPorts;       // number of ports this hub supports
 
+    // [비트] 비트 필드(이름과 비트 번호, 비트 0이 가장 아래): logicalPowerSwitchingMode 0~1, compoundDevice 2, overCurrentProtectionMode 3~4, ttThinkTime 5~6,
+    //        portIndicatorsSupported 7
     uint16_t logicalPowerSwitchingMode  :  2;
     uint16_t compoundDevice             :  1;
     uint16_t overCurrentProtectionMode  :  2;
@@ -77,6 +79,9 @@ typedef struct // cf. 11.23.2.1 Hub Descriptor, Table 11-13
 typedef struct
 {
     // status
+    // [비트] 비트 필드(이름과 비트 번호, 비트 0이 가장 아래): currentConnectStatus 0, portEnabledDisabled 1, suspend 2, overCurrent 3, portPower 8, lowSpeedDevAttached 9,
+    //        hiSpeedDevAttached 10, portTestMode 11, portIndicatorControl 12, connectStatusChange 16,
+    //        portEnableDisableChange 17, suspendChange 18, overCurrentChange 19
     uint32_t currentConnectStatus      :  1; // bit0
     /* bit0 is reset to zero when the port is in the Powered-off state or the Disconnected states.
        It is set to one when the port is in the Powered state, a device attach is detected,
@@ -105,6 +110,7 @@ typedef struct
 // Hub Status Field and Hub Change Field // Tables 11-19 and 11-20
 typedef struct
 {
+    // [비트] 비트 필드(이름과 비트 번호, 비트 0이 가장 아래): localPowerSource 0, overCurrent 1, localPowerStatusChange 16, overCurrentChange 17
     uint32_t localPowerSource           :  1;
     uint32_t overCurrent                :  1;
     uint32_t reserved1                  : 14;

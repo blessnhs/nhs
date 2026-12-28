@@ -1,3 +1,8 @@
+/**
+ *  파일 : NETPROTOCOL/checksum.h
+ *
+ *  전체 기능 : 검사 합(checksum.c)의 함수
+ */
 #ifndef _CHECKSUM_H
 #define _CHECKSUM_H
 

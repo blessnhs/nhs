@@ -1,9 +1,15 @@
+/**
+ *  파일 : NETPROTOCOL/ip.h
+ *
+ *  전체 기능 : IPv4와 IPv6 머리의 모양, 종류 번호, 함수
+ */
 #ifndef _IP_H
 #define _IP_H
 
 typedef unsigned int net_ipv4;
 typedef unsigned short net_ipv6[8];
 
+// [비트] 비트를 나누어 하나로 합친다: 비트 24부터 (net_ipv4)(d), 비트 16부터 (net_ipv4)(c), 비트 8부터 (net_ipv4)(b), 비트 0부터 (net_ipv4)(a)
 #define NET_IPV4_TO_ADDR(a, b, c, d) \
 	(((net_ipv4)(d) << 24) | (((net_ipv4)(c) & 0xff) << 16) | (((net_ipv4)(b) & 0xff) << 8) | ((net_ipv4)(a) & 0xff))
 
@@ -18,6 +24,7 @@ typedef unsigned short net_ipv6[8];
 #define NET_PROTO_IP_FLAG_TUNNEL 0x80
 
 typedef struct proto_ip_t {
+	// [비트] 비트 필드(이름과 비트 번호, 비트 0이 가장 아래): head_len 0~3, ver 4~7
 	unsigned char head_len:4;
 	unsigned char ver:4;
 

@@ -2853,6 +2853,7 @@ uint8_t xhci_setupTransaction(usb_transfer_t* transfer, usb_transaction_t* uTran
     TD.IntTarget = 0;
     TD.TRT = (length == 0) ? 0 : 3; // 0=No Data Stage, 3=IN Data Stage (fixed to 2 in xhci_outTransaction if OUT)
 
+    // [비트] TD에 1인 비트만 남긴다
     xTransaction->TD = xhci_enqueueTransfer(x, (xhci_xfer_NormalTRB_t*)&TD, slotNr, DCI);
 
     return loVal;
@@ -2957,6 +2958,7 @@ void xhci_inTransaction(usb_transfer_t* transfer, usb_transaction_t* uTransactio
 
     uint8_t DCI = calculateDCI(transfer->endpoint);
     TD.cycle = x->slots[slotNr-1]->endpoints[DCI-1].TransferRingProducerCycleState;
+    // [비트] TD에 1인 비트만 남긴다
     xTransaction->TD = xhci_enqueueTransfer(x, (xhci_xfer_NormalTRB_t*)&TD, slotNr, DCI);
 }
 
@@ -3055,6 +3057,7 @@ void xhci_outTransaction(usb_transfer_t* transfer, usb_transaction_t* uTransacti
 
     uint8_t DCI = calculateDCI(transfer->endpoint);
     TD.cycle = x->slots[slotNr-1]->endpoints[DCI-1].TransferRingProducerCycleState;
+    // [비트] TD에 1인 비트만 남긴다
     xTransaction->TD = xhci_enqueueTransfer(x, (xhci_xfer_NormalTRB_t*)&TD, slotNr, DCI);
 }
 
@@ -3194,6 +3197,7 @@ bool xhci_pollTransfer(usb_transfer_t* transfer)
             TD.ISP = 1;
             TD.transferLength = tr->inLength;
             TD.dataBufferPtrLo = paging_getPhysAddr(tr->TDBuffer);
+            // [비트] TD에 1인 비트만 남긴다
             tr->TD = xhci_enqueueTransfer(x, (xhci_xfer_NormalTRB_t*)&TD, slotNr, DCI);
         }
     }
@@ -3456,6 +3460,7 @@ static void xhci_armReceive(xhci_t* x, uint8_t slotNr, uint8_t DCI, usb_endpoint
     ep->rxLength = length;
     ep->rxSince = GetTickCount();
     ep->rxArmed = true;
+    // [비트] TD에 1인 비트만 남긴다
     xhci_enqueueTransfer(x, (xhci_xfer_NormalTRB_t*)&TD, slotNr, DCI);
     x->slots[slotNr-1]->endpoints[DCI-1].tdOpen = false;
     xhci_setEnqueueTransferPtr(x, slotNr, DCI);

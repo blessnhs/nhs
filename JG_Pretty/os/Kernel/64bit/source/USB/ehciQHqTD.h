@@ -13,6 +13,7 @@ typedef struct
 {
     uint8_t status;
 
+    // [비트] 비트 필드: 이름 뒤의 수는 그 값이 차지하는 비트 수다 (아래 비트부터 차례로)
     uint8_t  pid          :  2;
     uint8_t  errorCounter :  2;
     uint8_t  currPage     :  3;
@@ -41,6 +42,8 @@ typedef struct
 typedef struct ehci_qhd
 {
     uint32_t   horizontalPointer;
+    // [비트] 비트 필드(이름과 비트 번호, 비트 0이 가장 아래): deviceAddress 0~6, inactive 7, endpoint 8~11, endpointSpeed 12~13, dataToggleControl 14, H 15,
+    //        maxPacketLength 16~26, controlEndpointFlag 27, nakCountReload 28~31
     uint32_t   deviceAddress       :  7;
     uint32_t   inactive            :  1;
     uint32_t   endpoint            :  4;
@@ -52,6 +55,7 @@ typedef struct ehci_qhd
     uint32_t   nakCountReload      :  4;
     uint8_t    interruptScheduleMask;
     uint8_t    splitCompletionMask;
+    // [비트] 비트 필드(이름과 비트 번호, 비트 0이 가장 아래): hubAddr 0~6, portNumber 7~13, mult 14~15
     uint16_t   hubAddr             :  7;
     uint16_t   portNumber          :  7;
     uint16_t   mult                :  2;
@@ -81,6 +85,8 @@ typedef struct
 
 typedef struct
 {
+    // [비트] 비트 필드(이름과 비트 번호, 비트 0이 가장 아래): transactionOffset 0~11, PageSelect 12~14, IOC 15, transactionLength 16~27, status_TransactionError 28,
+    //        status_Babble 29, status_DataBufferError 30, status_Active 31
     uint32_t transactionOffset              : 12; // offset in bytes, from buffer start. This field is concatenated onto the buffer page pointer (PageSelect)
     uint32_t PageSelect                     :  3; // selects buffer ptr, valid values: 0 to 6
     uint32_t IOC                            :  1; // interrupt on complete

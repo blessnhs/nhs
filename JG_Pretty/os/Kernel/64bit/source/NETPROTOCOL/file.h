@@ -16,6 +16,11 @@
  *  You should have received a copy of the GNU General Public License
  *  along with this program.  If not, see <http://www.gnu.org/licenses/>.
  */
+/**
+ *  파일 : NETPROTOCOL/file.h
+ *
+ *  전체 기능 : 파일의 모양과 표준 입력, 출력
+ */
 
 
 #ifndef _FILE_H

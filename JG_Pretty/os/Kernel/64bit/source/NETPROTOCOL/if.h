@@ -1,3 +1,8 @@
+/**
+ *  파일 : NETPROTOCOL/if.h
+ *
+ *  전체 기능 : 네트워크 장치(netif_t)의 모양과 if.c의 함수
+ */
 #ifndef _IF_H
 #define _IF_H
 

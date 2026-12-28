@@ -16,6 +16,11 @@
  *  You should have received a copy of the GNU General Public License
  *  along with this program.  If not, see <http://www.gnu.org/licenses/>.
  */
+/**
+ *  파일 : NETPROTOCOL/fd.h
+ *
+ *  전체 기능 : 번호표(fd_t)의 모양과 fd.c의 함수
+ */
 
 
 #ifndef _FD_H

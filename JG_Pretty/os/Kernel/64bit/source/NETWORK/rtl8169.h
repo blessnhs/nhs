@@ -1,3 +1,8 @@
+/**
+ *  파일 : NETWORK/rtl8169.h
+ *
+ *  전체 기능 : Realtek 랜카드 드라이버(rtl8169.c)의 함수
+ */
 #ifndef __NETWORK_RTL8169_H__
 #define __NETWORK_RTL8169_H__
 
