@@ -1,3 +1,22 @@
+/**
+ *  파일 : WIN32/Win32API.c
+ *
+ *  전체 기능 : Windows 프로그램이 부르는 창 이외의 함수(kernel32, msvcrt, advapi32, ws2_32 등)를 JG OS의 기능으로 구현하고, 함수 이름으로 주소를 찾아 준다
+ *    프로그램의 가져오기 표에 적힌 함수 이름을 PELoader.c가 Win32_ResolveImport()로 물어보면, 이 파일 끝의
+ *    gs_vWin32Exports[] 표에서 이름을 찾아 w32_… 함수의 주소를 준다. 그 뒤로 프로그램은 그 함수를 직접 부른다.
+ *    시스템 콜이 아니라 보통의 함수 호출이며, 커널과 같은 권한(링 0)으로 실행된다.
+ *
+ *    핸들 번호 규칙 (H_…_BASE) :
+ *      1~3          표준 입력, 출력, 오류
+ *      0x1000~      파일            0x1800~  찾기(FindFirstFile)
+ *      0x8000~      스레드          0x8400~  이벤트, 뮤텍스, 세마포어
+ *      0x8800~      파일 매핑       0x9A00~  IOCP 포트
+ *    이름이 A로 끝나는 함수는 8비트 글자(UTF-8), W로 끝나는 함수는 UTF-16 글자를 받는다. W 함수는 글자를 바꾼 뒤
+ *    A 함수를 부른다. 모든 함수는 WIN32_ABI(Windows x64 호출 규약: RCX, RDX, R8, R9)로 불린다.
+ *    JG_로 시작하는 함수는 Windows에 없는 것으로, JG OS의 앱이 커널 기능을 쓰려고 부른다(WinApps의 jgos.h).
+ *
+ *  이 파일을 쓰는 곳 : WIN32/Win32GUI.c, WIN32/PELoader.c, WIN32/WoW64Api.c, WIN32/WoW64.c, FileExplorer.c, Panel.c
+ */
 #include "Win32API.h"
 #include "PELoader.h"
 #include "WoW64.h"
@@ -38,8 +57,34 @@
 #define H_MAP_BASE      0x8800ULL
 #define H_HEAP_MAGIC    ((W32_HANDLE)0x60000001ULL)
 
+/**
+ *  영문 대문자를 소문자로 바꾸기
+ *
+ *  입력   : c (int) - 글자 하나
+ *  반환   : int - 바꾼 글자
+ *  콜스택 : Win32 앱 → [gs_vWin32Exports] w32_tolower_fn() → k_tolower()
+ *  호출하는 곳 : k_stricmp(), wildcard_match(), w32_tolower_fn()
+ */
 static int k_tolower(int c) { return (c >= 'A' && c <= 'Z') ? (c + 32) : c; }
+/**
+ *  영문 소문자를 대문자로 바꾸기
+ *
+ *  입력   : c (int) - 글자 하나
+ *  반환   : int - 바꾼 글자
+ *  콜스택 : Win32 앱 → [gs_vWin32Exports] w32_toupper_fn() → k_toupper()
+ *  호출하는 곳 : w32_toupper_fn()
+ */
 static int k_toupper(int c) { return (c >= 'a' && c <= 'z') ? (c - 32) : c; }
+/**
+ *  대소문자를 가리지 않고 두 글자를 비교
+ *
+ *  입력   : a (const char*) - 첫 번째 글자
+ *           b (const char*) - 두 번째 글자
+ *  반환   : int - 같으면 0, a가 앞이면 음수, 뒤이면 양수
+ *  콜스택 : Win32 앱 → [gs_vWin32Exports] w32_GetModuleHandleA() → k_stricmp()
+ *  호출하는 곳 : w32_get_builtin_module(), w32_GetModuleHandleA(), w32_GetEnvironmentVariableA(), Win32_ResolveImportEx()
+ *  호출하는 함수 : k_tolower()
+ */
 static int k_stricmp(const char* a, const char* b)
 {
     if (!a || !b) return (a != NULL) - (b != NULL);
@@ -52,6 +97,17 @@ static int k_stricmp(const char* a, const char* b)
     return k_tolower((unsigned char)*a) - k_tolower((unsigned char)*b);
 }
 
+/**
+ *  DLL 경로에서 이름만 남기고, 확장자가 없으면 .dll 붙이기
+ *
+ *  입력   : src (const char*) - 원본 글자
+ *           capacity (int) - dst의 크기
+ *  출력   : dst (char*) - 결과 버퍼
+ *  반환   : BOOL - 만들었으면 TRUE, 비었거나 너무 길면 FALSE
+ *  콜스택 : Win32 앱 → [gs_vWin32Exports] w32_GetModuleHandleA() → w32_normalize_module_name()
+ *  호출하는 곳 : w32_GetModuleHandleA(), w32_LoadLibraryA()
+ *  호출하는 함수 : strlen(), memcpy()
+ */
 static BOOL w32_normalize_module_name(const char* src, char* dst, int capacity)
 {
     if (!src || !dst || capacity < 5) return FALSE;
@@ -85,6 +141,16 @@ static const char* const gs_builtinModuleNames[] = {
     "shell32.dll", "msvcrt.dll", "ucrtbase.dll"
 };
 
+/**
+ *  커널이 대신하는 DLL의 가짜 모듈 핸들 얻기
+ *
+ *  기능   : 표(gs_builtinModuleNames) 항목의 주소를 핸들로 쓴다. 실제 DLL이 올라와 있지는 않다.
+ *  입력   : name (const char*) - 이름
+ *  반환   : W32_HMODULE - 모듈 핸들. 표에 없으면 NULL
+ *  콜스택 : Win32 앱 → [gs_vWin32Exports] w32_GetModuleHandleA() → w32_get_builtin_module()
+ *  호출하는 곳 : w32_GetModuleHandleA(), w32_LoadLibraryA()
+ *  호출하는 함수 : k_stricmp()
+ */
 static W32_HMODULE w32_get_builtin_module(const char* name)
 {
     if (!name) return NULL;
@@ -94,6 +160,14 @@ static W32_HMODULE w32_get_builtin_module(const char* name)
     return NULL;
 }
 
+/**
+ *  가짜 모듈 핸들에서 DLL 이름 얻기
+ *
+ *  입력   : handle (W32_HMODULE) - 모듈 핸들
+ *  반환   : const char* - DLL 이름. 가짜 핸들이 아니면 NULL
+ *  콜스택 : Win32 앱 → [gs_vWin32Exports] w32_GetProcAddress() → w32_get_builtin_name_from_handle()
+ *  호출하는 곳 : w32_GetProcAddress(), w32_FreeLibrary()
+ */
 static const char* w32_get_builtin_name_from_handle(W32_HMODULE handle)
 {
     if (!handle) return NULL;
@@ -103,6 +177,16 @@ static const char* w32_get_builtin_name_from_handle(W32_HMODULE handle)
     return NULL;
 }
 
+/**
+ *  글자를 정해진 크기 안에서 복사(늘 0으로 끝낸다)
+ *
+ *  입력   : src (const char*) - 원본 글자
+ *           maxLen (int) - dst의 크기
+ *  출력   : dst (char*) - 결과 버퍼
+ *  반환   : 없음
+ *  콜스택 : Win32 앱 → [gs_vWin32Exports] w32_SetConsoleTitleA() → k_strncpy()
+ *  호출하는 곳 : Win32_ResolveAppExePath(), w32_SetConsoleTitleA(), w32_fill_find_data(), w32_FindFirstFileA(), w32_GetCurrentDirectoryA(), w32_GetTempPathA(), w32_GetModuleFileNameA(), w32_GetVersionExA() 외 23곳
+ */
 static void k_strncpy(char* dst, const char* src, int maxLen)
 {
     if (!dst || maxLen <= 0) return;
@@ -112,14 +196,35 @@ static void k_strncpy(char* dst, const char* src, int maxLen)
     dst[i] = '\0';
 }
 
+/**
+ *  Windows 색(0x00BBGGRR)을 커널 색으로 바꾸기
+ *
+ *  입력   : colorRef (DWORD) - Windows 색
+ *  반환   : DWORD - 커널 색(COLOR)
+ *  콜스택 : Win32 앱 → [gs_vGuiExports] w32_CreateWindowExA() → Win32_ColorRefToJG()
+ *  호출하는 곳 : dc_draw_text(), Win32_DrawWindowControls(), w32_PatBlt(), w32_Rectangle(), w32_Ellipse(), w32_LineTo(), w32_SetPixel(), w32_CreateWindowExA() 외 3곳
+ */
 DWORD Win32_ColorRefToJG(DWORD colorRef)
 {
+    // [비트] Windows 색은 0x00BBGGRR 순서다. 아래 8비트가 빨강, 다음이 초록, 그다음이 파랑이다
     BYTE r = (BYTE)(colorRef & 0xFF);
     BYTE g = (BYTE)((colorRef >> 8) & 0xFF);
     BYTE b = (BYTE)((colorRef >> 16) & 0xFF);
     return RGB(r, g, b);
 }
 
+/**
+ *  UTF-16 글자를 UTF-8로 바꾸기
+ *
+ *  기능   : 0xD800~0xDBFF 다음에 0xDC00~0xDFFF가 오면(대리 쌍) 두 칸을 합쳐 한 글자로 본다. 글자가 중간에 잘리지 않도록, 남은 칸이
+ *           모자라면 그 글자부터 버린다.
+ *  입력   : src (const W32_WCHAR*) - 원본 글자(UTF-16)
+ *           maxDst (int) - dst의 크기(바이트)
+ *  출력   : dst (char*) - 결과 버퍼
+ *  반환   : 없음
+ *  콜스택 : Win32 앱 → [gs_vWin32Exports] w32_CreateFileW() → Win32_WideToAscii()
+ *  호출하는 곳 : w32_CreateFileW(), w32_GetFileAttributesW(), w32_DeleteFileW(), w32_CreateDirectoryW(), w32_RemoveDirectoryW(), w32_CopyFileW(), w32_MoveFileW(), w32_FindFirstFileW() 외 19곳
+ */
 void Win32_WideToAscii(const W32_WCHAR* src, char* dst, int maxDst)
 {
     if (!dst || maxDst <= 0) return;
@@ -131,6 +236,7 @@ void Win32_WideToAscii(const W32_WCHAR* src, char* dst, int maxDst)
         if (cp >= 0xD800 && cp <= 0xDBFF && src[si] >= 0xDC00 && src[si] <= 0xDFFF)
         {
             DWORD lo = (DWORD)src[si++];
+            // [비트] 대리 쌍 합치기 : 앞 칸의 아래 10비트를 위쪽에, 뒤 칸의 아래 10비트를 아래쪽에 놓고 0x10000을 더한다
             cp = 0x10000u + (((cp - 0xD800u) << 10) | (lo - 0xDC00u));
         }
         if (cp < 0x80u)
@@ -141,12 +247,14 @@ void Win32_WideToAscii(const W32_WCHAR* src, char* dst, int maxDst)
         else if (cp < 0x800u)
         {
             if (di + 2 >= maxDst) break;
+            // [비트] UTF-8 2바이트 : 110xxxxx 10xxxxxx. 위 5비트와 아래 6비트로 나눈다
             dst[di++] = (char)(0xC0u | (cp >> 6));
             dst[di++] = (char)(0x80u | (cp & 0x3Fu));
         }
         else if (cp < 0x10000u)
         {
             if (di + 3 >= maxDst) break;
+            // [비트] UTF-8 3바이트 : 1110xxxx 10xxxxxx 10xxxxxx. 4비트, 6비트, 6비트로 나눈다(한글이 여기에 든다)
             dst[di++] = (char)(0xE0u | (cp >> 12));
             dst[di++] = (char)(0x80u | ((cp >> 6) & 0x3Fu));
             dst[di++] = (char)(0x80u | (cp & 0x3Fu));
@@ -154,6 +262,7 @@ void Win32_WideToAscii(const W32_WCHAR* src, char* dst, int maxDst)
         else
         {
             if (di + 4 >= maxDst) break;
+            // [비트] UTF-8 4바이트 : 11110xxx 10xxxxxx 10xxxxxx 10xxxxxx. 3비트, 6비트, 6비트, 6비트로 나눈다
             dst[di++] = (char)(0xF0u | (cp >> 18));
             dst[di++] = (char)(0x80u | ((cp >> 12) & 0x3Fu));
             dst[di++] = (char)(0x80u | ((cp >> 6) & 0x3Fu));
@@ -163,6 +272,18 @@ void Win32_WideToAscii(const W32_WCHAR* src, char* dst, int maxDst)
     dst[di] = '\0';
 }
 
+/**
+ *  UTF-8 글자를 UTF-16으로 바꾸기
+ *
+ *  기능   : UTF-8로 맞지 않는 바이트는 그 값 그대로 한 칸에 넣는다.
+ *  입력   : src (const char*) - 원본 글자
+ *           maxDst (int) - dst의 크기(글자 수)
+ *  출력   : dst (W32_WCHAR*) - 결과 버퍼(UTF-16)
+ *  반환   : 없음
+ *  콜스택 : Win32 앱 → [gs_vWin32Exports] w32_GetCurrentDirectoryW() → Win32_AsciiToWide()
+ *           또는 32비트 앱 → [gs_vWoW64ApiSigs] h32_GetModuleFileNameW() → Win32_AsciiToWide()
+ *  호출하는 곳 : w32_find_data_a_to_w(), w32_GetCurrentDirectoryW(), w32_GetModuleFileNameW(), w32_GetTempPathW(), w32_GetFullPathNameW(), w32_GetDateFormatW(), w32_GetTimeFormatW(), w32_GetSystemDirectoryW() 외 6곳
+ */
 void Win32_AsciiToWide(const char* src, W32_WCHAR* dst, int maxDst)
 {
     if (!dst || maxDst <= 0) return;
@@ -176,32 +297,40 @@ void Win32_AsciiToWide(const char* src, W32_WCHAR* dst, int maxDst)
             dst[di++] = (W32_WCHAR)b0;
             si++;
         }
+        // [비트] 첫 바이트의 위 3비트가 110이면 2바이트 글자다. 뒤따르는 바이트는 위 2비트가 10이어야 한다
         else if ((b0 & 0xE0u) == 0xC0u && (src[si + 1] & 0xC0) == 0x80)
         {
             DWORD cp = ((DWORD)(b0 & 0x1Fu) << 6) | (DWORD)(src[si + 1] & 0x3Fu);
             dst[di++] = (W32_WCHAR)cp;
             si += 2;
         }
+        // [비트] 첫 바이트의 위 4비트가 1110이면 3바이트 글자다
         else if ((b0 & 0xF0u) == 0xE0u &&
                  (src[si + 1] & 0xC0) == 0x80 && (src[si + 2] & 0xC0) == 0x80)
         {
             DWORD cp = ((DWORD)(b0 & 0x0Fu) << 12) |
+                       // [비트] 아래 6비트만 쓴다, 6비트 올린다 (64를 곱한 값)
                        ((DWORD)(src[si + 1] & 0x3Fu) << 6) |
+                       // [비트] 아래 6비트만 쓴다
                        (DWORD)(src[si + 2] & 0x3Fu);
             dst[di++] = (W32_WCHAR)cp;
             si += 3;
         }
+        // [비트] 첫 바이트의 위 5비트가 11110이면 4바이트 글자다
         else if ((b0 & 0xF8u) == 0xF0u &&
                  (src[si + 1] & 0xC0) == 0x80 && (src[si + 2] & 0xC0) == 0x80 &&
                  (src[si + 3] & 0xC0) == 0x80)
         {
+            // [비트] 아래 3비트만 쓴다, 18비트 올린다 (2의 18제곱을 곱한 값)
             DWORD cp = ((DWORD)(b0 & 0x07u) << 18) |
+                       // [비트] 아래 6비트만 쓴다, 12비트 올린다 (4KB를 곱한 값)
                        ((DWORD)(src[si + 1] & 0x3Fu) << 12) |
                        ((DWORD)(src[si + 2] & 0x3Fu) << 6) |
                        (DWORD)(src[si + 3] & 0x3Fu);
             if (cp >= 0x10000u && di + 2 < maxDst)
             {
                 cp -= 0x10000u;
+                // [비트] 0x10000을 뺀 20비트를 위 10비트와 아래 10비트로 나눠 대리 쌍(0xD800, 0xDC00)에 싣는다
                 dst[di++] = (W32_WCHAR)(0xD800u + (cp >> 10));
                 dst[di++] = (W32_WCHAR)(0xDC00u + (cp & 0x3FFu));
             }
@@ -220,6 +349,19 @@ void Win32_AsciiToWide(const char* src, W32_WCHAR* dst, int maxDst)
     dst[di] = 0;
 }
 
+/**
+ *  Windows 식 경로를 커널 경로("D:/폴더/파일")로 바꾸기
+ *
+ *  기능   : '\'를 '/'로 바꾸고, 드라이브 글자가 없으면 앞에 지금 폴더(상대 경로)나 기본 드라이브('/'로 시작)를 붙인다.
+ *  입력   : inPath (const char*) - 프로그램이 준 경로
+ *           maxLen (int) - outPath의 크기
+ *  출력   : outPath (char*) - 결과 경로
+ *  반환   : 없음
+ *  콜스택 : Win32 앱 → [gs_vWin32Exports] w32_CreateFileA() → Win32_NormalizePath()
+ *           또는 32비트 앱 → [gs_vWoW64ApiSigs] h32_LoadLibraryA() → wow_load_library() → Win32_NormalizePath()
+ *  호출하는 곳 : w32_CreateFileA(), w32_GetFileAttributesA(), w32_DeleteFileA(), w32_CreateDirectoryA(), w32_RemoveDirectoryA(), w32_CopyFileA(), w32_MoveFileA(), w32_FindFirstFileA() 외 17곳
+ *  호출하는 함수 : Win32_GetCurrentProcess(), VFS_GetDefaultDriveLetter()
+ */
 void Win32_NormalizePath(const char* inPath, char* outPath, int maxLen)
 {
     if (!inPath || !inPath[0]) { outPath[0] = '\0'; return; }
@@ -250,6 +392,19 @@ void Win32_NormalizePath(const char* inPath, char* outPath, int maxLen)
     outPath[o] = '\0';
 }
 
+/**
+ *  드라이브에서 앱의 실행 파일 찾기
+ *
+ *  기능   : "X:/WinApps/이름/이름.exe"를 먼저 보고, 없으면 "X:/WinApps/이름.exe"를 본다.
+ *  입력   : driveLetter (char) - 드라이브 글자
+ *           exeName (const char*) - 실행 파일 이름(예: "calc.exe")
+ *           maxLen (int) - outPath의 크기(32 이상)
+ *  출력   : outPath (char*) - 찾은 경로
+ *  반환   : BOOL - 찾았으면 TRUE
+ *  콜스택 : Win32 앱 → [gs_vWin32Exports] w32_JG_LaunchFile() → Win32_ResolveAppExePath()
+ *  호출하는 곳 : w32_JG_LaunchFile(), fe_open_with(), FindWinApp()
+ *  호출하는 함수 : sprintf(), VFS_GetFileSize(), k_strncpy()
+ */
 BOOL Win32_ResolveAppExePath(char driveLetter, const char* exeName, char* outPath, int maxLen)
 {
     if (!exeName || !exeName[0] || !outPath || maxLen < 32) return FALSE;
@@ -286,6 +441,14 @@ BOOL Win32_ResolveAppExePath(char driveLetter, const char* exeName, char* outPat
     return FALSE;
 }
 
+/**
+ *  파일 핸들을 pProc->files[]의 칸 번호로 바꾸기
+ *
+ *  입력   : h (W32_HANDLE) - 핸들
+ *  반환   : int - 칸 번호. 파일 핸들이 아니면 -1
+ *  콜스택 : Win32 앱 → [gs_vWin32Exports] w32_ReadFile() → file_to_idx()
+ *  호출하는 곳 : w32_ReadFile(), w32_WriteFile(), w32_CloseHandle(), w32_SetFilePointerEx(), w32_SetFilePointer(), w32_GetFileSize(), w32_feof(), w32_fflush() 외 6곳
+ */
 static int file_to_idx(W32_HANDLE h)
 {
     QWORD v = (QWORD)h;
@@ -294,6 +457,14 @@ static int file_to_idx(W32_HANDLE h)
     return -1;
 }
 
+/**
+ *  찾기 핸들을 pProc->finds[]의 칸 번호로 바꾸기
+ *
+ *  입력   : h (W32_HANDLE) - 핸들
+ *  반환   : int - 칸 번호. 찾기 핸들이 아니면 -1
+ *  콜스택 : Win32 앱 → [gs_vWin32Exports] w32_FindNextFileA() → find_to_idx()
+ *  호출하는 곳 : w32_FindNextFileA(), w32_FindClose()
+ */
 static int find_to_idx(W32_HANDLE h)
 {
     QWORD v = (QWORD)h;
@@ -302,6 +473,14 @@ static int find_to_idx(W32_HANDLE h)
     return -1;
 }
 
+/**
+ *  스레드 핸들을 pProc->threads[]의 칸 번호로 바꾸기
+ *
+ *  입력   : h (W32_HANDLE) - 핸들
+ *  반환   : int - 칸 번호. 스레드 핸들이 아니면 -1
+ *  콜스택 : Win32 앱 → [gs_vWin32Exports] w32_CloseHandle() → thread_to_idx()
+ *  호출하는 곳 : w32_CloseHandle(), w32_GetExitCodeThread(), w32_TerminateThread(), w32_ResumeThread(), sync_try_acquire(), w32_WaitForMultipleObjects()
+ */
 static int thread_to_idx(W32_HANDLE h)
 {
     QWORD v = (QWORD)h;
@@ -310,6 +489,14 @@ static int thread_to_idx(W32_HANDLE h)
     return -1;
 }
 
+/**
+ *  이벤트/뮤텍스/세마포어 핸들을 pProc->syncObjs[]의 칸 번호로 바꾸기
+ *
+ *  입력   : h (W32_HANDLE) - 핸들
+ *  반환   : int - 칸 번호. 해당 핸들이 아니면 -1
+ *  콜스택 : Win32 앱 → [gs_vWin32Exports] w32_CloseHandle() → sync_to_idx()
+ *  호출하는 곳 : w32_CloseHandle(), w32_SetEvent(), w32_ResetEvent(), w32_ReleaseMutex(), w32_ReleaseSemaphore(), sync_try_acquire(), w32_WaitForMultipleObjects()
+ */
 static int sync_to_idx(W32_HANDLE h)
 {
     QWORD v = (QWORD)h;
@@ -318,6 +505,14 @@ static int sync_to_idx(W32_HANDLE h)
     return -1;
 }
 
+/**
+ *  파일 매핑 핸들을 pProc->mappings[]의 칸 번호로 바꾸기
+ *
+ *  입력   : h (W32_HANDLE) - 핸들
+ *  반환   : int - 칸 번호. 매핑 핸들이 아니면 -1
+ *  콜스택 : Win32 앱 → [gs_vWin32Exports] w32_CloseHandle() → map_to_idx()
+ *  호출하는 곳 : w32_CloseHandle(), w32_MapViewOfFile()
+ */
 static int map_to_idx(W32_HANDLE h)
 {
     QWORD v = (QWORD)h;
@@ -326,6 +521,18 @@ static int map_to_idx(W32_HANDLE h)
     return -1;
 }
 
+/**
+ *  파일 이름이 "*.txt" 같은 모양에 맞는지 확인
+ *
+ *  기능   : '*'는 0개 이상의 글자, '?'는 글자 하나와 맞는다. 대소문자를 가리지 않는다. '*'를 만나면 남은 글자의 모든 자리에서
+ *           자기 자신을 다시 부른다.
+ *  입력   : pat (const char*) - 모양. 비었거나 "*", "*.*"이면 모두 맞는다
+ *           str (const char*) - 파일 이름
+ *  반환   : BOOL - 맞으면 TRUE
+ *  콜스택 : Win32 앱 → [gs_vWin32Exports] w32_FindFirstFileA() → w32_fill_find_data() → wildcard_match()
+ *  호출하는 곳 : w32_fill_find_data()
+ *  호출하는 함수 : strcmp(), k_tolower()
+ */
 static BOOL wildcard_match(const char* pat, const char* str)
 {
     if (!pat || !pat[0] || strcmp(pat, "*") == 0 || strcmp(pat, "*.*") == 0)
@@ -352,6 +559,19 @@ static BOOL wildcard_match(const char* pat, const char* str)
 // ============================================================================
 // MS-ABI Variadic Formatter
 // ============================================================================
+/**
+ *  Windows 방식 가변 인자로 printf 서식 글자 만들기
+ *
+ *  기능   : %d %i %u %x %X %p %c %s %f 등과 너비, 정밀도, '-', '0', '*', l/ll/z/I64를 처리한다. Windows의 가변 인자 목록은 리눅스와
+ *           모양이 달라서 커널의 vsprintf를 그대로 쓸 수 없다.
+ *  입력   : maxLen (int) - 결과 버퍼의 크기
+ *           fmt (const char*) - 서식 글자
+ *           ap (__builtin_ms_va_list) - 가변 인자 목록(Windows 방식)
+ *  출력   : out (char*) - 결과 글자
+ *  반환   : int - 쓴 글자 수(끝의 0 제외)
+ *  콜스택 : Win32 앱 → [gs_vWin32Exports] w32_sprintf() → w32_vformat()
+ *  호출하는 곳 : Win32_VFormat(), w32_printf(), w32_sprintf(), w32_snprintf(), w32_fprintf()
+ */
 static int w32_vformat(char* out, int maxLen, const char* fmt, __builtin_ms_va_list ap)
 {
     int pos = 0;
@@ -435,6 +655,17 @@ static int w32_vformat(char* out, int maxLen, const char* fmt, __builtin_ms_va_l
     return pos;
 }
 
+/**
+ *  w32_vformat()을 다른 파일에서 쓰기 위한 함수
+ *
+ *  입력   : maxLen (int) - 결과 버퍼의 크기
+ *           fmt (const char*) - 서식 글자
+ *           ap (__builtin_ms_va_list) - 가변 인자 목록(Windows 방식)
+ *  출력   : out (char*) - 결과 글자
+ *  반환   : int - 쓴 글자 수
+ *  콜스택 : 지금은 커널 안에서 호출하는 곳이 없다
+ *  호출하는 함수 : w32_vformat()
+ */
 int Win32_VFormat(char* out, int maxLen, const char* fmt, __builtin_ms_va_list ap)
 {
     return w32_vformat(out, maxLen, fmt, ap);
@@ -443,6 +674,14 @@ int Win32_VFormat(char* out, int maxLen, const char* fmt, __builtin_ms_va_list a
 // ============================================================================
 // KERNEL32.DLL — Console, Files, Directories, Memory, Time, Threads, Unicode
 // ============================================================================
+/**
+ *  표준 입력, 출력, 오류 핸들 얻기
+ *
+ *  입력   : n (DWORD) - -10 입력, -11 출력, -12 오류
+ *  반환   : W32_HANDLE - 1, 2, 3 중 하나. 모르는 번호이면 INVALID_HANDLE_VALUE
+ *  콜스택 : Win32 앱 → [gs_vWin32Exports] w32_GetStdHandle()
+ *  등록된 표 : gs_vWin32Exports
+ */
 static W32_HANDLE WIN32_ABI w32_GetStdHandle(DWORD n)
 {
     if (n == W32_STD_INPUT_HANDLE)  return (W32_HANDLE)1;
@@ -451,6 +690,20 @@ static W32_HANDLE WIN32_ABI w32_GetStdHandle(DWORD n)
     return W32_INVALID_HANDLE_VALUE;
 }
 
+/**
+ *  콘솔에 글자 쓰기
+ *
+ *  입력   : hOut (W32_HANDLE) - 콘솔 출력 핸들 (받기만 하고 쓰지 않는다)
+ *           lpBuf (const void*) - 쓸 글자
+ *           nChars (DWORD) - 글자 수
+ *           lpRsv (void*) - 예약된 인자 (받기만 하고 쓰지 않는다)
+ *  출력   : lpWritten (DWORD*) - 실제로 쓴 수
+ *  반환   : W32_BOOL - 항상 1 (늘 성공했다고 답한다)
+ *  콜스택 : Win32 앱 → [gs_vWin32Exports] w32_WriteConsoleA()
+ *  등록된 표 : gs_vWin32Exports
+ *  호출하는 곳 : w32_WriteConsoleW(), w32_WriteFile()
+ *  호출하는 함수 : Win32_GetCurrentProcess(), Win32_ConsoleWrite()
+ */
 static W32_BOOL WIN32_ABI w32_WriteConsoleA(W32_HANDLE hOut, const void* lpBuf,
                                             DWORD nChars, DWORD* lpWritten, void* lpRsv)
 {
@@ -461,6 +714,20 @@ static W32_BOOL WIN32_ABI w32_WriteConsoleA(W32_HANDLE hOut, const void* lpBuf,
     return 1;
 }
 
+/**
+ *  콘솔에 UTF-16 글자 쓰기
+ *
+ *  기능   : 영문자만 그대로 나가고 다른 글자는 '?'가 된다. 한 번에 511글자까지만 쓴다.
+ *  입력   : hOut (W32_HANDLE) - 콘솔 출력 핸들
+ *           lpBuf (const W32_WCHAR*) - 쓸 글자
+ *           nChars (DWORD) - 글자 수
+ *           lpRsv (void*) - 예약된 인자
+ *  출력   : lpWritten (DWORD*) - 실제로 쓴 수
+ *  반환   : W32_BOOL - 성공하면 1, 실패하면 0
+ *  콜스택 : Win32 앱 → [gs_vWin32Exports] w32_WriteConsoleW()
+ *  등록된 표 : gs_vWin32Exports
+ *  호출하는 함수 : w32_WriteConsoleA()
+ */
 static W32_BOOL WIN32_ABI w32_WriteConsoleW(W32_HANDLE hOut, const W32_WCHAR* lpBuf,
                                             DWORD nChars, DWORD* lpWritten, void* lpRsv)
 {
@@ -472,6 +739,22 @@ static W32_BOOL WIN32_ABI w32_WriteConsoleW(W32_HANDLE hOut, const W32_WCHAR* lp
     return w32_WriteConsoleA(hOut, tmp, n, lpWritten, lpRsv);
 }
 
+/**
+ *  콘솔에서 한 줄 읽기
+ *
+ *  기능   : 창 콘솔이면 자기 창의 키 입력을 모아 Enter까지 한 줄을 만들고(그동안 화면에 보여 준다), 다음 호출들이 그 줄에서 조금씩 꺼내
+ *           간다. 셸에서 실행했으면 셸의 키 입력을 읽는다. 기다리는 동안 창이 닫히면 프로그램을 끝낸다.
+ *  입력   : hIn (W32_HANDLE) - 콘솔 입력 핸들 (받기만 하고 쓰지 않는다)
+ *           nMax (DWORD) - 버퍼 크기
+ *           lpRsv (void*) - 예약된 인자 (받기만 하고 쓰지 않는다)
+ *  출력   : lpBuf (void*) - 읽은 글자
+ *           lpRead (DWORD*) - 실제로 읽은 수
+ *  반환   : W32_BOOL - 항상 1 (늘 성공했다고 답한다)
+ *  콜스택 : Win32 앱 → [gs_vWin32Exports] w32_ReadConsoleA()
+ *  등록된 표 : gs_vWin32Exports
+ *  호출하는 곳 : w32_ReadFile()
+ *  호출하는 함수 : Win32_GetCurrentProcess(), Win32_ConsoleWrite(), ReceiveEventFromWindowQueue(), Sleep(), Win32_CleanupProcess(), ExitTask(), GetCh()
+ */
 static W32_BOOL WIN32_ABI w32_ReadConsoleA(W32_HANDLE hIn, void* lpBuf,
                                            DWORD nMax, DWORD* lpRead, void* lpRsv)
 {
@@ -536,6 +819,15 @@ static W32_BOOL WIN32_ABI w32_ReadConsoleA(W32_HANDLE hIn, void* lpBuf,
     return 1;
 }
 
+/**
+ *  콘솔 창의 제목 바꾸기
+ *
+ *  입력   : lpTitle (const char*) - 새 제목
+ *  반환   : W32_BOOL - 항상 1 (늘 성공했다고 답한다)
+ *  콜스택 : Win32 앱 → [gs_vWin32Exports] w32_SetConsoleTitleA()
+ *  등록된 표 : gs_vWin32Exports
+ *  호출하는 함수 : Win32_GetCurrentProcess(), k_strncpy(), DrawWindowTitle(), UpdateScreenByID()
+ */
 static W32_BOOL WIN32_ABI w32_SetConsoleTitleA(const char* lpTitle)
 {
     WIN32_PROCESS* pProc = Win32_GetCurrentProcess();
@@ -551,6 +843,25 @@ static W32_BOOL WIN32_ABI w32_SetConsoleTitleA(const char* lpTitle)
     return 1;
 }
 
+/**
+ *  파일 열기 또는 만들기
+ *
+ *  기능   : 읽기 전용이면서 8MB보다 큰 파일은 내용을 메모리에 올리지 않고 조각조각 읽는다(streaming). 나머지는 파일 전체를 메모리에 올려
+ *           두고 그 안에서 읽고 쓰며, 닫을 때(CloseHandle) 바뀐 내용을 디스크에 쓴다. 쓰기로 열 때는 뒷부분을 잃지 않도록 버퍼를 파일
+ *           크기 이상으로 잡는다.
+ *  입력   : lpFileName (const char*) - 파일 경로(UTF-8)
+ *           dwAccess (DWORD) - 열 때 바라는 권한 비트
+ *           dwShare (DWORD) - 공유 방식 (받기만 하고 쓰지 않는다)
+ *           lpSec (void*) - 보안 설정 (받기만 하고 쓰지 않는다)
+ *           dwDisp (DWORD) - 만들기 방식(새로 만들기, 있는 것 열기 등)
+ *           dwFlags (DWORD) - 옵션 비트
+ *           hTmpl (W32_HANDLE) - 본보기로 쓸 파일 핸들 (받기만 하고 쓰지 않는다)
+ *  반환   : W32_HANDLE - 파일 핸들(0x1000~). 못 열었거나 자리가 없으면 INVALID_HANDLE_VALUE
+ *  콜스택 : Win32 앱 → [gs_vWin32Exports] w32_CreateFileA()
+ *  등록된 표 : gs_vWin32Exports
+ *  호출하는 곳 : w32_CreateFileW(), w32_fopen()
+ *  호출하는 함수 : Win32_GetCurrentProcess(), memset(), Win32_NormalizePath(), VFS_GetFileSize(), VFS_ReadFileAt(), AllocateMemory(), VFS_WriteNewFile(), FreeMemory(), VFS_ReadFile()
+ */
 static W32_HANDLE WIN32_ABI w32_CreateFileA(const char* lpFileName, DWORD dwAccess,
                                             DWORD dwShare, void* lpSec, DWORD dwDisp,
                                             DWORD dwFlags, W32_HANDLE hTmpl)
@@ -566,6 +877,7 @@ static W32_HANDLE WIN32_ABI w32_CreateFileA(const char* lpFileName, DWORD dwAcce
     WIN32_FILE* f = &pProc->files[slot];
     memset(f, 0, sizeof(WIN32_FILE));
     Win32_NormalizePath(lpFileName, f->path, sizeof(f->path));
+    // [비트] 권한 비트 30(GENERIC_WRITE)이 켜져 있으면 쓰기로 연 것이다
     f->writable = (dwAccess & W32_GENERIC_WRITE) ? TRUE : FALSE;
 
     QWORD initCap = 131072; // Existing default file buffer
@@ -638,6 +950,22 @@ static W32_HANDLE WIN32_ABI w32_CreateFileA(const char* lpFileName, DWORD dwAcce
     return (W32_HANDLE)(H_FILE_BASE + (QWORD)slot);
 }
 
+/**
+ *  파일 열기 또는 만들기(UTF-16 이름)
+ *
+ *  입력   : nameW (const W32_WCHAR*) - 이름 또는 경로(UTF-16)
+ *           acc (DWORD) - 열 때 바라는 권한 비트
+ *           share (DWORD) - 공유 방식
+ *           sec (void*) - 보안 설정
+ *           disp (DWORD) - 만들기 방식(새로 만들기, 있는 것 열기 등)
+ *           flg (DWORD) - 옵션 비트
+ *           tmpl (W32_HANDLE) - 본보기로 쓸 파일 핸들
+ *  반환   : W32_HANDLE - 파일 핸들. 실패하면 INVALID_HANDLE_VALUE
+ *  콜스택 : Win32 앱 → [gs_vWin32Exports] w32_CreateFileW()
+ *  등록된 표 : gs_vWin32Exports
+ *  호출하는 곳 : w32_CreateFile2()
+ *  호출하는 함수 : Win32_WideToAscii(), w32_CreateFileA()
+ */
 static W32_HANDLE WIN32_ABI w32_CreateFileW(const W32_WCHAR* nameW, DWORD acc, DWORD share,
                                             void* sec, DWORD disp, DWORD flg, W32_HANDLE tmpl)
 {
@@ -657,6 +985,16 @@ typedef struct {
 static MUTEX gs_fileIoLock;
 static BOOL  gs_fileIoLockInit = FALSE;
 
+/**
+ *  파일 읽기/쓰기 잠금 잡기
+ *
+ *  기능   : 한 프로그램의 여러 스레드가 같은 핸들을 읽어도 위치(pos)와 캐시가 섞이지 않게 한다. 처음 부를 때 잠금을 만든다.
+ *  입력   : 없음
+ *  반환   : 없음
+ *  콜스택 : Win32 앱 → [gs_vWin32Exports] w32_ReadFile() → w32_lock_file_io()
+ *  호출하는 곳 : w32_ReadFile(), w32_WriteFile(), Win32_LockShared(), w32_FlushFileBuffers()
+ *  호출하는 함수 : InitializeMutex(), Lock()
+ */
 static void w32_lock_file_io(void)
 {
     if (!gs_fileIoLockInit)
@@ -673,6 +1011,22 @@ static void w32_lock_file_io(void)
 QWORD g_qwStreamAsked, g_qwStreamDisk;      // bytes, for the log
 DWORD g_dwStreamReads;
 
+/**
+ *  큰 파일을 캐시를 거쳐 조각조각 읽기
+ *
+ *  기능   : 게임의 자료 파일은 여러 곳을 번갈아 조금씩 읽는다. 버퍼를 64KB 조각 8개로 나눠 각각 다른 위치를 기억하게 하고, 건너뛴 곳은
+ *           16KB, 이어 읽으면 64KB, 계속 이어 읽으면 버퍼 전체(512KB)를 한 번에 읽는다. 조각이 다 차면 가장 오래 쓰지 않은 것을 버린다.
+ *  입력   : f (WIN32_FILE*) - 파일. pos와 캐시 상태가 바뀐다
+ *           n (DWORD) - 읽을 바이트 수
+ *           done (DWORD*) - 지금까지 읽은 바이트 수에 더한다
+ *  출력   : f (WIN32_FILE*) - 파일. pos와 캐시 상태가 바뀐다
+ *           out (BYTE*) - 읽은 내용
+ *           done (DWORD*) - 지금까지 읽은 바이트 수에 더한다
+ *  반환   : BOOL - 하나라도 읽었거나 오류가 없으면 TRUE
+ *  콜스택 : Win32 앱 → [gs_vWin32Exports] w32_ReadFile() → w32_stream_read()
+ *  호출하는 곳 : w32_ReadFile()
+ *  호출하는 함수 : memcpy(), VFS_ReadFileAt()
+ */
 static BOOL w32_stream_read(WIN32_FILE* f, BYTE* out, DWORD n, DWORD* done)
 {
     DWORD parts = f->cacheBuf ? f->cacheCap / STREAM_PART : 0;
@@ -692,6 +1046,7 @@ static BOOL w32_stream_read(WIN32_FILE* f, BYTE* out, DWORD n, DWORD* done)
             f->pos += k; out += k; n -= k; *done += k;
             continue;
         }
+        // [비트] 아래 12비트를 지워 4KB 경계에서부터 읽는다. 디스크의 섹터와 클러스터에 맞아 빠르다
         QWORD start = f->pos & ~4095ULL, got = 0, len;
         f->cacheRun = f->pos == f->cacheEnd ? f->cacheRun + 1 : 0;
         g_dwStreamReads++;
@@ -730,6 +1085,21 @@ static BOOL w32_stream_read(WIN32_FILE* f, BYTE* out, DWORD n, DWORD* done)
     return TRUE;
 }
 
+/**
+ *  파일에서 읽기
+ *
+ *  기능   : 표준 입력 핸들이면 콘솔에서 읽는다. lpOv가 있으면 그 안의 위치부터 읽는다. 파일 끝이면 0바이트를 읽고 성공으로 한다.
+ *  입력   : hFile (W32_HANDLE) - 파일 핸들(CreateFile이 돌려준 값)
+ *           nBytes (DWORD) - 바이트 수
+ *           lpOv (void*) - 읽을 위치를 담은 OVERLAPPED(NULL 가능)
+ *  출력   : lpBuf (void*) - 읽은 내용
+ *           lpRead (DWORD*) - 실제로 읽은 수
+ *  반환   : W32_BOOL - 성공하면 1, 실패하면 0
+ *  콜스택 : Win32 앱 → [gs_vWin32Exports] w32_ReadFile()
+ *  등록된 표 : gs_vWin32Exports
+ *  호출하는 곳 : w32_fread(), w32_fgets()
+ *  호출하는 함수 : w32_ReadConsoleA(), Win32_GetCurrentProcess(), file_to_idx(), w32_lock_file_io(), Unlock(), w32_stream_read(), memcpy()
+ */
 static W32_BOOL WIN32_ABI w32_ReadFile(W32_HANDLE hFile, void* lpBuf, DWORD nBytes,
                                        DWORD* lpRead, void* lpOv)
 {
@@ -743,6 +1113,7 @@ static W32_BOOL WIN32_ABI w32_ReadFile(W32_HANDLE hFile, void* lpBuf, DWORD nByt
     if (lpOv)
     {
         const W32_OVERLAPPED* ov = (const W32_OVERLAPPED*)lpOv;
+        // [비트] OVERLAPPED의 위 32비트와 아래 32비트를 합쳐 64비트 위치를 만든다
         f->pos = ((QWORD)ov->OffsetHigh << 32) | (QWORD)ov->Offset;
         f->eof = FALSE;
     }
@@ -777,6 +1148,22 @@ static W32_BOOL WIN32_ABI w32_ReadFile(W32_HANDLE hFile, void* lpBuf, DWORD nByt
     return 1;
 }
 
+/**
+ *  파일에 쓰기
+ *
+ *  기능   : 표준 출력/오류 핸들이면 콘솔에 쓴다. 보통 파일은 메모리의 버퍼에 쓰고(모자라면 두 배로 늘린다) dirty 표시만 한다.
+ *           JG_OpenUpdate()로 연 파일은 디스크에 바로 쓴다. 읽기 전용으로 연 큰 파일에는 쓸 수 없다.
+ *  입력   : hFile (W32_HANDLE) - 파일 핸들(CreateFile이 돌려준 값)
+ *           lpBuf (const void*) - 쓸 내용
+ *           nBytes (DWORD) - 바이트 수
+ *           lpOv (void*) - 비동기 입출력 정보(OVERLAPPED) (받기만 하고 쓰지 않는다)
+ *  출력   : lpWritten (DWORD*) - 실제로 쓴 수
+ *  반환   : W32_BOOL - 성공하면 1, 실패하면 0
+ *  콜스택 : Win32 앱 → [gs_vWin32Exports] w32_WriteFile()
+ *  등록된 표 : gs_vWin32Exports
+ *  호출하는 곳 : w32_fwrite(), w32_fputs(), w32_fprintf()
+ *  호출하는 함수 : w32_WriteConsoleA(), Win32_GetCurrentProcess(), file_to_idx(), w32_lock_file_io(), VFS_UpdaterWriteAt(), memset(), Unlock(), AllocateMemory(), memcpy(), FreeMemory()
+ */
 static W32_BOOL WIN32_ABI w32_WriteFile(W32_HANDLE hFile, const void* lpBuf, DWORD nBytes,
                                         DWORD* lpWritten, void* lpOv)
 {
@@ -816,6 +1203,18 @@ static W32_BOOL WIN32_ABI w32_WriteFile(W32_HANDLE hFile, const void* lpBuf, DWO
     return 1;
 }
 
+/**
+ *  핸들 닫기
+ *
+ *  기능   : 파일이면 바뀐 내용을 디스크에 쓰고 버퍼를 돌려준다. 스레드이면 닫혔다는 표시만 하고(끝난 뒤 자리를 다시 쓴다), 이벤트 등은
+ *           자리를 비운다.
+ *  입력   : hObj (W32_HANDLE) - 핸들
+ *  반환   : W32_BOOL - 성공하면 1. 바뀐 내용을 디스크에 쓰지 못했으면 0
+ *  콜스택 : Win32 앱 → [gs_vWin32Exports] w32_CloseHandle()
+ *  등록된 표 : gs_vWin32Exports
+ *  호출하는 곳 : w32_fclose()
+ *  호출하는 함수 : Win32_GetCurrentProcess(), file_to_idx(), VFS_WriteFile(), FreeMemory(), VFS_UpdaterClose(), thread_to_idx(), sync_to_idx(), map_to_idx()
+ */
 static W32_BOOL WIN32_ABI w32_CloseHandle(W32_HANDLE hObj)
 {
     WIN32_PROCESS* pProc = Win32_GetCurrentProcess();
@@ -859,6 +1258,18 @@ static W32_BOOL WIN32_ABI w32_CloseHandle(W32_HANDLE hObj)
     return 1;
 }
 
+/**
+ *  파일에서 읽고 쓸 위치 옮기기(64비트)
+ *
+ *  입력   : hFile (W32_HANDLE) - 파일 핸들(CreateFile이 돌려준 값)
+ *           liDist (long long) - 옮길 거리
+ *           dwMethod (DWORD) - 기준 위치(처음, 지금, 끝)
+ *  출력   : lpNewPos (long long*) - 새 위치
+ *  반환   : W32_BOOL - 성공하면 1, 실패하면 0
+ *  콜스택 : Win32 앱 → [gs_vWin32Exports] w32_SetFilePointerEx()
+ *  등록된 표 : gs_vWin32Exports
+ *  호출하는 함수 : Win32_GetCurrentProcess(), file_to_idx()
+ */
 static W32_BOOL WIN32_ABI w32_SetFilePointerEx(W32_HANDLE hFile, long long liDist,
                                                  long long* lpNewPos, DWORD dwMethod)
 {
@@ -878,12 +1289,27 @@ static W32_BOOL WIN32_ABI w32_SetFilePointerEx(W32_HANDLE hFile, long long liDis
     return 1;
 }
 
+/**
+ *  파일에서 읽고 쓸 위치 옮기기(32비트 두 개로 나눈 거리)
+ *
+ *  입력   : hFile (W32_HANDLE) - 파일 핸들(CreateFile이 돌려준 값)
+ *           lDist (int) - 옮길 거리의 아래 32비트
+ *           lpHigh (int*) - 거리의 위 32비트. 새 위치의 위 32비트가 돌아온다(NULL 가능)
+ *           dwMethod (DWORD) - 기준 위치(처음, 지금, 끝)
+ *  출력   : lpHigh (int*) - 거리의 위 32비트. 새 위치의 위 32비트가 돌아온다(NULL 가능)
+ *  반환   : DWORD - 새 위치의 아래 32비트. 실패하면 0xFFFFFFFF
+ *  콜스택 : Win32 앱 → [gs_vWin32Exports] w32_SetFilePointer()
+ *  등록된 표 : gs_vWin32Exports
+ *  호출하는 곳 : w32_fopen(), w32_fseek(), w32_ftell()
+ *  호출하는 함수 : Win32_GetCurrentProcess(), file_to_idx()
+ */
 static DWORD WIN32_ABI w32_SetFilePointer(W32_HANDLE hFile, int lDist, int* lpHigh, DWORD dwMethod)
 {
     WIN32_PROCESS* pProc = Win32_GetCurrentProcess();
     int idx = file_to_idx(hFile);
     if (!pProc || idx < 0 || !pProc->files[idx].used) return 0xFFFFFFFFU;
     WIN32_FILE* f = &pProc->files[idx];
+    // [비트] 위 32비트와 아래 32비트를 합쳐 64비트 거리를 만든다. 아래쪽은 부호가 번지지 않게 부호 없는 값으로 바꾼 뒤 합친다
     long long dist = lpHigh ? (((long long)*lpHigh << 32) | (QWORD)(DWORD)lDist) : (long long)lDist;
     long long np = 0;
     if (dwMethod == W32_FILE_BEGIN) np = dist;
@@ -892,10 +1318,22 @@ static DWORD WIN32_ABI w32_SetFilePointer(W32_HANDLE hFile, int lDist, int* lpHi
     if (np < 0) np = 0;
     f->pos = (QWORD)np;
     f->eof = FALSE;
+    // [비트] 비트 32 위쪽만 꺼낸다
     if (lpHigh) *lpHigh = (int)(f->pos >> 32);
+    // [비트] 아래 32비트만 쓴다
     return (DWORD)(f->pos & 0xFFFFFFFFU);
 }
 
+/**
+ *  열린 파일의 크기 얻기
+ *
+ *  입력   : hFile (W32_HANDLE) - 파일 핸들(CreateFile이 돌려준 값)
+ *  출력   : lpHigh (DWORD*) - 크기의 위 32비트(NULL 가능)
+ *  반환   : DWORD - 크기의 아래 32비트. 실패하면 0xFFFFFFFF
+ *  콜스택 : Win32 앱 → [gs_vWin32Exports] w32_GetFileSize()
+ *  등록된 표 : gs_vWin32Exports
+ *  호출하는 함수 : Win32_GetCurrentProcess(), file_to_idx()
+ */
 static DWORD WIN32_ABI w32_GetFileSize(W32_HANDLE hFile, DWORD* lpHigh)
 {
     WIN32_PROCESS* pProc = Win32_GetCurrentProcess();
@@ -909,6 +1347,17 @@ static DWORD WIN32_ABI w32_GetFileSize(W32_HANDLE hFile, DWORD* lpHigh)
     return (DWORD)(pProc->files[idx].size & 0xFFFFFFFFU);
 }
 
+/**
+ *  파일이나 폴더의 속성 얻기
+ *
+ *  기능   : 크기가 0인 파일도 있으므로, 크기가 0이면 1바이트 읽기를 해 보고 있는지 판단한다.
+ *  입력   : lpPath (const char*) - 파일 경로(UTF-8)
+ *  반환   : DWORD - 폴더이면 0x10, 파일이면 0x80. 없으면 0xFFFFFFFF
+ *  콜스택 : Win32 앱 → [gs_vWin32Exports] w32_GetFileAttributesA()
+ *  등록된 표 : gs_vWin32Exports
+ *  호출하는 곳 : w32_GetFileAttributesW()
+ *  호출하는 함수 : Win32_NormalizePath(), VFS_IsDirectory(), VFS_GetFileSize(), VFS_ReadFileAt()
+ */
 static DWORD WIN32_ABI w32_GetFileAttributesA(const char* lpPath)
 {
     char norm[512];
@@ -920,24 +1369,67 @@ static DWORD WIN32_ABI w32_GetFileAttributesA(const char* lpPath)
     return W32_INVALID_FILE_ATTRIBUTES;
 }
 
+/**
+ *  파일 지우기
+ *
+ *  입력   : lpFileName (const char*) - 파일 경로(UTF-8)
+ *  반환   : W32_BOOL - 성공하면 1, 실패하면 0
+ *  콜스택 : Win32 앱 → [gs_vWin32Exports] w32_DeleteFileA()
+ *  등록된 표 : gs_vWin32Exports
+ *  호출하는 곳 : w32_DeleteFileW(), w32_remove()
+ *  호출하는 함수 : Win32_NormalizePath(), VFS_DeleteFile()
+ */
 static W32_BOOL WIN32_ABI w32_DeleteFileA(const char* lpFileName)
 {
     char norm[256]; Win32_NormalizePath(lpFileName, norm, sizeof(norm));
     return VFS_DeleteFile(norm) ? 1 : 0;
 }
 
+/**
+ *  폴더 만들기
+ *
+ *  입력   : lpPath (const char*) - 파일 경로(UTF-8)
+ *           lpSec (void*) - 보안 설정 (받기만 하고 쓰지 않는다)
+ *  반환   : W32_BOOL - 성공하면 1, 실패하면 0
+ *  콜스택 : Win32 앱 → [gs_vWin32Exports] w32_CreateDirectoryA()
+ *  등록된 표 : gs_vWin32Exports
+ *  호출하는 곳 : w32_CreateDirectoryW()
+ *  호출하는 함수 : Win32_NormalizePath(), VFS_CreateDir()
+ */
 static W32_BOOL WIN32_ABI w32_CreateDirectoryA(const char* lpPath, void* lpSec)
 {
     (void)lpSec; char norm[256]; Win32_NormalizePath(lpPath, norm, sizeof(norm));
     return VFS_CreateDir(norm) ? 1 : 0;
 }
 
+/**
+ *  폴더 지우기
+ *
+ *  입력   : lpPath (const char*) - 파일 경로(UTF-8)
+ *  반환   : W32_BOOL - 성공하면 1, 실패하면 0
+ *  콜스택 : Win32 앱 → [gs_vWin32Exports] w32_RemoveDirectoryA()
+ *  등록된 표 : gs_vWin32Exports
+ *  호출하는 곳 : w32_RemoveDirectoryW()
+ *  호출하는 함수 : Win32_NormalizePath(), VFS_DeleteDir()
+ */
 static W32_BOOL WIN32_ABI w32_RemoveDirectoryA(const char* lpPath)
 {
     char norm[256]; Win32_NormalizePath(lpPath, norm, sizeof(norm));
     return VFS_DeleteDir(norm) ? 1 : 0;
 }
 
+/**
+ *  파일 복사
+ *
+ *  입력   : src (const char*) - 원본 경로
+ *           dst (const char*) - 대상 경로
+ *           bFailIfExists (W32_BOOL) - 대상이 있으면 실패할지 (받기만 하고 쓰지 않는다)
+ *  반환   : W32_BOOL - 성공하면 1, 실패하면 0
+ *  콜스택 : Win32 앱 → [gs_vWin32Exports] w32_CopyFileA()
+ *  등록된 표 : gs_vWin32Exports
+ *  호출하는 곳 : w32_CopyFileW()
+ *  호출하는 함수 : Win32_NormalizePath(), VFS_CopyFile()
+ */
 static W32_BOOL WIN32_ABI w32_CopyFileA(const char* src, const char* dst, W32_BOOL bFailIfExists)
 {
     (void)bFailIfExists;
@@ -947,6 +1439,17 @@ static W32_BOOL WIN32_ABI w32_CopyFileA(const char* src, const char* dst, W32_BO
     return VFS_CopyFile(ns, nd, &copied) ? 1 : 0;
 }
 
+/**
+ *  파일이나 폴더 옮기기, 이름 바꾸기
+ *
+ *  입력   : src (const char*) - 원본 경로
+ *           dst (const char*) - 대상 경로
+ *  반환   : W32_BOOL - 성공하면 1, 실패하면 0
+ *  콜스택 : Win32 앱 → [gs_vWin32Exports] w32_MoveFileA()
+ *  등록된 표 : gs_vWin32Exports
+ *  호출하는 곳 : w32_MoveFileW()
+ *  호출하는 함수 : Win32_NormalizePath(), VFS_MoveRecursive()
+ */
 static W32_BOOL WIN32_ABI w32_MoveFileA(const char* src, const char* dst)
 {
     char ns[256], nd[256]; int f = 0, d = 0;
@@ -955,6 +1458,15 @@ static W32_BOOL WIN32_ABI w32_MoveFileA(const char* src, const char* dst)
     return VFS_MoveRecursive(ns, nd, &f, &d) ? 1 : 0;
 }
 
+/**
+ *  파일이나 폴더의 속성 얻기(UTF-16 이름)
+ *
+ *  입력   : pathW (const W32_WCHAR*) - 이름 또는 경로(UTF-16)
+ *  반환   : DWORD - 폴더이면 0x10, 파일이면 0x80. 없으면 0xFFFFFFFF
+ *  콜스택 : Win32 앱 → [gs_vWin32Exports] w32_GetFileAttributesW()
+ *  등록된 표 : gs_vWin32Exports
+ *  호출하는 함수 : Win32_WideToAscii(), w32_GetFileAttributesA()
+ */
 static DWORD WIN32_ABI w32_GetFileAttributesW(const W32_WCHAR* pathW)
 {
     char path[512];
@@ -963,6 +1475,15 @@ static DWORD WIN32_ABI w32_GetFileAttributesW(const W32_WCHAR* pathW)
     return w32_GetFileAttributesA(path);
 }
 
+/**
+ *  파일 지우기(UTF-16 이름)
+ *
+ *  입력   : pathW (const W32_WCHAR*) - 이름 또는 경로(UTF-16)
+ *  반환   : W32_BOOL - 성공하면 1, 실패하면 0
+ *  콜스택 : Win32 앱 → [gs_vWin32Exports] w32_DeleteFileW()
+ *  등록된 표 : gs_vWin32Exports
+ *  호출하는 함수 : Win32_WideToAscii(), w32_DeleteFileA()
+ */
 static W32_BOOL WIN32_ABI w32_DeleteFileW(const W32_WCHAR* pathW)
 {
     char path[512];
@@ -971,6 +1492,16 @@ static W32_BOOL WIN32_ABI w32_DeleteFileW(const W32_WCHAR* pathW)
     return w32_DeleteFileA(path);
 }
 
+/**
+ *  폴더 만들기(UTF-16 이름)
+ *
+ *  입력   : pathW (const W32_WCHAR*) - 이름 또는 경로(UTF-16)
+ *           sec (void*) - 보안 설정
+ *  반환   : W32_BOOL - 성공하면 1, 실패하면 0
+ *  콜스택 : Win32 앱 → [gs_vWin32Exports] w32_CreateDirectoryW()
+ *  등록된 표 : gs_vWin32Exports
+ *  호출하는 함수 : Win32_WideToAscii(), w32_CreateDirectoryA()
+ */
 static W32_BOOL WIN32_ABI w32_CreateDirectoryW(const W32_WCHAR* pathW, void* sec)
 {
     char path[512];
@@ -979,6 +1510,15 @@ static W32_BOOL WIN32_ABI w32_CreateDirectoryW(const W32_WCHAR* pathW, void* sec
     return w32_CreateDirectoryA(path, sec);
 }
 
+/**
+ *  폴더 지우기(UTF-16 이름)
+ *
+ *  입력   : pathW (const W32_WCHAR*) - 이름 또는 경로(UTF-16)
+ *  반환   : W32_BOOL - 성공하면 1, 실패하면 0
+ *  콜스택 : Win32 앱 → [gs_vWin32Exports] w32_RemoveDirectoryW()
+ *  등록된 표 : gs_vWin32Exports
+ *  호출하는 함수 : Win32_WideToAscii(), w32_RemoveDirectoryA()
+ */
 static W32_BOOL WIN32_ABI w32_RemoveDirectoryW(const W32_WCHAR* pathW)
 {
     char path[512];
@@ -987,6 +1527,18 @@ static W32_BOOL WIN32_ABI w32_RemoveDirectoryW(const W32_WCHAR* pathW)
     return w32_RemoveDirectoryA(path);
 }
 
+/**
+ *  파일 복사(UTF-16 이름)
+ *
+ *  입력   : srcW (const W32_WCHAR*) - 원본 경로나 글자(UTF-16)
+ *           dstW (const W32_WCHAR*) - 대상 경로(UTF-16)
+ *           failIfExists (W32_BOOL) - 대상이 있으면 실패할지
+ *  반환   : W32_BOOL - 성공하면 1, 실패하면 0
+ *  콜스택 : Win32 앱 → [gs_vWin32Exports] w32_CopyFileW()
+ *  등록된 표 : gs_vWin32Exports
+ *  호출하는 곳 : w32_CopyFile2()
+ *  호출하는 함수 : Win32_WideToAscii(), w32_CopyFileA()
+ */
 static W32_BOOL WIN32_ABI w32_CopyFileW(const W32_WCHAR* srcW, const W32_WCHAR* dstW,
                                         W32_BOOL failIfExists)
 {
@@ -997,6 +1549,17 @@ static W32_BOOL WIN32_ABI w32_CopyFileW(const W32_WCHAR* srcW, const W32_WCHAR* 
     return w32_CopyFileA(src, dst, failIfExists);
 }
 
+/**
+ *  파일이나 폴더 옮기기(UTF-16 이름)
+ *
+ *  입력   : srcW (const W32_WCHAR*) - 원본 경로나 글자(UTF-16)
+ *           dstW (const W32_WCHAR*) - 대상 경로(UTF-16)
+ *  반환   : W32_BOOL - 성공하면 1, 실패하면 0
+ *  콜스택 : Win32 앱 → [gs_vWin32Exports] w32_MoveFileW()
+ *  등록된 표 : gs_vWin32Exports
+ *  호출하는 곳 : w32_MoveFileExW()
+ *  호출하는 함수 : Win32_WideToAscii(), w32_MoveFileA()
+ */
 static W32_BOOL WIN32_ABI w32_MoveFileW(const W32_WCHAR* srcW, const W32_WCHAR* dstW)
 {
     char src[512], dst[512];
@@ -1006,7 +1569,18 @@ static W32_BOOL WIN32_ABI w32_MoveFileW(const W32_WCHAR* srcW, const W32_WCHAR* 
     return w32_MoveFileA(src, dst);
 }
 
-// FindFirstFileA / FindNextFileA / FindClose
+/**
+ *  폴더 목록에서 모양에 맞는 다음 항목을 찾아 정보 채우기
+ *
+ *  기능   : 속성, 크기, 시각(ntfs 방식 100나노초 단위), 이름을 채운다.
+ *  입력   : fn (WIN32_FIND*) - 찾기 상태. 다음 항목으로 넘어간다
+ *  출력   : fn (WIN32_FIND*) - 찾기 상태. 다음 항목으로 넘어간다
+ *           out (W32_FIND_DATAA*) - 찾은 파일의 정보
+ *  반환   : BOOL - 찾았으면 TRUE, 더 없으면 FALSE
+ *  콜스택 : Win32 앱 → [gs_vWin32Exports] w32_FindFirstFileA() → w32_fill_find_data()
+ *  호출하는 곳 : w32_FindFirstFileA(), w32_FindNextFileA()
+ *  호출하는 함수 : wildcard_match(), memset(), VFS_ToNtTime(), k_strncpy()
+ */
 static BOOL w32_fill_find_data(WIN32_FIND* fn, W32_FIND_DATAA* out)
 {
     while (fn->index < fn->count)
@@ -1016,6 +1590,7 @@ static BOOL w32_fill_find_data(WIN32_FIND* fn, W32_FIND_DATAA* out)
         {
             memset(out, 0, sizeof(W32_FIND_DATAA));
             out->dwFileAttributes = e->isDir ? W32_FILE_ATTRIBUTE_DIRECTORY : W32_FILE_ATTRIBUTE_NORMAL;
+            // [비트] 비트 10(FILE_ATTRIBUTE_REPARSE_POINT) : 다른 곳을 가리키는 연결(링크)이라는 표시
             if (e->isLink) out->dwFileAttributes |= 0x400;      // FILE_ATTRIBUTE_REPARSE_POINT
             out->nFileSizeLow = (DWORD)(e->size & 0xFFFFFFFFULL);
             out->nFileSizeHigh = (DWORD)(e->size >> 32);
@@ -1023,6 +1598,7 @@ static BOOL w32_fill_find_data(WIN32_FIND* fn, W32_FIND_DATAA* out)
             {
                 QWORD t = VFS_ToNtTime(e->mtime);
                 out->ftLastWriteTime.dwLowDateTime = (DWORD)t;
+                // [비트] 비트 32 위쪽만 꺼낸다
                 out->ftLastWriteTime.dwHighDateTime = (DWORD)(t >> 32);
                 out->ftCreationTime = out->ftLastAccessTime = out->ftLastWriteTime;
             }
@@ -1033,6 +1609,16 @@ static BOOL w32_fill_find_data(WIN32_FIND* fn, W32_FIND_DATAA* out)
     return FALSE;
 }
 
+/**
+ *  찾은 파일의 정보를 UTF-16 구조체로 바꾸기
+ *
+ *  입력   : src (const W32_FIND_DATAA*) - UTF-8 정보
+ *  출력   : dst (W32_FIND_DATAW*) - UTF-16 정보
+ *  반환   : 없음
+ *  콜스택 : Win32 앱 → [gs_vWin32Exports] w32_FindFirstFileW() → w32_find_data_a_to_w()
+ *  호출하는 곳 : w32_FindFirstFileW(), w32_FindNextFileW()
+ *  호출하는 함수 : memset(), Win32_AsciiToWide()
+ */
 static void w32_find_data_a_to_w(const W32_FIND_DATAA* src, W32_FIND_DATAW* dst)
 {
     memset(dst, 0, sizeof(*dst));
@@ -1048,6 +1634,18 @@ static void w32_find_data_a_to_w(const W32_FIND_DATAA* src, W32_FIND_DATAW* dst)
     Win32_AsciiToWide(src->cAlternateFileName, dst->cAlternateFileName, 14);
 }
 
+/**
+ *  폴더에서 모양에 맞는 첫 파일 찾기
+ *
+ *  기능   : 폴더 목록 전체를 한 번에 읽어 두고, FindNextFile이 그 안에서 차례로 꺼낸다.
+ *  입력   : lpSpec (const char*) - 찾을 모양(예: "C:\\*.txt")
+ *  출력   : lpData (W32_FIND_DATAA*) - 찾은 파일의 정보
+ *  반환   : W32_HANDLE - 찾기 핸들(0x1800~). 없으면 INVALID_HANDLE_VALUE
+ *  콜스택 : Win32 앱 → [gs_vWin32Exports] w32_FindFirstFileA()
+ *  등록된 표 : gs_vWin32Exports
+ *  호출하는 곳 : w32_FindFirstFileW()
+ *  호출하는 함수 : Win32_GetCurrentProcess(), Win32_NormalizePath(), memset(), memcpy(), k_strncpy(), strcpy(), VFS_ListDirAll(), w32_fill_find_data(), FreeMemory()
+ */
 static W32_HANDLE WIN32_ABI w32_FindFirstFileA(const char* lpSpec, W32_FIND_DATAA* lpData)
 {
     WIN32_PROCESS* pProc = Win32_GetCurrentProcess();
@@ -1088,6 +1686,17 @@ static W32_HANDLE WIN32_ABI w32_FindFirstFileA(const char* lpSpec, W32_FIND_DATA
     return (W32_HANDLE)(H_FIND_BASE + (QWORD)slot);
 }
 
+/**
+ *  폴더에서 모양에 맞는 첫 파일 찾기(UTF-16)
+ *
+ *  입력   : specW (const W32_WCHAR*) - 찾을 모양
+ *  출력   : dataW (W32_FIND_DATAW*) - 찾은 파일의 정보(UTF-16)
+ *  반환   : W32_HANDLE - 찾기 핸들. 없으면 INVALID_HANDLE_VALUE
+ *  콜스택 : Win32 앱 → [gs_vWin32Exports] w32_FindFirstFileW()
+ *  등록된 표 : gs_vWin32Exports
+ *  호출하는 곳 : w32_FindFirstFileExW()
+ *  호출하는 함수 : Win32_WideToAscii(), w32_FindFirstFileA(), w32_find_data_a_to_w()
+ */
 static W32_HANDLE WIN32_ABI w32_FindFirstFileW(const W32_WCHAR* specW, W32_FIND_DATAW* dataW)
 {
     if (!specW || !dataW) return W32_INVALID_HANDLE_VALUE;
@@ -1099,6 +1708,17 @@ static W32_HANDLE WIN32_ABI w32_FindFirstFileW(const W32_WCHAR* specW, W32_FIND_
     return hFind;
 }
 
+/**
+ *  다음 파일 찾기
+ *
+ *  입력   : hFind (W32_HANDLE) - 찾기 핸들(FindFirstFile이 돌려준 값)
+ *  출력   : lpData (W32_FIND_DATAA*) - 찾은 파일의 정보
+ *  반환   : W32_BOOL - 찾았으면 1. 더 없으면 0(오류 번호 18)
+ *  콜스택 : Win32 앱 → [gs_vWin32Exports] w32_FindNextFileA()
+ *  등록된 표 : gs_vWin32Exports
+ *  호출하는 곳 : w32_FindNextFileW()
+ *  호출하는 함수 : Win32_GetCurrentProcess(), find_to_idx(), w32_fill_find_data()
+ */
 static W32_BOOL WIN32_ABI w32_FindNextFileA(W32_HANDLE hFind, W32_FIND_DATAA* lpData)
 {
     WIN32_PROCESS* pProc = Win32_GetCurrentProcess();
@@ -1109,6 +1729,16 @@ static W32_BOOL WIN32_ABI w32_FindNextFileA(W32_HANDLE hFind, W32_FIND_DATAA* lp
     return 0;
 }
 
+/**
+ *  다음 파일 찾기(UTF-16)
+ *
+ *  입력   : hFind (W32_HANDLE) - 찾기 핸들(FindFirstFile이 돌려준 값)
+ *  출력   : dataW (W32_FIND_DATAW*) - 찾은 파일의 정보(UTF-16)
+ *  반환   : W32_BOOL - 찾았으면 1. 더 없으면 0
+ *  콜스택 : Win32 앱 → [gs_vWin32Exports] w32_FindNextFileW()
+ *  등록된 표 : gs_vWin32Exports
+ *  호출하는 함수 : w32_FindNextFileA(), w32_find_data_a_to_w()
+ */
 static W32_BOOL WIN32_ABI w32_FindNextFileW(W32_HANDLE hFind, W32_FIND_DATAW* dataW)
 {
     if (!dataW) return 0;
@@ -1118,6 +1748,15 @@ static W32_BOOL WIN32_ABI w32_FindNextFileW(W32_HANDLE hFind, W32_FIND_DATAW* da
     return 1;
 }
 
+/**
+ *  찾기 끝내기. 폴더 목록 메모리를 돌려준다
+ *
+ *  입력   : hFind (W32_HANDLE) - 찾기 핸들(FindFirstFile이 돌려준 값)
+ *  반환   : W32_BOOL - 항상 1 (늘 성공했다고 답한다)
+ *  콜스택 : Win32 앱 → [gs_vWin32Exports] w32_FindClose()
+ *  등록된 표 : gs_vWin32Exports
+ *  호출하는 함수 : Win32_GetCurrentProcess(), find_to_idx(), FreeMemory()
+ */
 static W32_BOOL WIN32_ABI w32_FindClose(W32_HANDLE hFind)
 {
     WIN32_PROCESS* pProc = Win32_GetCurrentProcess();
@@ -1131,6 +1770,17 @@ static W32_BOOL WIN32_ABI w32_FindClose(W32_HANDLE hFind)
     return 1;
 }
 
+/**
+ *  지금 폴더 얻기
+ *
+ *  입력   : nBufLen (DWORD) - 버퍼 크기(글자 수)
+ *  출력   : lpBuf (char*) - 결과 글자를 받을 버퍼
+ *  반환   : DWORD - 폴더 이름의 길이
+ *  콜스택 : Win32 앱 → [gs_vWin32Exports] w32_GetCurrentDirectoryA()
+ *  등록된 표 : gs_vWin32Exports
+ *  호출하는 곳 : w32_GetCurrentDirectoryW()
+ *  호출하는 함수 : Win32_GetCurrentProcess(), strlen(), k_strncpy()
+ */
 static DWORD WIN32_ABI w32_GetCurrentDirectoryA(DWORD nBufLen, char* lpBuf)
 {
     WIN32_PROCESS* pProc = Win32_GetCurrentProcess();
@@ -1140,6 +1790,17 @@ static DWORD WIN32_ABI w32_GetCurrentDirectoryA(DWORD nBufLen, char* lpBuf)
     return (DWORD)len;
 }
 
+/**
+ *  지금 폴더 바꾸기
+ *
+ *  기능   : 폴더가 실제로 있는지는 확인하지 않는다.
+ *  입력   : lpPath (const char*) - 파일 경로(UTF-8)
+ *  반환   : W32_BOOL - 성공하면 1, 실패하면 0
+ *  콜스택 : Win32 앱 → [gs_vWin32Exports] w32_SetCurrentDirectoryA()
+ *  등록된 표 : gs_vWin32Exports
+ *  호출하는 곳 : w32_SetCurrentDirectoryW()
+ *  호출하는 함수 : Win32_GetCurrentProcess(), Win32_NormalizePath(), strlen()
+ */
 static W32_BOOL WIN32_ABI w32_SetCurrentDirectoryA(const char* lpPath)
 {
     WIN32_PROCESS* pProc = Win32_GetCurrentProcess();
@@ -1153,6 +1814,16 @@ static W32_BOOL WIN32_ABI w32_SetCurrentDirectoryA(const char* lpPath)
     return 1;
 }
 
+/**
+ *  지금 폴더 얻기(UTF-16)
+ *
+ *  입력   : nBufLen (DWORD) - 버퍼 크기(글자 수)
+ *  출력   : lpBuf (W32_WCHAR*) - 결과 글자(UTF-16)를 받을 버퍼
+ *  반환   : DWORD - 폴더 이름의 길이. 버퍼가 모자라면 필요한 크기(끝의 0 포함)
+ *  콜스택 : Win32 앱 → [gs_vWin32Exports] w32_GetCurrentDirectoryW()
+ *  등록된 표 : gs_vWin32Exports
+ *  호출하는 함수 : w32_GetCurrentDirectoryA(), Win32_AsciiToWide()
+ */
 static DWORD WIN32_ABI w32_GetCurrentDirectoryW(DWORD nBufLen, W32_WCHAR* lpBuf)
 {
     char path[256];
@@ -1167,6 +1838,15 @@ static DWORD WIN32_ABI w32_GetCurrentDirectoryW(DWORD nBufLen, W32_WCHAR* lpBuf)
     return len;
 }
 
+/**
+ *  지금 폴더 바꾸기(UTF-16)
+ *
+ *  입력   : pathW (const W32_WCHAR*) - 이름 또는 경로(UTF-16)
+ *  반환   : W32_BOOL - 성공하면 1, 실패하면 0
+ *  콜스택 : Win32 앱 → [gs_vWin32Exports] w32_SetCurrentDirectoryW()
+ *  등록된 표 : gs_vWin32Exports
+ *  호출하는 함수 : Win32_WideToAscii(), w32_SetCurrentDirectoryA()
+ */
 static W32_BOOL WIN32_ABI w32_SetCurrentDirectoryW(const W32_WCHAR* pathW)
 {
     char path[256];
@@ -1175,12 +1855,34 @@ static W32_BOOL WIN32_ABI w32_SetCurrentDirectoryW(const W32_WCHAR* pathW)
     return w32_SetCurrentDirectoryA(path);
 }
 
+/**
+ *  임시 폴더의 경로 얻기
+ *
+ *  입력   : nBufLen (DWORD) - 버퍼 크기(글자 수)
+ *  출력   : lpBuf (char*) - 결과 글자를 받을 버퍼
+ *  반환   : DWORD - 항상 3 ("C:/"의 길이)
+ *  콜스택 : Win32 앱 → [gs_vWin32Exports] w32_GetTempPathA()
+ *  등록된 표 : gs_vWin32Exports
+ *  호출하는 함수 : k_strncpy()
+ */
 static DWORD WIN32_ABI w32_GetTempPathA(DWORD nBufLen, char* lpBuf)
 {
     if (lpBuf && nBufLen > 0) k_strncpy(lpBuf, "C:/", (int)nBufLen);
     return 3;
 }
 
+/**
+ *  실행 파일의 경로 얻기
+ *
+ *  입력   : hMod (W32_HMODULE) - 모듈(DLL 또는 프로그램) 핸들 (받기만 하고 쓰지 않는다)
+ *           nSize (DWORD) - 버퍼 크기
+ *  출력   : lpBuf (char*) - 결과 글자를 받을 버퍼
+ *  반환   : DWORD - 경로의 길이
+ *  콜스택 : Win32 앱 → [gs_vWin32Exports] w32_GetModuleFileNameA()
+ *  등록된 표 : gs_vWin32Exports
+ *  호출하는 곳 : w32_GetModuleFileNameW()
+ *  호출하는 함수 : Win32_GetCurrentProcess(), k_strncpy(), strlen()
+ */
 static DWORD WIN32_ABI w32_GetModuleFileNameA(W32_HMODULE hMod, char* lpBuf, DWORD nSize)
 {
     (void)hMod;
@@ -1190,10 +1892,26 @@ static DWORD WIN32_ABI w32_GetModuleFileNameA(W32_HMODULE hMod, char* lpBuf, DWO
     return (DWORD)strlen(p);
 }
 
-// Memory / Heap
+/**
+ *  기본 힙 핸들 얻기
+ *
+ *  기능   : 힙은 하나뿐이므로 정해진 값을 준다.
+ *  입력   : 없음
+ *  반환   : W32_HANDLE - 항상 H_HEAP_MAGIC(0x60000001)
+ *  콜스택 : Win32 앱 → [gs_vWin32Exports] w32_GetProcessHeap()
+ *  등록된 표 : gs_vWin32Exports
+ */
 static W32_HANDLE WIN32_ABI w32_GetProcessHeap(void) { return H_HEAP_MAGIC; }
 static void w32_zero_mem_qword(void* dst, QWORD bytes);
-// 64비트 프로그램의 큰 블록은 4GB 위쪽에서 준다. 32비트 프로그램은 그 주소를 쓸 수 없다
+/**
+ *  64비트 프로그램의 큰 블록은 4GB 위쪽에서 준다. 32비트 프로그램은 그 주소를 쓸 수 없다
+ *
+ *  입력   : n (QWORD) - 바이트 수
+ *  반환   : void* - 메모리 주소. 모자라면 NULL
+ *  콜스택 : Win32 앱 → [gs_vWin32Exports] w32_HeapAlloc() → w32_app_alloc()
+ *  호출하는 곳 : w32_HeapAlloc(), w32_HeapReAlloc(), w32_VirtualAlloc(), w32_malloc(), w32_calloc()
+ *  호출하는 함수 : Win32_GetCurrentProcess(), AllocateMemoryHigh(), AllocateMemory()
+ */
 static void* w32_app_alloc(QWORD n)
 {
     if (n >= HIGHMEMORY_MIN_SIZE)
@@ -1203,19 +1921,46 @@ static void* w32_app_alloc(QWORD n)
     }
     return AllocateMemory(n);
 }
+/**
+ *  힙에서 메모리 얻기
+ *
+ *  입력   : h (W32_HANDLE) - 핸들 (받기만 하고 쓰지 않는다)
+ *           f (DWORD) - 옵션. 0x08이면 0으로 채운다
+ *           n (QWORD) - 바이트 수. 0이면 16바이트를 준다
+ *  반환   : void* - 메모리 주소. 모자라면 NULL
+ *  콜스택 : Win32 앱 → [gs_vWin32Exports] w32_HeapAlloc()
+ *  등록된 표 : gs_vWin32Exports
+ *  호출하는 함수 : w32_app_alloc(), w32_zero_mem_qword()
+ */
 static void* WIN32_ABI w32_HeapAlloc(W32_HANDLE h, DWORD f, QWORD n)
 {
     (void)h; if (!n) n = 16;
     void* p = w32_app_alloc(n);
+    // [비트] 비트 3(HEAP_ZERO_MEMORY)이 켜져 있으면 0으로 채운다
     if (p && (f & 0x08)) w32_zero_mem_qword(p, n);
     return p;
 }
+/**
+ *  메모리 블록의 크기 바꾸기
+ *
+ *  기능   : 늘 새 블록을 얻어 옛 내용을 복사한 뒤 옛 블록을 돌려준다. 복사 함수의 크기가 int라서 1GB씩 나눠 복사한다.
+ *  입력   : h (W32_HANDLE) - 핸들 (받기만 하고 쓰지 않는다)
+ *           f (DWORD) - 옵션. 0x08이면 0으로 채운 뒤 복사한다
+ *           m (void*) - 옛 메모리(NULL이면 새로 얻기만 한다)
+ *           n (QWORD) - 새 크기
+ *  반환   : void* - 새 메모리 주소. 모자라면 NULL이고 옛 블록은 그대로 남는다
+ *  콜스택 : Win32 앱 → [gs_vWin32Exports] w32_HeapReAlloc()
+ *  등록된 표 : gs_vWin32Exports
+ *  호출하는 곳 : w32_realloc(), w32_GlobalReAlloc()
+ *  호출하는 함수 : w32_app_alloc(), w32_zero_mem_qword(), GetAllocatedBlockSize(), memcpy(), FreeMemory()
+ */
 static void* WIN32_ABI w32_HeapReAlloc(W32_HANDLE h, DWORD f, void* m, QWORD n)
 {
     (void)h;
     QWORD req = n ? n : 16;
     void* p = w32_app_alloc(req);
     if (!p) return NULL;
+    // [비트] 비트 3(HEAP_ZERO_MEMORY)이 켜져 있으면 0으로 채운다
     if (f & 0x08) w32_zero_mem_qword(p, req);
     if (m)
     {
@@ -1231,7 +1976,29 @@ static void* WIN32_ABI w32_HeapReAlloc(W32_HANDLE h, DWORD f, void* m, QWORD n)
     }
     return p;
 }
+/**
+ *  힙 메모리 돌려주기
+ *
+ *  입력   : h (W32_HANDLE) - 핸들 (받기만 하고 쓰지 않는다)
+ *           f (DWORD) - 옵션 비트 (받기만 하고 쓰지 않는다)
+ *           m (void*) - 메모리 블록
+ *  반환   : W32_BOOL - 항상 1 (늘 성공했다고 답한다)
+ *  콜스택 : Win32 앱 → [gs_vWin32Exports] w32_HeapFree()
+ *  등록된 표 : gs_vWin32Exports
+ *  호출하는 함수 : FreeMemory()
+ */
 static W32_BOOL WIN32_ABI w32_HeapFree(W32_HANDLE h, DWORD f, void* m) { (void)h;(void)f; if (m) FreeMemory(m); return 1; }
+/**
+ *  큰 메모리를 0으로 채우기
+ *
+ *  기능   : memset()의 크기가 int라서 16MB씩 나눠 채운다.
+ *  입력   : bytes (QWORD) - 바이트 수
+ *  출력   : dst (void*) - 채울 곳
+ *  반환   : 없음
+ *  콜스택 : Win32 앱 → [gs_vWin32Exports] w32_HeapAlloc() → w32_zero_mem_qword()
+ *  호출하는 곳 : w32_HeapAlloc(), w32_HeapReAlloc(), w32_VirtualAlloc(), w32_calloc(), Win32_SetupThreadTEB()
+ *  호출하는 함수 : memset()
+ */
 static void w32_zero_mem_qword(void* dst, QWORD bytes)
 {
     BYTE* p = (BYTE*)dst;
@@ -1247,11 +2014,31 @@ static void w32_zero_mem_qword(void* dst, QWORD bytes)
 // jgrt.dll을 쓰는 프로그램은 VirtualAlloc 블록을 기록해 두고, 끝날 때 남은 것을 돌려준다
 static MUTEX gs_vmemLock;
 static BOOL  gs_vmemLockInit = FALSE;
+/**
+ *  VirtualAlloc 기록의 잠금 잡기. 처음 부를 때 잠금을 만든다
+ *
+ *  입력   : 없음
+ *  반환   : 없음
+ *  콜스택 : Win32 앱 → [gs_vWin32Exports] w32_VirtualAlloc() → w32_vmem_note() → w32_vmem_lock()
+ *  호출하는 곳 : w32_vmem_note(), Win32_LockShared()
+ *  호출하는 함수 : InitializeMutex(), Lock()
+ */
 static void w32_vmem_lock(void)
 {
     if (!gs_vmemLockInit) { InitializeMutex(&gs_vmemLock); gs_vmemLockInit = TRUE; }
     Lock(&gs_vmemLock);
 }
+/**
+ *  VirtualAlloc으로 얻은 블록을 기록하거나 기록에서 지우기
+ *
+ *  기능   : jgrt.dll을 쓰는 프로그램만 기록한다. 프로그램이 돌려주지 않고 끝나면 이 기록을 보고 커널이 돌려준다.
+ *  입력   : p (void*) - 블록의 주소
+ *           add (BOOL) - TRUE이면 기록, FALSE이면 지우기
+ *  반환   : 없음
+ *  콜스택 : Win32 앱 → [gs_vWin32Exports] w32_VirtualAlloc() → w32_vmem_note()
+ *  호출하는 곳 : w32_VirtualAlloc(), w32_VirtualFree()
+ *  호출하는 함수 : Win32_GetCurrentProcess(), w32_vmem_lock(), AllocateMemory(), memcpy(), FreeMemory(), Unlock()
+ */
 static void w32_vmem_note(void* p, BOOL add)
 {
     WIN32_PROCESS* pProc = Win32_GetCurrentProcess();
@@ -1285,6 +2072,15 @@ static void w32_vmem_note(void* p, BOOL add)
     Unlock(&gs_vmemLock);
 }
 
+/**
+ *  여러 프로그램이 함께 쓰는 잠금을 한꺼번에 잡거나 놓기
+ *
+ *  기능   : 태스크를 강제로 끝내기 직전에 잡는다. 그 태스크가 이 잠금들 중 하나를 쥔 채로 사라져 다른 프로그램까지 멈추는 일을 막는다.
+ *  입력   : lock (BOOL) - TRUE이면 잡고, FALSE이면 반대 순서로 놓는다
+ *  반환   : 없음
+ *  콜스택 : 지금은 커널 안에서 호출하는 곳이 없다
+ *  호출하는 함수 : w32_lock_file_io(), w32_vmem_lock(), net_proto_tcp_lock(), WoW64_LockMedia(), Unlock()
+ */
 void Win32_LockShared(BOOL lock)
 {
     if (lock)
@@ -1303,35 +2099,121 @@ void Win32_LockShared(BOOL lock)
     }
 }
 
+/**
+ *  큰 메모리 얻기
+ *
+ *  기능   : 항상 0으로 채워 준다. 이미 예약한 주소에 "확정(commit)"만 하라는 호출이면 그 주소를 그대로 돌려준다. 실행할 코드를 담을
+ *           메모리(pr의 0xF0 비트)는 4GB 아래에서 준다.
+ *  입력   : a (void*) - 바라는 주소(NULL이면 아무 곳)
+ *           n (QWORD) - 바이트 수
+ *           t (DWORD) - 종류. 0x1000 확정, 0x2000 예약
+ *           pr (DWORD) - 보호 방식(PAGE_…)
+ *  반환   : void* - 메모리 주소. 모자라면 NULL
+ *  콜스택 : Win32 앱 → [gs_vWin32Exports] w32_VirtualAlloc()
+ *  등록된 표 : gs_vWin32Exports
+ *  호출하는 함수 : AllocateMemory(), w32_app_alloc(), w32_zero_mem_qword(), w32_vmem_note()
+ */
 static void* WIN32_ABI w32_VirtualAlloc(void* a, QWORD n, DWORD t, DWORD pr)
 {
     if (!n) n = 4096;
+    // [비트] 종류의 비트 12(MEM_COMMIT)만 켜지고 비트 13(MEM_RESERVE)이 꺼져 있으면 이미 예약한 메모리를 확정만 하라는 뜻이다
     if (a != NULL && (t & 0x3000U) == 0x1000U)
         return a;
     // 원하는 주소가 있거나 실행할 코드이면 프로그램 가까이(4GB 아래)에 둔다
+    // [비트] 보호 방식의 비트 4~7(PAGE_EXECUTE…)이 하나라도 켜져 있으면 실행할 코드이므로 4GB 아래에서 준다
     void* p = (a != NULL || (pr & 0xF0U)) ? AllocateMemory(n) : w32_app_alloc(n);
     if (p) { w32_zero_mem_qword(p, n); w32_vmem_note(p, TRUE); }
     return p;
 }
+/**
+ *  VirtualAlloc으로 얻은 메모리 돌려주기
+ *
+ *  입력   : a (void*) - 메모리 주소
+ *           n (QWORD) - 바이트 수 (받기만 하고 쓰지 않는다)
+ *           t (DWORD) - 0x8000(MEM_RELEASE)일 때만 돌려준다. 확정 취소(0x4000)는 아무 일도 하지 않는다
+ *  반환   : W32_BOOL - 항상 1 (늘 성공했다고 답한다)
+ *  콜스택 : Win32 앱 → [gs_vWin32Exports] w32_VirtualFree()
+ *  등록된 표 : gs_vWin32Exports
+ *  호출하는 함수 : w32_vmem_note(), FreeMemory()
+ */
 static W32_BOOL WIN32_ABI w32_VirtualFree(void* a, QWORD n, DWORD t)
 {
     (void)n;
+    // [비트] 비트 15(MEM_RELEASE)가 켜져 있을 때만 실제로 돌려준다
     if (a && (t == 0 || (t & 0x8000U))) { w32_vmem_note(a, FALSE); FreeMemory(a); }
     return 1;
 }
+/**
+ *  전역 메모리 얻기
+ *
+ *  입력   : f (W32_UINT) - 옵션. 0x40이면 0으로 채운다
+ *           n (QWORD) - 바이트 수
+ *  반환   : void* - 메모리 주소(핸들과 같다). 모자라면 NULL
+ *  콜스택 : Win32 앱 → [gs_vWin32Exports] w32_GlobalAlloc()
+ *  등록된 표 : gs_vWin32Exports
+ *  호출하는 함수 : AllocateMemory(), memset()
+ */
 static void* WIN32_ABI w32_GlobalAlloc(W32_UINT f, QWORD n)
 {
     void* p = AllocateMemory(n ? n : 16);
+    // [비트] 비트 6(GMEM_ZEROINIT)이 켜져 있으면 0으로 채운다
     if (p && (f & 0x40)) memset(p, 0, (int)(n ? n : 16));
     return p;
 }
+/**
+ *  전역 메모리 돌려주기
+ *
+ *  입력   : m (void*) - 메모리 블록
+ *  반환   : void* - 항상 NULL
+ *  콜스택 : Win32 앱 → [gs_vWin32Exports] w32_GlobalFree()
+ *  등록된 표 : gs_vWin32Exports
+ *  호출하는 함수 : FreeMemory()
+ */
 static void* WIN32_ABI w32_GlobalFree(void* m) { if (m) FreeMemory(m); return NULL; }
 
-// Time / System Info / TLS / Startup
+/**
+ *  켜진 뒤 지난 시간 얻기
+ *
+ *  기능   : Time / System Info / TLS / Startup
+ *  입력   : 없음
+ *  반환   : DWORD - 밀리초(32비트라서 약 49.7일마다 0으로 돌아간다)
+ *  콜스택 : Win32 앱 → [gs_vWin32Exports] w32_GetTickCount()
+ *  등록된 표 : gs_vWin32Exports
+ *  호출하는 함수 : GetTickCount()
+ */
 static DWORD WIN32_ABI w32_GetTickCount(void)   { return (DWORD)GetTickCount(); }
+/**
+ *  켜진 뒤 지난 시간 얻기(64비트)
+ *
+ *  입력   : 없음
+ *  반환   : QWORD - 밀리초
+ *  콜스택 : Win32 앱 → [gs_vWin32Exports] w32_GetTickCount64()
+ *  등록된 표 : gs_vWin32Exports
+ *  호출하는 함수 : GetTickCount()
+ */
 static QWORD WIN32_ABI w32_GetTickCount64(void) { return GetTickCount(); }
+/**
+ *  지금 스레드를 잠시 쉬게 하기
+ *
+ *  입력   : dwMs (DWORD) - 기다릴 시간(밀리초). 0xFFFFFFFF이면 끝없이 기다린다
+ *  반환   : 없음
+ *  콜스택 : Win32 앱 → [gs_vWin32Exports] w32_Sleep()
+ *  등록된 표 : gs_vWin32Exports
+ *  호출하는 함수 : Sleep()
+ */
 static void  WIN32_ABI w32_Sleep(DWORD dwMs)    { Sleep(dwMs); }
 
+/**
+ *  지금 날짜와 시각 얻기
+ *
+ *  기능   : 메인보드 시계(RTC)를 읽는다.
+ *  입력   : 없음
+ *  출력   : lpTime (W32_SYSTEMTIME*) - 연, 월, 일, 요일, 시, 분, 초, 밀리초
+ *  반환   : 없음
+ *  콜스택 : Win32 앱 → [gs_vWin32Exports] w32_GetLocalTime()
+ *  등록된 표 : gs_vWin32Exports
+ *  호출하는 함수 : memset(), ReadRTCDate(), ReadRTCTime(), GetTickCount()
+ */
 static void WIN32_ABI w32_GetLocalTime(W32_SYSTEMTIME* lpTime)
 {
     if (!lpTime) return;
@@ -1343,9 +2225,39 @@ static void WIN32_ABI w32_GetLocalTime(W32_SYSTEMTIME* lpTime)
     lpTime->wMilliseconds = (WORD)(GetTickCount() % 1000);
 }
 
+/**
+ *  정밀 시계 값 얻기
+ *
+ *  기능   : 실제로는 밀리초 시계에 1000을 곱한 것이다.
+ *  입력   : 없음
+ *  출력   : c (QWORD*) - 마이크로초 단위의 값
+ *  반환   : W32_BOOL - 항상 1 (늘 성공했다고 답한다)
+ *  콜스택 : Win32 앱 → [gs_vWin32Exports] w32_QueryPerformanceCounter()
+ *  등록된 표 : gs_vWin32Exports
+ *  호출하는 함수 : GetTickCount()
+ */
 static W32_BOOL WIN32_ABI w32_QueryPerformanceCounter(QWORD* c) { if (c) *c = GetTickCount() * 1000ULL; return 1; }
+/**
+ *  정밀 시계의 1초당 값 얻기
+ *
+ *  입력   : 없음
+ *  출력   : f (QWORD*) - 1,000,000
+ *  반환   : W32_BOOL - 항상 1 (늘 성공했다고 답한다)
+ *  콜스택 : Win32 앱 → [gs_vWin32Exports] w32_QueryPerformanceFrequency()
+ *  등록된 표 : gs_vWin32Exports
+ */
 static W32_BOOL WIN32_ABI w32_QueryPerformanceFrequency(QWORD* f) { if (f) *f = 1000000ULL; return 1; }
 
+/**
+ *  시작 정보 얻기. 표준 핸들 3개만 채운다
+ *
+ *  입력   : 없음
+ *  출력   : si (W32_STARTUPINFOA*) - 시작 정보
+ *  반환   : 없음
+ *  콜스택 : Win32 앱 → [gs_vWin32Exports] w32_GetStartupInfoA()
+ *  등록된 표 : gs_vWin32Exports
+ *  호출하는 함수 : memset()
+ */
 static void WIN32_ABI w32_GetStartupInfoA(W32_STARTUPINFOA* si)
 {
     if (!si) return;
@@ -1354,6 +2266,16 @@ static void WIN32_ABI w32_GetStartupInfoA(W32_STARTUPINFOA* si)
     si->hStdInput = (W32_HANDLE)1; si->hStdOutput = (W32_HANDLE)2; si->hStdError = (W32_HANDLE)3;
 }
 
+/**
+ *  Windows 버전 얻기. Windows 10(빌드 19045)이라고 답한다
+ *
+ *  입력   : 없음
+ *  출력   : vi (W32_OSVERSIONINFOA*) - 버전 정보
+ *  반환   : W32_BOOL - 성공하면 1, 실패하면 0
+ *  콜스택 : Win32 앱 → [gs_vWin32Exports] w32_GetVersionExA()
+ *  등록된 표 : gs_vWin32Exports
+ *  호출하는 함수 : k_strncpy()
+ */
 static W32_BOOL WIN32_ABI w32_GetVersionExA(W32_OSVERSIONINFOA* vi)
 {
     if (!vi) return 0;
@@ -1362,6 +2284,16 @@ static W32_BOOL WIN32_ABI w32_GetVersionExA(W32_OSVERSIONINFOA* vi)
     return 1;
 }
 
+/**
+ *  CPU 수, 쪽 크기 등 얻기
+ *
+ *  입력   : 없음
+ *  출력   : si (W32_SYSTEM_INFO*) - 시스템 정보
+ *  반환   : 없음
+ *  콜스택 : Win32 앱 → [gs_vWin32Exports] w32_GetSystemInfo()
+ *  등록된 표 : gs_vWin32Exports
+ *  호출하는 함수 : memset(), GetOnlineProcessorCount()
+ */
 static void WIN32_ABI w32_GetSystemInfo(W32_SYSTEM_INFO* si)
 {
     if (!si) return;
@@ -1375,8 +2307,26 @@ static void WIN32_ABI w32_GetSystemInfo(W32_SYSTEM_INFO* si)
     si->lpMaximumApplicationAddress = (void*)0x7FFFFFFF0000ULL;
 }
 
+/**
+ *  디버거가 붙어 있는지 묻기
+ *
+ *  입력   : 없음
+ *  반환   : W32_BOOL - 항상 0 (늘 실패 또는 아니라고 답한다)
+ *  콜스택 : Win32 앱 → [gs_vWin32Exports] w32_IsDebuggerPresent()
+ *  등록된 표 : gs_vWin32Exports
+ */
 static W32_BOOL WIN32_ABI w32_IsDebuggerPresent(void) { return 0; }
 
+/**
+ *  스레드별 저장소(TLS) 칸 하나 얻기
+ *
+ *  기능   : 이 구현의 값은 스레드가 아니라 프로그램마다 하나다(모든 스레드가 같은 값을 본다). jgrt.dll은 자기 것을 따로 쓴다.
+ *  입력   : 없음
+ *  반환   : DWORD - 칸 번호. 자리가 없으면 0xFFFFFFFF
+ *  콜스택 : Win32 앱 → [gs_vWin32Exports] w32_TlsAlloc()
+ *  등록된 표 : gs_vWin32Exports
+ *  호출하는 함수 : Win32_GetCurrentProcess()
+ */
 static DWORD WIN32_ABI w32_TlsAlloc(void)
 {
     WIN32_PROCESS* pProc = Win32_GetCurrentProcess();
@@ -1386,17 +2336,45 @@ static DWORD WIN32_ABI w32_TlsAlloc(void)
         if (!pProc->tlsUsed[i]) { pProc->tlsUsed[i] = TRUE; pProc->tlsValues[i] = NULL; return (DWORD)i; }
     return 0xFFFFFFFFU;
 }
+/**
+ *  TLS 칸의 값 읽기
+ *
+ *  입력   : idx (DWORD) - 칸 번호
+ *  반환   : void* - 저장한 값. 얻지 않은 칸이면 NULL
+ *  콜스택 : Win32 앱 → [gs_vWin32Exports] w32_TlsGetValue()
+ *  등록된 표 : gs_vWin32Exports
+ *  호출하는 함수 : Win32_GetCurrentProcess()
+ */
 static void* WIN32_ABI w32_TlsGetValue(DWORD idx)
 {
     WIN32_PROCESS* pProc = Win32_GetCurrentProcess();
     return (pProc && idx < WIN32_MAX_TLS && pProc->tlsUsed[idx]) ? pProc->tlsValues[idx] : NULL;
 }
+/**
+ *  TLS 칸에 값 쓰기
+ *
+ *  입력   : idx (DWORD) - 칸 번호
+ *           val (void*) - 저장할 값
+ *  반환   : W32_BOOL - 성공하면 1, 실패하면 0
+ *  콜스택 : Win32 앱 → [gs_vWin32Exports] w32_TlsSetValue()
+ *  등록된 표 : gs_vWin32Exports
+ *  호출하는 함수 : Win32_GetCurrentProcess()
+ */
 static W32_BOOL WIN32_ABI w32_TlsSetValue(DWORD idx, void* val)
 {
     WIN32_PROCESS* pProc = Win32_GetCurrentProcess();
     if (!pProc || idx >= WIN32_MAX_TLS) return 0;
     pProc->tlsValues[idx] = val; return 1;
 }
+/**
+ *  TLS 칸 돌려주기
+ *
+ *  입력   : idx (DWORD) - 칸 번호
+ *  반환   : W32_BOOL - 항상 1 (늘 성공했다고 답한다)
+ *  콜스택 : Win32 앱 → [gs_vWin32Exports] w32_TlsFree()
+ *  등록된 표 : gs_vWin32Exports
+ *  호출하는 함수 : Win32_GetCurrentProcess()
+ */
 static W32_BOOL WIN32_ABI w32_TlsFree(DWORD idx)
 {
     WIN32_PROCESS* pProc = Win32_GetCurrentProcess();
@@ -1404,6 +2382,16 @@ static W32_BOOL WIN32_ABI w32_TlsFree(DWORD idx)
     return 1;
 }
 
+/**
+ *  지금 실행 중인 태스크의 ID 얻기
+ *
+ *  기능   : 코어가 바뀌지 않도록 인터럽트를 잠깐 끄고 읽는다.
+ *  입력   : 없음
+ *  반환   : QWORD - 태스크 ID
+ *  콜스택 : Win32 앱 → [gs_vWin32Exports] w32_EnterCritSec() → w32_current_task_id()
+ *  호출하는 곳 : w32_EnterCritSec(), w32_TryEnterCritSec(), w32_LeaveCritSec(), w32_GetCurrentThreadId(), w32_ExitThread(), w32_TerminateThread(), w32_CreateMutexA(), sync_try_acquire() 외 2곳
+ *  호출하는 함수 : SetInterruptFlag(), GetRunningTask(), GetAPICID()
+ */
 static QWORD w32_current_task_id(void)
 {
     BOOL bPrevInt = SetInterruptFlag(FALSE);
@@ -1413,6 +2401,18 @@ static QWORD w32_current_task_id(void)
     return tid;
 }
 
+/**
+ *  임계 구역 준비
+ *
+ *  기능   : 구조체의 배치 : +8 잠금 상태(-1 비어 있음), +12 같은 스레드가 잡은 횟수, +16 가진 태스크의 ID.
+ *  입력   : cs (void*) - 임계 구역. 0으로 채우고 잠금 상태를 -1로 한다
+ *  출력   : cs (void*) - 임계 구역. 0으로 채우고 잠금 상태를 -1로 한다
+ *  반환   : 없음
+ *  콜스택 : Win32 앱 → [gs_vWin32Exports] w32_InitCritSec()
+ *  등록된 표 : gs_vWin32Exports
+ *  호출하는 곳 : w32_InitCritSecAndSpin()
+ *  호출하는 함수 : memset()
+ */
 static void WIN32_ABI w32_InitCritSec(void* cs)
 {
     if (!cs) return;
@@ -1422,6 +2422,16 @@ static void WIN32_ABI w32_InitCritSec(void* cs)
     *(volatile int*)((BYTE*)cs + 8) = -1;
 }
 
+/**
+ *  임계 구역을 한 번 시도해서 잡기
+ *
+ *  기능   : 이미 자기가 가지고 있으면 횟수만 늘린다. 아니면 잠금 상태를 -1에서 0으로 원자적으로 바꾼다.
+ *  입력   : cs (void*) - 임계 구역(CRITICAL_SECTION) 구조체
+ *           tid (QWORD) - 자기 태스크의 ID
+ *  반환   : W32_BOOL - 잡았으면 1, 다른 스레드가 가지고 있으면 0
+ *  콜스택 : Win32 앱 → [gs_vWin32Exports] w32_EnterCritSec() → w32_try_enter_critsec()
+ *  호출하는 곳 : w32_EnterCritSec(), w32_TryEnterCritSec()
+ */
 static W32_BOOL w32_try_enter_critsec(void* cs, QWORD tid)
 {
     if (!cs || !tid) return 0;
@@ -1440,6 +2450,16 @@ static W32_BOOL w32_try_enter_critsec(void* cs, QWORD tid)
     return 1;
 }
 
+/**
+ *  임계 구역 잡기
+ *
+ *  기능   : 잡힐 때까지 되풀이한다. 처음 256번은 PAUSE로 짧게 기다리고, 그다음부터는 CPU를 다른 태스크에 넘긴다.
+ *  입력   : cs (void*) - 임계 구역(CRITICAL_SECTION) 구조체
+ *  반환   : 없음
+ *  콜스택 : Win32 앱 → [gs_vWin32Exports] w32_EnterCritSec()
+ *  등록된 표 : gs_vWin32Exports
+ *  호출하는 함수 : w32_current_task_id(), w32_try_enter_critsec(), Schedule()
+ */
 static void WIN32_ABI w32_EnterCritSec(void* cs)
 {
     QWORD tid = w32_current_task_id();
@@ -1458,11 +2478,30 @@ static void WIN32_ABI w32_EnterCritSec(void* cs)
     }
 }
 
+/**
+ *  임계 구역을 기다리지 않고 잡아 보기
+ *
+ *  입력   : cs (void*) - 임계 구역(CRITICAL_SECTION) 구조체
+ *  반환   : W32_BOOL - 잡았으면 1, 아니면 0
+ *  콜스택 : Win32 앱 → [gs_vWin32Exports] w32_TryEnterCritSec()
+ *  등록된 표 : gs_vWin32Exports
+ *  호출하는 함수 : w32_try_enter_critsec(), w32_current_task_id()
+ */
 static W32_BOOL WIN32_ABI w32_TryEnterCritSec(void* cs)
 {
     return w32_try_enter_critsec(cs, w32_current_task_id());
 }
 
+/**
+ *  임계 구역 놓기
+ *
+ *  기능   : 여러 번 잡았으면 횟수만 줄이고, 마지막이면 주인을 지운 뒤 잠금 상태를 -1로 되돌린다. 주인이 아니면 아무 일도 하지 않는다.
+ *  입력   : cs (void*) - 임계 구역(CRITICAL_SECTION) 구조체
+ *  반환   : 없음
+ *  콜스택 : Win32 앱 → [gs_vWin32Exports] w32_LeaveCritSec()
+ *  등록된 표 : gs_vWin32Exports
+ *  호출하는 함수 : w32_current_task_id()
+ */
 static void WIN32_ABI w32_LeaveCritSec(void* cs)
 {
     if (!cs) return;
@@ -1481,6 +2520,17 @@ static void WIN32_ABI w32_LeaveCritSec(void* cs)
     __atomic_store_n(lockCount, -1, __ATOMIC_RELEASE);
 }
 
+/**
+ *  임계 구역 준비(되풀이 횟수 지정)
+ *
+ *  입력   : cs (void*) - 임계 구역(CRITICAL_SECTION) 구조체
+ *           spin (DWORD) - 되풀이 횟수 (받기만 하고 쓰지 않는다)
+ *  반환   : W32_BOOL - cs가 있으면 1
+ *  콜스택 : Win32 앱 → [gs_vWin32Exports] w32_InitCritSecAndSpin()
+ *  등록된 표 : gs_vWin32Exports
+ *  호출하는 곳 : w32_InitCritSecEx()
+ *  호출하는 함수 : w32_InitCritSec()
+ */
 static W32_BOOL WIN32_ABI w32_InitCritSecAndSpin(void* cs, DWORD spin)
 {
     (void)spin;
@@ -1488,17 +2538,51 @@ static W32_BOOL WIN32_ABI w32_InitCritSecAndSpin(void* cs, DWORD spin)
     return cs ? 1 : 0;
 }
 
+/**
+ *  임계 구역 준비(확장)
+ *
+ *  입력   : cs (void*) - 임계 구역(CRITICAL_SECTION) 구조체
+ *           spin (DWORD) - 되풀이 횟수
+ *           flags (DWORD) - 옵션 비트 (받기만 하고 쓰지 않는다)
+ *  반환   : W32_BOOL - cs가 있으면 1
+ *  콜스택 : Win32 앱 → [gs_vWin32Exports] w32_InitCritSecEx()
+ *  등록된 표 : gs_vWin32Exports
+ *  호출하는 함수 : w32_InitCritSecAndSpin()
+ */
 static W32_BOOL WIN32_ABI w32_InitCritSecEx(void* cs, DWORD spin, DWORD flags)
 {
     (void)flags;
     return w32_InitCritSecAndSpin(cs, spin);
 }
 
+/**
+ *  임계 구역 없애기. 돌려줄 것이 없다
+ *
+ *  입력   : cs (void*) - 임계 구역(CRITICAL_SECTION) 구조체 (받기만 하고 쓰지 않는다)
+ *  반환   : 없음
+ *  콜스택 : Win32 앱 → [gs_vWin32Exports] w32_DeleteCritSec()
+ *  등록된 표 : gs_vWin32Exports
+ */
 static void WIN32_ABI w32_DeleteCritSec(void* cs)
 {
     (void)cs;
 }
 
+/**
+ *  8비트 글자(UTF-8)를 UTF-16으로 바꾸기
+ *
+ *  기능   : 코드 페이지에 상관없이 항상 UTF-8로 읽는다. 읽을 수 없는 바이트는 '?'가 된다.
+ *  입력   : cp (W32_UINT) - 코드 페이지 번호 (받기만 하고 쓰지 않는다)
+ *           fl (DWORD) - 옵션 비트 (받기만 하고 쓰지 않는다)
+ *           src (const char*) - 원본 글자
+ *           cchSrc (int) - 원본 글자 수. 음수이면 0으로 끝나는 글자
+ *           cchDst (int) - 결과 버퍼의 글자 수. 0이면 필요한 크기만 알려 준다
+ *  출력   : dst (W32_WCHAR*) - 결과 버퍼(UTF-16)
+ *  반환   : int - 만든 글자 수(cchDst가 0이면 필요한 글자 수). 버퍼가 모자라면 0
+ *  콜스택 : Win32 앱 → [gs_vWin32Exports] w32_MultiByteToWideChar()
+ *  등록된 표 : gs_vWin32Exports
+ *  호출하는 함수 : strlen()
+ */
 static int WIN32_ABI w32_MultiByteToWideChar(W32_UINT cp, DWORD fl, const char* src, int cchSrc, W32_WCHAR* dst, int cchDst)
 {
     (void)cp; (void)fl;
@@ -1514,24 +2598,31 @@ static int WIN32_ABI w32_MultiByteToWideChar(W32_UINT cp, DWORD fl, const char* 
         {
             cpVal = b0;
         }
+        // [비트] UTF-8 2바이트 글자 : 첫 바이트 110xxxxx, 다음 바이트 10xxxxxx
         else if ((b0 & 0xE0u) == 0xC0u && si + 1 < srcLen && ((BYTE)src[si + 1] & 0xC0u) == 0x80u)
         {
             cpVal = ((DWORD)(b0 & 0x1Fu) << 6) | (DWORD)((BYTE)src[si + 1] & 0x3Fu);
             adv = 2;
         }
+        // [비트] UTF-8 3바이트 글자 : 첫 바이트 1110xxxx, 나머지 10xxxxxx 두 개
         else if ((b0 & 0xF0u) == 0xE0u && si + 2 < srcLen &&
                  ((BYTE)src[si + 1] & 0xC0u) == 0x80u && ((BYTE)src[si + 2] & 0xC0u) == 0x80u)
         {
             cpVal = ((DWORD)(b0 & 0x0Fu) << 12) |
+                    // [비트] 아래 6비트만 쓴다, 6비트 올린다 (64를 곱한 값)
                     ((DWORD)((BYTE)src[si + 1] & 0x3Fu) << 6) |
+                    // [비트] 아래 6비트만 쓴다
                     (DWORD)((BYTE)src[si + 2] & 0x3Fu);
             adv = 3;
         }
+        // [비트] UTF-8 4바이트 글자 : 첫 바이트 11110xxx, 나머지 10xxxxxx 세 개
         else if ((b0 & 0xF8u) == 0xF0u && si + 3 < srcLen &&
                  ((BYTE)src[si + 1] & 0xC0u) == 0x80u && ((BYTE)src[si + 2] & 0xC0u) == 0x80u &&
                  ((BYTE)src[si + 3] & 0xC0u) == 0x80u)
         {
+            // [비트] 아래 3비트만 쓴다, 18비트 올린다 (2의 18제곱을 곱한 값)
             cpVal = ((DWORD)(b0 & 0x07u) << 18) |
+                    // [비트] 아래 6비트만 쓴다, 12비트 올린다 (4KB를 곱한 값)
                     ((DWORD)((BYTE)src[si + 1] & 0x3Fu) << 12) |
                     ((DWORD)((BYTE)src[si + 2] & 0x3Fu) << 6) |
                     (DWORD)((BYTE)src[si + 3] & 0x3Fu);
@@ -1557,6 +2648,7 @@ static int WIN32_ABI w32_MultiByteToWideChar(W32_UINT cp, DWORD fl, const char* 
             if (dst && cchDst > 0)
             {
                 if (out + 1 >= cchDst) return 0;
+                // [비트] 0xFFFF를 넘는 글자는 20비트를 10비트씩 나눠 대리 쌍 두 칸에 싣는다
                 dst[out] = (W32_WCHAR)(0xD800u + (v >> 10));
                 dst[out + 1] = (W32_WCHAR)(0xDC00u + (v & 0x3FFu));
             }
@@ -1566,6 +2658,21 @@ static int WIN32_ABI w32_MultiByteToWideChar(W32_UINT cp, DWORD fl, const char* 
     return out;
 }
 
+/**
+ *  UTF-16 글자를 UTF-8로 바꾸기
+ *
+ *  입력   : cp (W32_UINT) - 코드 페이지 번호 (받기만 하고 쓰지 않는다)
+ *           fl (DWORD) - 옵션 비트 (받기만 하고 쓰지 않는다)
+ *           src (const W32_WCHAR*) - 원본 글자(UTF-16)
+ *           cchSrc (int) - 원본 글자 수. 음수이면 0으로 끝나는 글자
+ *           cchDst (int) - 결과 버퍼의 글자 수. 0이면 필요한 크기만 알려 준다
+ *           def (const char*) - 바꿀 수 없는 글자 대신 쓸 글자 (받기만 하고 쓰지 않는다)
+ *  출력   : dst (char*) - 결과 버퍼
+ *           usedDef (W32_BOOL*) - 대신 쓴 글자가 있었는지(항상 0)
+ *  반환   : int - 만든 바이트 수(cchDst가 0이면 필요한 수). 버퍼가 모자라면 0
+ *  콜스택 : Win32 앱 → [gs_vWin32Exports] w32_WideCharToMultiByte()
+ *  등록된 표 : gs_vWin32Exports
+ */
 static int WIN32_ABI w32_WideCharToMultiByte(W32_UINT cp, DWORD fl, const W32_WCHAR* src, int cchSrc,
                                              char* dst, int cchDst, const char* def, W32_BOOL* usedDef)
 {
@@ -1582,6 +2689,7 @@ static int WIN32_ABI w32_WideCharToMultiByte(W32_UINT cp, DWORD fl, const W32_WC
             src[si] >= 0xDC00u && src[si] <= 0xDFFFu)
         {
             DWORD lo = (DWORD)src[si++];
+            // [비트] 대리 쌍 두 칸의 아래 10비트씩을 합치고 0x10000을 더해 원래 글자 번호를 얻는다
             cpVal = 0x10000u + (((cpVal - 0xD800u) << 10) | (lo - 0xDC00u));
         }
         if (cpVal < 0x80u)
@@ -1594,6 +2702,7 @@ static int WIN32_ABI w32_WideCharToMultiByte(W32_UINT cp, DWORD fl, const W32_WC
             if (dst && cchDst > 0)
             {
                 if (out + 1 >= cchDst) return 0;
+                // [비트] UTF-8 2바이트로 만들기 : 110xxxxx 10xxxxxx
                 dst[out] = (char)(0xC0u | (cpVal >> 6));
                 dst[out + 1] = (char)(0x80u | (cpVal & 0x3Fu));
             }
@@ -1604,6 +2713,7 @@ static int WIN32_ABI w32_WideCharToMultiByte(W32_UINT cp, DWORD fl, const W32_WC
             if (dst && cchDst > 0)
             {
                 if (out + 2 >= cchDst) return 0;
+                // [비트] UTF-8 3바이트로 만들기 : 1110xxxx 10xxxxxx 10xxxxxx
                 dst[out] = (char)(0xE0u | (cpVal >> 12));
                 dst[out + 1] = (char)(0x80u | ((cpVal >> 6) & 0x3Fu));
                 dst[out + 2] = (char)(0x80u | (cpVal & 0x3Fu));
@@ -1615,6 +2725,7 @@ static int WIN32_ABI w32_WideCharToMultiByte(W32_UINT cp, DWORD fl, const W32_WC
             if (dst && cchDst > 0)
             {
                 if (out + 3 >= cchDst) return 0;
+                // [비트] UTF-8 4바이트로 만들기 : 11110xxx 10xxxxxx 10xxxxxx 10xxxxxx
                 dst[out] = (char)(0xF0u | (cpVal >> 18));
                 dst[out + 1] = (char)(0x80u | ((cpVal >> 12) & 0x3Fu));
                 dst[out + 2] = (char)(0x80u | ((cpVal >> 6) & 0x3Fu));
@@ -1626,17 +2737,46 @@ static int WIN32_ABI w32_WideCharToMultiByte(W32_UINT cp, DWORD fl, const W32_WC
     return out;
 }
 
+/**
+ *  명령줄 얻기
+ *
+ *  입력   : 없음
+ *  반환   : const char* - 명령줄 글자
+ *  콜스택 : Win32 앱 → [gs_vWin32Exports] w32_GetCommandLineA()
+ *  등록된 표 : gs_vWin32Exports
+ *  호출하는 함수 : Win32_GetCurrentProcess()
+ */
 static const char* WIN32_ABI w32_GetCommandLineA(void)
 {
     WIN32_PROCESS* pProc = Win32_GetCurrentProcess();
     return pProc ? pProc->cmdLine : "";
 }
+/**
+ *  명령줄 얻기(UTF-16)
+ *
+ *  입력   : 없음
+ *  반환   : const W32_WCHAR* - 명령줄 글자
+ *  콜스택 : Win32 앱 → [gs_vWin32Exports] w32_GetCommandLineW()
+ *  등록된 표 : gs_vWin32Exports
+ *  호출하는 함수 : Win32_GetCurrentProcess()
+ */
 static const W32_WCHAR* WIN32_ABI w32_GetCommandLineW(void)
 {
     WIN32_PROCESS* pProc = Win32_GetCurrentProcess();
     return pProc ? pProc->cmdLineW : NULL;
 }
 
+/**
+ *  올라와 있는 모듈의 핸들 얻기
+ *
+ *  기능   : 프로그램이 올린 DLL, 커널이 대신하는 DLL, jgrt.dll이 대신하는 DLL 차례로 찾는다.
+ *  입력   : lpName (const char*) - 모듈 이름. NULL이면 프로그램 자신
+ *  반환   : W32_HMODULE - 모듈 핸들. 없으면 NULL(오류 번호 126)
+ *  콜스택 : Win32 앱 → [gs_vWin32Exports] w32_GetModuleHandleA()
+ *  등록된 표 : gs_vWin32Exports
+ *  호출하는 곳 : w32_GetModuleHandleW()
+ *  호출하는 함수 : Win32_GetCurrentProcess(), w32_normalize_module_name(), k_stricmp(), w32_get_builtin_module(), Win32_IsJgrtName()
+ */
 static W32_HMODULE WIN32_ABI w32_GetModuleHandleA(const char* lpName)
 {
     WIN32_PROCESS* pProc = Win32_GetCurrentProcess();
@@ -1655,6 +2795,16 @@ static W32_HMODULE WIN32_ABI w32_GetModuleHandleA(const char* lpName)
         builtin = (W32_HMODULE)pProc->dlls[pProc->jgrtIndex - 1].imageBase;
     return builtin;
 }
+/**
+ *  올라와 있는 모듈의 핸들 얻기(UTF-16 이름)
+ *
+ *  입력   : lpName (const W32_WCHAR*) - 모듈 이름. NULL이면 프로그램 자신
+ *  반환   : W32_HMODULE - 모듈 핸들. 없으면 NULL
+ *  콜스택 : Win32 앱 → [gs_vWin32Exports] w32_GetModuleHandleW()
+ *  등록된 표 : gs_vWin32Exports
+ *  호출하는 곳 : w32_GetModuleHandleExW()
+ *  호출하는 함수 : w32_GetModuleHandleA(), Win32_WideToAscii()
+ */
 static W32_HMODULE WIN32_ABI w32_GetModuleHandleW(const W32_WCHAR* lpName)
 {
     if (!lpName) return w32_GetModuleHandleA(NULL);
@@ -1663,6 +2813,17 @@ static W32_HMODULE WIN32_ABI w32_GetModuleHandleW(const W32_WCHAR* lpName)
     return w32_GetModuleHandleA(buf);
 }
 
+/**
+ *  DLL 올리기
+ *
+ *  기능   : 커널이 대신하는 DLL이면 가짜 핸들을, 아니면 파일을 찾아 올린 뒤 그 주소를 준다.
+ *  입력   : lpLib (const char*) - DLL 이름이나 경로
+ *  반환   : W32_HMODULE - 모듈 핸들. 못 올렸으면 NULL(오류 번호 126)
+ *  콜스택 : Win32 앱 → [gs_vWin32Exports] w32_LoadLibraryA()
+ *  등록된 표 : gs_vWin32Exports
+ *  호출하는 곳 : w32_LoadLibraryW(), w32_LoadLibraryExA()
+ *  호출하는 함수 : Win32_GetCurrentProcess(), w32_normalize_module_name(), w32_get_builtin_module(), Win32_IsJgrtName(), Win32_LoadExternalDLL()
+ */
 static W32_HMODULE WIN32_ABI w32_LoadLibraryA(const char* lpLib)
 {
     WIN32_PROCESS* pProc = Win32_GetCurrentProcess();
@@ -1683,6 +2844,16 @@ static W32_HMODULE WIN32_ABI w32_LoadLibraryA(const char* lpLib)
     pProc->dwLastError = 126; // ERROR_MOD_NOT_FOUND
     return NULL;
 }
+/**
+ *  DLL 올리기(UTF-16 이름)
+ *
+ *  입력   : lpLibW (const W32_WCHAR*) - DLL 이름이나 경로
+ *  반환   : W32_HMODULE - 모듈 핸들. 못 올렸으면 NULL
+ *  콜스택 : Win32 앱 → [gs_vWin32Exports] w32_LoadLibraryW()
+ *  등록된 표 : gs_vWin32Exports
+ *  호출하는 곳 : w32_LoadLibraryExW()
+ *  호출하는 함수 : w32_LoadLibraryA(), Win32_WideToAscii()
+ */
 static W32_HMODULE WIN32_ABI w32_LoadLibraryW(const W32_WCHAR* lpLibW)
 {
     if (!lpLibW) return w32_LoadLibraryA(NULL);
@@ -1691,6 +2862,17 @@ static W32_HMODULE WIN32_ABI w32_LoadLibraryW(const W32_WCHAR* lpLibW)
     return w32_LoadLibraryA(buf);
 }
 
+/**
+ *  모듈에서 함수 주소 찾기
+ *
+ *  기능   : 커널이 대신하는 DLL이면 jgrt.dll → 커널 표 차례로, 올린 DLL이면 그 내보내기 표에서 찾는다.
+ *  입력   : hMod (W32_HMODULE) - 모듈(DLL 또는 프로그램) 핸들
+ *           lpProcName (const char*) - 함수 이름. 값이 0xFFFF 이하이면 이름이 아니라 번호다
+ *  반환   : void* - 함수 주소. 없으면 NULL(오류 번호 127)
+ *  콜스택 : Win32 앱 → [gs_vWin32Exports] w32_GetProcAddress()
+ *  등록된 표 : gs_vWin32Exports
+ *  호출하는 함수 : Win32_GetCurrentProcess(), w32_get_builtin_name_from_handle(), Win32_LookupJgrt(), Win32_ResolveImport(), Win32_IsMissingImport(), Win32_LookupPEExportOrdinal(), Win32_LookupPEExport()
+ */
 static void* WIN32_ABI w32_GetProcAddress(W32_HMODULE hMod, const char* lpProcName)
 {
     WIN32_PROCESS* pProc = Win32_GetCurrentProcess();
@@ -1735,12 +2917,71 @@ static void* WIN32_ABI w32_GetProcAddress(W32_HMODULE hMod, const char* lpProcNa
     return NULL;
 }
 
+/**
+ *  마지막 오류 번호 얻기
+ *
+ *  입력   : 없음
+ *  반환   : DWORD - 오류 번호(프로그램마다 하나)
+ *  콜스택 : Win32 앱 → [gs_vWin32Exports] w32_GetLastError()
+ *  등록된 표 : gs_vWin32Exports
+ *  호출하는 함수 : Win32_GetCurrentProcess()
+ */
 static DWORD WIN32_ABI w32_GetLastError(void) { WIN32_PROCESS* p = Win32_GetCurrentProcess(); return p ? p->dwLastError : 0; }
+/**
+ *  마지막 오류 번호 적기
+ *
+ *  입력   : e (DWORD) - 오류 번호
+ *  반환   : 없음
+ *  콜스택 : Win32 앱 → [gs_vWin32Exports] w32_SetLastError()
+ *  등록된 표 : gs_vWin32Exports
+ *  호출하는 함수 : Win32_GetCurrentProcess()
+ */
 static void  WIN32_ABI w32_SetLastError(DWORD e) { WIN32_PROCESS* p = Win32_GetCurrentProcess(); if (p) p->dwLastError = e; }
+/**
+ *  지금 프로그램의 번호 얻기
+ *
+ *  입력   : 없음
+ *  반환   : DWORD - 주 태스크 ID의 아래 32비트
+ *  콜스택 : Win32 앱 → [gs_vWin32Exports] w32_GetCurrentProcessId()
+ *  등록된 표 : gs_vWin32Exports
+ *  호출하는 함수 : Win32_GetCurrentProcess()
+ */
+// [비트] 비트 31~0 가운데 켜진 것이 있는지 확인한다
 static DWORD WIN32_ABI w32_GetCurrentProcessId(void) { WIN32_PROCESS* p = Win32_GetCurrentProcess(); return p ? (DWORD)(p->qwTaskID & 0xFFFFFFFFULL) : 1; }
+/**
+ *  지금 스레드의 번호 얻기
+ *
+ *  입력   : 없음
+ *  반환   : DWORD - 태스크 ID의 아래 32비트
+ *  콜스택 : Win32 앱 → [gs_vWin32Exports] w32_GetCurrentThreadId()
+ *  등록된 표 : gs_vWin32Exports
+ *  호출하는 함수 : w32_current_task_id()
+ */
+// [비트] 아래 32비트만 쓴다
 static DWORD WIN32_ABI w32_GetCurrentThreadId(void) { return (DWORD)(w32_current_task_id() & 0xFFFFFFFFULL); }
+/**
+ *  디버그 글자 출력. 콘솔에 쓴다
+ *
+ *  입력   : s (const char*) - 글자(0으로 끝남)
+ *  반환   : 없음
+ *  콜스택 : Win32 앱 → [gs_vWin32Exports] w32_OutputDebugStringA()
+ *  등록된 표 : gs_vWin32Exports
+ *  호출하는 곳 : w32_OutputDebugStringW()
+ *  호출하는 함수 : Win32_ConsoleWrite(), Win32_GetCurrentProcess(), strlen()
+ */
 static void  WIN32_ABI w32_OutputDebugStringA(const char* s) { if (s) Win32_ConsoleWrite(Win32_GetCurrentProcess(), s, (DWORD)strlen(s)); }
 
+/**
+ *  프로그램 끝내기
+ *
+ *  기능   : 콘솔 창이 있으면 끝났다는 글을 보이고 창이 닫히기를 기다린 뒤, 쓰던 것을 모두 돌려주고 태스크를 끝낸다. 돌아오지 않는다.
+ *  입력   : uExitCode (W32_UINT) - 종료 코드
+ *  반환   : 없음
+ *  콜스택 : Win32 앱 → [gs_vWin32Exports] w32_ExitProcess()
+ *  등록된 표 : gs_vWin32Exports
+ *  호출하는 곳 : w32_exit(), w32_TerminateProcess()
+ *  호출하는 함수 : Win32_GetCurrentProcess(), sprintf(), Win32_ConsoleWrite(), strlen(), ReceiveEventFromWindowQueue(), Sleep(), Win32_CleanupProcess(), ExitTask()
+ */
 static void WIN32_ABI w32_ExitProcess(W32_UINT uExitCode)
 {
     WIN32_PROCESS* pProc = Win32_GetCurrentProcess();
@@ -1767,12 +3008,84 @@ static void WIN32_ABI w32_ExitProcess(W32_UINT uExitCode)
     while (1) Sleep(100);
 }
 
+/**
+ *  글자 수 세기
+ *
+ *  입력   : s (const char*) - 글자(0으로 끝남)
+ *  반환   : int - 길이. NULL이면 0
+ *  콜스택 : Win32 앱 → [gs_vWin32Exports] w32_lstrlenA()
+ *  등록된 표 : gs_vWin32Exports
+ *  호출하는 함수 : strlen()
+ */
 static int   WIN32_ABI w32_lstrlenA(const char* s) { return s ? (int)strlen(s) : 0; }
+/**
+ *  UTF-16 글자 수 세기
+ *
+ *  입력   : s (const W32_WCHAR*) - 글자(UTF-16)
+ *  반환   : int - 길이. NULL이면 0
+ *  콜스택 : Win32 앱 → [gs_vWin32Exports] w32_lstrlenW()
+ *  등록된 표 : gs_vWin32Exports
+ *  호출하는 곳 : w32_GetLongPathNameW(), w32_CompareStringW(), w32_LCMapStringW(), w32_GetStringTypeW()
+ */
 static int   WIN32_ABI w32_lstrlenW(const W32_WCHAR* s) { int n = 0; if (s) while (s[n]) n++; return n; }
+/**
+ *  글자 복사
+ *
+ *  입력   : s (const char*) - 글자(0으로 끝남)
+ *  출력   : d (char*) - 결과 버퍼
+ *  반환   : char* - d
+ *  콜스택 : Win32 앱 → [gs_vWin32Exports] w32_lstrcpyA()
+ *  등록된 표 : gs_vWin32Exports
+ *  호출하는 함수 : strcpy()
+ */
 static char* WIN32_ABI w32_lstrcpyA(char* d, const char* s) { return strcpy(d, s); }
+/**
+ *  글자 뒤에 이어 붙이기
+ *
+ *  입력   : d (char*) - 앞 글자. 뒤에 s가 붙는다
+ *           s (const char*) - 글자(0으로 끝남)
+ *  출력   : d (char*) - 앞 글자. 뒤에 s가 붙는다
+ *  반환   : char* - d
+ *  콜스택 : Win32 앱 → [gs_vWin32Exports] w32_lstrcatA()
+ *  등록된 표 : gs_vWin32Exports
+ *  호출하는 함수 : strcat()
+ */
 static char* WIN32_ABI w32_lstrcatA(char* d, const char* s) { return strcat(d, s); }
+/**
+ *  두 글자 비교
+ *
+ *  입력   : a (const char*) - 첫 번째 글자
+ *           b (const char*) - 두 번째 글자
+ *  반환   : int - 같으면 0, 다르면 0이 아닌 값
+ *  콜스택 : Win32 앱 → [gs_vWin32Exports] w32_lstrcmpA()
+ *  등록된 표 : gs_vWin32Exports
+ *  호출하는 함수 : strcmp()
+ */
 static int   WIN32_ABI w32_lstrcmpA(const char* a, const char* b) { return strcmp(a, b); }
+/**
+ *  메모리를 0으로 채우기
+ *
+ *  입력   : n (QWORD) - 바이트 수
+ *  출력   : d (void*) - 복사하거나 채울 곳
+ *  반환   : 없음
+ *  콜스택 : Win32 앱 → [gs_vWin32Exports] w32_RtlZeroMemory()
+ *  등록된 표 : gs_vWin32Exports
+ *  호출하는 함수 : memset()
+ */
 static void  WIN32_ABI w32_RtlZeroMemory(void* d, QWORD n) { memset(d, 0, (int)n); }
+/**
+ *  겹쳐도 되는 메모리 복사
+ *
+ *  기능   : 대상이 원본보다 뒤에 있으면 끝에서부터 한 바이트씩 복사한다.
+ *  입력   : s (const void*) - 원본 주소
+ *           n (QWORD) - 바이트 수
+ *  출력   : d (void*) - 복사하거나 채울 곳
+ *  반환   : 없음
+ *  콜스택 : Win32 앱 → [gs_vWin32Exports] w32_RtlMoveMemory()
+ *  등록된 표 : gs_vWin32Exports
+ *  호출하는 곳 : w32_memmove()
+ *  호출하는 함수 : memcpy()
+ */
 static void  WIN32_ABI w32_RtlMoveMemory(void* d, const void* s, QWORD n)
 {
     BYTE* bd = (BYTE*)d; const BYTE* bs = (const BYTE*)s;
@@ -1783,6 +3096,17 @@ static void  WIN32_ABI w32_RtlMoveMemory(void* d, const void* s, QWORD n)
 // ============================================================================
 // MSVCRT.DLL — Full Stdio FILE*, Stdlib, Strings, Math/Random/Sort
 // ============================================================================
+/**
+ *  서식 글자를 콘솔에 출력
+ *
+ *  기능   : 한 번에 1023바이트까지 나간다.
+ *  입력   : fmt (const char*) - 서식 글자
+ *           ... (가변 인자) - 서식에 넣을 값들
+ *  반환   : int - 출력한 글자 수
+ *  콜스택 : Win32 앱 → [gs_vWin32Exports] w32_printf()
+ *  등록된 표 : gs_vWin32Exports
+ *  호출하는 함수 : w32_vformat(), Win32_ConsoleWrite(), Win32_GetCurrentProcess()
+ */
 static int WIN32_ABI w32_printf(const char* fmt, ...)
 {
     char buf[1024]; __builtin_ms_va_list ap; __builtin_ms_va_start(ap, fmt);
@@ -1790,34 +3114,86 @@ static int WIN32_ABI w32_printf(const char* fmt, ...)
     Win32_ConsoleWrite(Win32_GetCurrentProcess(), buf, (DWORD)n);
     return n;
 }
+/**
+ *  서식 글자를 버퍼에 만들기(최대 2047바이트)
+ *
+ *  입력   : fmt (const char*) - 서식 글자
+ *           ... (가변 인자) - 서식에 넣을 값들
+ *  출력   : dst (char*) - 결과 버퍼
+ *  반환   : int - 쓴 글자 수
+ *  콜스택 : Win32 앱 → [gs_vWin32Exports] w32_sprintf()
+ *  등록된 표 : gs_vWin32Exports
+ *  호출하는 함수 : w32_vformat()
+ */
 static int WIN32_ABI w32_sprintf(char* dst, const char* fmt, ...)
 {
     __builtin_ms_va_list ap; __builtin_ms_va_start(ap, fmt);
     int n = w32_vformat(dst, 2048, fmt, ap); __builtin_ms_va_end(ap);
     return n;
 }
+/**
+ *  서식 글자를 정해진 크기 안에서 만들기
+ *
+ *  입력   : maxLen (QWORD) - 결과 버퍼의 크기
+ *           fmt (const char*) - 서식 글자
+ *           ... (가변 인자) - 서식에 넣을 값들
+ *  출력   : dst (char*) - 결과 버퍼
+ *  반환   : int - 쓴 글자 수
+ *  콜스택 : Win32 앱 → [gs_vWin32Exports] w32_snprintf()
+ *  등록된 표 : gs_vWin32Exports
+ *  호출하는 함수 : w32_vformat()
+ */
 static int WIN32_ABI w32_snprintf(char* dst, QWORD maxLen, const char* fmt, ...)
 {
     __builtin_ms_va_list ap; __builtin_ms_va_start(ap, fmt);
     int n = w32_vformat(dst, (int)maxLen, fmt, ap); __builtin_ms_va_end(ap);
     return n;
 }
+/**
+ *  글자 한 줄 출력(줄바꿈을 붙인다)
+ *
+ *  입력   : s (const char*) - 글자(0으로 끝남)
+ *  반환   : int - 항상 1
+ *  콜스택 : Win32 앱 → [gs_vWin32Exports] w32_puts()
+ *  등록된 표 : gs_vWin32Exports
+ *  호출하는 함수 : Win32_GetCurrentProcess(), Win32_ConsoleWrite(), strlen()
+ */
 static int WIN32_ABI w32_puts(const char* s)
 {
     WIN32_PROCESS* p = Win32_GetCurrentProcess();
     if (s) Win32_ConsoleWrite(p, s, (DWORD)strlen(s));
     Win32_ConsoleWrite(p, "\n", 1); return 1;
 }
+/**
+ *  글자 하나 출력
+ *
+ *  입력   : c (int) - 글자 하나
+ *  반환   : int - 출력한 글자
+ *  콜스택 : Win32 앱 → [gs_vWin32Exports] w32_putchar()
+ *  등록된 표 : gs_vWin32Exports
+ *  호출하는 함수 : Win32_ConsoleWrite(), Win32_GetCurrentProcess()
+ */
 static int WIN32_ABI w32_putchar(int c)
 {
     char ch = (char)c; Win32_ConsoleWrite(Win32_GetCurrentProcess(), &ch, 1); return c;
 }
 
-// Standard C FILE* backed by w32_CreateFileA / ReadFile / WriteFile
+/**
+ *  C 언어 방식으로 파일 열기
+ *
+ *  기능   : FILE 구조체 없이 파일 핸들을 그대로 돌려준다.
+ *  입력   : path (const char*) - 파일 경로
+ *           mode (const char*) - "r" 읽기, "w" 새로 쓰기, "a" 뒤에 붙이기, "+" 읽고 쓰기
+ *  반환   : void* - 파일 핸들. 못 열었으면 NULL
+ *  콜스택 : Win32 앱 → [gs_vWin32Exports] w32_fopen()
+ *  등록된 표 : gs_vWin32Exports
+ *  호출하는 함수 : strchr(), w32_CreateFileA(), w32_SetFilePointer()
+ */
 static void* WIN32_ABI w32_fopen(const char* path, const char* mode)
 {
     if (!path || !mode) return NULL;
     DWORD acc = W32_GENERIC_READ, disp = W32_OPEN_EXISTING;
+    // [비트] W32_GENERIC_WRITE, W32_GENERIC_READ 표시를 함께 쓴다
     if (strchr(mode, 'w')) { acc = W32_GENERIC_WRITE | W32_GENERIC_READ; disp = W32_CREATE_ALWAYS; }
     else if (strchr(mode, 'a')) { acc = W32_GENERIC_WRITE | W32_GENERIC_READ; disp = W32_OPEN_ALWAYS; }
     else if (strchr(mode, '+')) { acc = W32_GENERIC_WRITE | W32_GENERIC_READ; }
@@ -1826,27 +3202,92 @@ static void* WIN32_ABI w32_fopen(const char* path, const char* mode)
     if (strchr(mode, 'a')) w32_SetFilePointer(h, 0, NULL, W32_FILE_END);
     return (void*)h;
 }
+/**
+ *  파일 닫기
+ *
+ *  입력   : fp (void*) - FILE 포인터(여기서는 파일 핸들과 같다)
+ *  반환   : int - 성공하면 0, 실패하면 -1
+ *  콜스택 : Win32 앱 → [gs_vWin32Exports] w32_fclose()
+ *  등록된 표 : gs_vWin32Exports
+ *  호출하는 함수 : w32_CloseHandle()
+ */
 static int WIN32_ABI w32_fclose(void* fp) { return w32_CloseHandle((W32_HANDLE)fp) ? 0 : -1; }
+/**
+ *  파일에서 항목 단위로 읽기
+ *
+ *  입력   : sz (QWORD) - 항목 하나의 크기
+ *           nm (QWORD) - 항목 수
+ *           fp (void*) - FILE 포인터(여기서는 파일 핸들과 같다)
+ *  출력   : ptr (void*) - 읽은 내용
+ *  반환   : QWORD - 다 읽은 항목 수
+ *  콜스택 : Win32 앱 → [gs_vWin32Exports] w32_fread()
+ *  등록된 표 : gs_vWin32Exports
+ *  호출하는 함수 : w32_ReadFile()
+ */
 static QWORD WIN32_ABI w32_fread(void* ptr, QWORD sz, QWORD nm, void* fp)
 {
     DWORD got = 0; if (!sz || !nm) return 0;
     w32_ReadFile((W32_HANDLE)fp, ptr, (DWORD)(sz * nm), &got, NULL);
     return (QWORD)got / sz;
 }
+/**
+ *  파일에 항목 단위로 쓰기
+ *
+ *  입력   : ptr (const void*) - 쓸 내용
+ *           sz (QWORD) - 항목 하나의 크기
+ *           nm (QWORD) - 항목 수
+ *           fp (void*) - FILE 포인터(여기서는 파일 핸들과 같다)
+ *  반환   : QWORD - 쓴 항목 수
+ *  콜스택 : Win32 앱 → [gs_vWin32Exports] w32_fwrite()
+ *  등록된 표 : gs_vWin32Exports
+ *  호출하는 함수 : w32_WriteFile()
+ */
 static QWORD WIN32_ABI w32_fwrite(const void* ptr, QWORD sz, QWORD nm, void* fp)
 {
     DWORD wr = 0; if (!sz || !nm) return 0;
     w32_WriteFile((W32_HANDLE)fp, ptr, (DWORD)(sz * nm), &wr, NULL);
     return (QWORD)wr / sz;
 }
+/**
+ *  파일 위치 옮기기
+ *
+ *  입력   : fp (void*) - FILE 포인터(여기서는 파일 핸들과 같다)
+ *           off (long) - 거리
+ *           whence (int) - 0 처음, 1 지금, 2 끝
+ *  반환   : int - 성공하면 0, 실패하면 -1
+ *  콜스택 : Win32 앱 → [gs_vWin32Exports] w32_fseek()
+ *  등록된 표 : gs_vWin32Exports
+ *  호출하는 함수 : w32_SetFilePointer()
+ */
 static int WIN32_ABI w32_fseek(void* fp, long off, int whence)
 {
     return (w32_SetFilePointer((W32_HANDLE)fp, (int)off, NULL, (DWORD)whence) == 0xFFFFFFFFU) ? -1 : 0;
 }
+/**
+ *  지금 파일 위치 얻기
+ *
+ *  입력   : fp (void*) - FILE 포인터(여기서는 파일 핸들과 같다)
+ *  반환   : long - 위치(32비트)
+ *  콜스택 : Win32 앱 → [gs_vWin32Exports] w32_ftell()
+ *  등록된 표 : gs_vWin32Exports
+ *  호출하는 함수 : w32_SetFilePointer()
+ */
 static long WIN32_ABI w32_ftell(void* fp)
 {
     return (long)w32_SetFilePointer((W32_HANDLE)fp, 0, NULL, W32_FILE_CURRENT);
 }
+/**
+ *  파일에서 한 줄 읽기
+ *
+ *  기능   : 한 글자씩 읽어 줄바꿈까지(줄바꿈 포함) 모은다.
+ *  입력   : n (int) - 버퍼 크기
+ *           fp (void*) - FILE 포인터(여기서는 파일 핸들과 같다)
+ *  출력   : buf (char*) - 결과 글자를 받을 버퍼
+ *  반환   : char* - buf. 파일 끝이면 NULL
+ *  콜스택 : Win32 앱 → [gs_vWin32Exports] w32_fgets()
+ *  등록된 표 : gs_vWin32Exports
+ *  호출하는 함수 : w32_ReadFile()
+ */
 static char* WIN32_ABI w32_fgets(char* buf, int n, void* fp)
 {
     if (!buf || n <= 1) return NULL;
@@ -1862,12 +3303,33 @@ static char* WIN32_ABI w32_fgets(char* buf, int n, void* fp)
     buf[i] = '\0';
     return buf;
 }
+/**
+ *  파일에 글자 쓰기
+ *
+ *  입력   : s (const char*) - 글자(0으로 끝남)
+ *           fp (void*) - FILE 포인터(여기서는 파일 핸들과 같다)
+ *  반환   : int - 성공하면 1, 실패하면 -1
+ *  콜스택 : Win32 앱 → [gs_vWin32Exports] w32_fputs()
+ *  등록된 표 : gs_vWin32Exports
+ *  호출하는 함수 : w32_WriteFile(), strlen()
+ */
 static int WIN32_ABI w32_fputs(const char* s, void* fp)
 {
     if (!s) return -1;
     DWORD wr = 0;
     return w32_WriteFile((W32_HANDLE)fp, s, (DWORD)strlen(s), &wr, NULL) ? 1 : -1;
 }
+/**
+ *  서식 글자를 파일에 쓰기(한 번에 최대 1023바이트)
+ *
+ *  입력   : fp (void*) - FILE 포인터(여기서는 파일 핸들과 같다)
+ *           fmt (const char*) - 서식 글자
+ *           ... (가변 인자) - 서식에 넣을 값들
+ *  반환   : int - 만든 글자 수
+ *  콜스택 : Win32 앱 → [gs_vWin32Exports] w32_fprintf()
+ *  등록된 표 : gs_vWin32Exports
+ *  호출하는 함수 : w32_vformat(), w32_WriteFile()
+ */
 static int WIN32_ABI w32_fprintf(void* fp, const char* fmt, ...)
 {
     char buf[1024]; __builtin_ms_va_list ap; __builtin_ms_va_start(ap, fmt);
@@ -1876,12 +3338,30 @@ static int WIN32_ABI w32_fprintf(void* fp, const char* fmt, ...)
     w32_WriteFile((W32_HANDLE)fp, buf, (DWORD)n, &wr, NULL);
     return n;
 }
+/**
+ *  파일 끝인지 확인
+ *
+ *  입력   : fp (void*) - FILE 포인터(여기서는 파일 핸들과 같다)
+ *  반환   : int - 끝이면 1
+ *  콜스택 : Win32 앱 → [gs_vWin32Exports] w32_feof()
+ *  등록된 표 : gs_vWin32Exports
+ *  호출하는 함수 : Win32_GetCurrentProcess(), file_to_idx()
+ */
 static int WIN32_ABI w32_feof(void* fp)
 {
     WIN32_PROCESS* p = Win32_GetCurrentProcess();
     int idx = file_to_idx((W32_HANDLE)fp);
     return (p && idx >= 0 && p->files[idx].used && p->files[idx].pos >= p->files[idx].size) ? 1 : 0;
 }
+/**
+ *  메모리에 있는 바뀐 내용을 디스크에 쓰기
+ *
+ *  입력   : fp (void*) - FILE 포인터(여기서는 파일 핸들과 같다)
+ *  반환   : int - 항상 0
+ *  콜스택 : Win32 앱 → [gs_vWin32Exports] w32_fflush()
+ *  등록된 표 : gs_vWin32Exports
+ *  호출하는 함수 : Win32_GetCurrentProcess(), file_to_idx(), VFS_WriteFile()
+ */
 static int WIN32_ABI w32_fflush(void* fp)
 {
     WIN32_PROCESS* p = Win32_GetCurrentProcess();
@@ -1893,31 +3373,202 @@ static int WIN32_ABI w32_fflush(void* fp)
     }
     return 0;
 }
+/**
+ *  파일 지우기
+ *
+ *  입력   : path (const char*) - 파일 경로
+ *  반환   : int - 성공하면 0, 실패하면 -1
+ *  콜스택 : Win32 앱 → [gs_vWin32Exports] w32_remove()
+ *  등록된 표 : gs_vWin32Exports
+ *  호출하는 함수 : w32_DeleteFileA()
+ */
 static int WIN32_ABI w32_remove(const char* path) { return w32_DeleteFileA(path) ? 0 : -1; }
 
+/**
+ *  메모리 얻기
+ *
+ *  입력   : sz (QWORD) - 바이트 수
+ *  반환   : void* - 메모리 주소. 모자라면 NULL
+ *  콜스택 : Win32 앱 → [gs_vWin32Exports] w32_malloc()
+ *  등록된 표 : gs_vWin32Exports
+ *  호출하는 함수 : w32_app_alloc()
+ */
 static void* WIN32_ABI w32_malloc(QWORD sz) { return w32_app_alloc(sz ? sz : 16); }
+/**
+ *  0으로 채운 메모리 얻기
+ *
+ *  입력   : nm (QWORD) - 항목 수
+ *           sz (QWORD) - 항목 하나의 크기
+ *  반환   : void* - 메모리 주소. 모자라면 NULL
+ *  콜스택 : Win32 앱 → [gs_vWin32Exports] w32_calloc()
+ *  등록된 표 : gs_vWin32Exports
+ *  호출하는 함수 : w32_app_alloc(), w32_zero_mem_qword()
+ */
 static void* WIN32_ABI w32_calloc(QWORD nm, QWORD sz)
 {
     QWORD tot = nm * sz; void* p = w32_app_alloc(tot ? tot : 16);
     if (p) w32_zero_mem_qword(p, tot ? tot : 16); return p;
 }
+/**
+ *  메모리 크기 바꾸기
+ *
+ *  입력   : ptr (void*) - 메모리 블록
+ *           sz (QWORD) - 새 크기
+ *  반환   : void* - 새 메모리 주소. 모자라면 NULL
+ *  콜스택 : Win32 앱 → [gs_vWin32Exports] w32_realloc()
+ *  등록된 표 : gs_vWin32Exports
+ *  호출하는 함수 : w32_HeapReAlloc()
+ */
 static void* WIN32_ABI w32_realloc(void* ptr, QWORD sz) { return w32_HeapReAlloc(H_HEAP_MAGIC, 0, ptr, sz); }
+/**
+ *  메모리 돌려주기
+ *
+ *  입력   : ptr (void*) - 메모리 블록
+ *  반환   : 없음
+ *  콜스택 : Win32 앱 → [gs_vWin32Exports] w32_free()
+ *  등록된 표 : gs_vWin32Exports
+ *  호출하는 함수 : FreeMemory()
+ */
 static void  WIN32_ABI w32_free(void* ptr) { if (ptr) FreeMemory(ptr); }
+/**
+ *  메모리 복사
+ *
+ *  입력   : s (const void*) - 원본 주소
+ *           n (QWORD) - 바이트 수
+ *  출력   : d (void*) - 복사하거나 채울 곳
+ *  반환   : void* - d
+ *  콜스택 : Win32 앱 → [gs_vWin32Exports] w32_memcpy()
+ *  등록된 표 : gs_vWin32Exports
+ *  호출하는 함수 : memcpy()
+ */
 static void* WIN32_ABI w32_memcpy(void* d, const void* s, QWORD n) { memcpy(d, s, (int)n); return d; }
+/**
+ *  겹쳐도 되는 메모리 복사
+ *
+ *  입력   : s (const void*) - 원본 주소
+ *           n (QWORD) - 바이트 수
+ *  출력   : d (void*) - 복사하거나 채울 곳
+ *  반환   : void* - d
+ *  콜스택 : Win32 앱 → [gs_vWin32Exports] w32_memmove()
+ *  등록된 표 : gs_vWin32Exports
+ *  호출하는 함수 : w32_RtlMoveMemory()
+ */
 static void* WIN32_ABI w32_memmove(void* d, const void* s, QWORD n) { w32_RtlMoveMemory(d, s, n); return d; }
+/**
+ *  메모리를 한 값으로 채우기
+ *
+ *  입력   : v (int) - 채울 값(아래 8비트)
+ *           n (QWORD) - 바이트 수
+ *  출력   : d (void*) - 복사하거나 채울 곳
+ *  반환   : void* - d
+ *  콜스택 : Win32 앱 → [gs_vWin32Exports] w32_memset()
+ *  등록된 표 : gs_vWin32Exports
+ *  호출하는 함수 : memset()
+ */
 static void* WIN32_ABI w32_memset(void* d, int v, QWORD n) { memset(d, (BYTE)v, (int)n); return d; }
+/**
+ *  메모리 비교
+ *
+ *  입력   : a (const void*) - 첫 번째 메모리
+ *           b (const void*) - 두 번째 메모리
+ *           n (QWORD) - 바이트 수
+ *  반환   : int - 같으면 0
+ *  콜스택 : Win32 앱 → [gs_vWin32Exports] w32_memcmp()
+ *  등록된 표 : gs_vWin32Exports
+ *  호출하는 함수 : memcmp()
+ */
 static int   WIN32_ABI w32_memcmp(const void* a, const void* b, QWORD n) { return memcmp(a, b, (int)n); }
+/**
+ *  글자 수 세기
+ *
+ *  입력   : s (const char*) - 글자(0으로 끝남)
+ *  반환   : QWORD - 길이
+ *  콜스택 : Win32 앱 → [gs_vWin32Exports] w32_strlen()
+ *  등록된 표 : gs_vWin32Exports
+ *  호출하는 함수 : strlen()
+ */
 static QWORD WIN32_ABI w32_strlen(const char* s) { return s ? (QWORD)strlen(s) : 0; }
+/**
+ *  글자 복사
+ *
+ *  입력   : s (const char*) - 글자(0으로 끝남)
+ *  출력   : d (char*) - 결과 버퍼
+ *  반환   : char* - d
+ *  콜스택 : Win32 앱 → [gs_vWin32Exports] w32_strcpy()
+ *  등록된 표 : gs_vWin32Exports
+ *  호출하는 함수 : strcpy()
+ */
 static char* WIN32_ABI w32_strcpy(char* d, const char* s) { return strcpy(d, s); }
+/**
+ *  글자를 n바이트까지 복사하고 남은 곳을 0으로 채우기
+ *
+ *  입력   : s (const char*) - 글자(0으로 끝남)
+ *           n (QWORD) - 최대 바이트 수
+ *  출력   : d (char*) - 결과 버퍼
+ *  반환   : char* - d
+ *  콜스택 : Win32 앱 → [gs_vWin32Exports] w32_strncpy()
+ *  등록된 표 : gs_vWin32Exports
+ */
 static char* WIN32_ABI w32_strncpy(char* d, const char* s, QWORD n)
 {
     QWORD i; for (i = 0; i < n && s[i]; i++) d[i] = s[i];
     for (; i < n; i++) d[i] = '\0'; return d;
 }
+/**
+ *  글자 뒤에 이어 붙이기
+ *
+ *  입력   : d (char*) - 앞 글자. 뒤에 s가 붙는다
+ *           s (const char*) - 글자(0으로 끝남)
+ *  출력   : d (char*) - 앞 글자. 뒤에 s가 붙는다
+ *  반환   : char* - d
+ *  콜스택 : Win32 앱 → [gs_vWin32Exports] w32_strcat()
+ *  등록된 표 : gs_vWin32Exports
+ *  호출하는 함수 : strcat()
+ */
 static char* WIN32_ABI w32_strcat(char* d, const char* s) { return strcat(d, s); }
+/**
+ *  두 글자 비교
+ *
+ *  입력   : a (const char*) - 첫 번째 글자
+ *           b (const char*) - 두 번째 글자
+ *  반환   : int - 같으면 0
+ *  콜스택 : Win32 앱 → [gs_vWin32Exports] w32_strcmp()
+ *  등록된 표 : gs_vWin32Exports
+ *  호출하는 함수 : strcmp()
+ */
 static int   WIN32_ABI w32_strcmp(const char* a, const char* b) { return strcmp(a, b); }
+/**
+ *  두 글자를 n바이트까지 비교
+ *
+ *  입력   : a (const char*) - 첫 번째 글자
+ *           b (const char*) - 두 번째 글자
+ *           n (QWORD) - 비교할 최대 바이트 수
+ *  반환   : int - 같으면 0
+ *  콜스택 : Win32 앱 → [gs_vWin32Exports] w32_strncmp()
+ *  등록된 표 : gs_vWin32Exports
+ *  호출하는 함수 : strncmp()
+ */
 static int   WIN32_ABI w32_strncmp(const char* a, const char* b, QWORD n) { return strncmp(a, b, (size_t)n); }
+/**
+ *  글자 안에서 c가 처음 나오는 곳 찾기
+ *
+ *  입력   : s (const char*) - 글자(0으로 끝남)
+ *           c (int) - 글자 하나
+ *  반환   : char* - 그 위치의 주소. 없으면 NULL
+ *  콜스택 : Win32 앱 → [gs_vWin32Exports] w32_strchr()
+ *  등록된 표 : gs_vWin32Exports
+ *  호출하는 함수 : strchr()
+ */
 static char* WIN32_ABI w32_strchr(const char* s, int c) { return strchr(s, c); }
+/**
+ *  글자 안에서 c가 마지막으로 나오는 곳 찾기
+ *
+ *  입력   : s (const char*) - 글자(0으로 끝남)
+ *           c (int) - 글자 하나
+ *  반환   : char* - 그 위치의 주소. 없으면 NULL
+ *  콜스택 : Win32 앱 → [gs_vWin32Exports] w32_strrchr()
+ *  등록된 표 : gs_vWin32Exports
+ */
 static char* WIN32_ABI w32_strrchr(const char* s, int c)
 {
     const char* last = NULL;
@@ -1925,25 +3576,146 @@ static char* WIN32_ABI w32_strrchr(const char* s, int c)
     do { if (*s == (char)c) last = s; } while (*s++);
     return (char*)last;
 }
+/**
+ *  글자 안에서 다른 글자 찾기
+ *
+ *  입력   : h (char*) - 찾을 곳
+ *           n (char*) - 찾을 글자
+ *  반환   : char* - 처음 나온 위치의 주소. 없으면 NULL
+ *  콜스택 : Win32 앱 → [gs_vWin32Exports] w32_strstr()
+ *  등록된 표 : gs_vWin32Exports
+ *  호출하는 함수 : strstr()
+ */
 static char* WIN32_ABI w32_strstr(char* h, char* n) { return strstr(h, n); }
+/**
+ *  글자를 정수로 바꾸기
+ *
+ *  입력   : s (const char*) - 글자(0으로 끝남)
+ *  반환   : int - 정수
+ *  콜스택 : Win32 앱 → [gs_vWin32Exports] w32_atoi()
+ *  등록된 표 : gs_vWin32Exports
+ *  호출하는 함수 : atoi()
+ */
 static int   WIN32_ABI w32_atoi(const char* s) { return atoi(s); }
+/**
+ *  글자를 진법에 맞춰 정수로 바꾸기
+ *
+ *  입력   : s (const char*) - 글자(0으로 끝남)
+ *           b (int) - 진법. 0이면 글자를 보고 정한다
+ *  출력   : e (char**) - 숫자가 끝난 위치(NULL 가능)
+ *  반환   : long - 정수
+ *  콜스택 : Win32 앱 → [gs_vWin32Exports] w32_strtol()
+ *  등록된 표 : gs_vWin32Exports
+ *  호출하는 함수 : strtol()
+ */
 static long  WIN32_ABI w32_strtol(const char* s, char** e, int b) { return strtol(s, e, b); }
+/**
+ *  절댓값
+ *
+ *  입력   : x (int) - 정수
+ *  반환   : int - x의 절댓값
+ *  콜스택 : Win32 앱 → [gs_vWin32Exports] w32_abs()
+ *  등록된 표 : gs_vWin32Exports
+ */
 static int   WIN32_ABI w32_abs(int x) { return (x < 0) ? -x : x; }
+/**
+ *  소문자로 바꾸기
+ *
+ *  입력   : c (int) - 글자 하나
+ *  반환   : int - 바꾼 글자
+ *  콜스택 : Win32 앱 → [gs_vWin32Exports] w32_tolower_fn()
+ *  등록된 표 : gs_vWin32Exports
+ *  호출하는 함수 : k_tolower()
+ */
 static int   WIN32_ABI w32_tolower_fn(int c) { return k_tolower(c); }
+/**
+ *  대문자로 바꾸기
+ *
+ *  입력   : c (int) - 글자 하나
+ *  반환   : int - 바꾼 글자
+ *  콜스택 : Win32 앱 → [gs_vWin32Exports] w32_toupper_fn()
+ *  등록된 표 : gs_vWin32Exports
+ *  호출하는 함수 : k_toupper()
+ */
 static int   WIN32_ABI w32_toupper_fn(int c) { return k_toupper(c); }
+/**
+ *  숫자인지 확인
+ *
+ *  입력   : c (int) - 글자 하나
+ *  반환   : int - 숫자이면 1
+ *  콜스택 : Win32 앱 → [gs_vWin32Exports] w32_isdigit()
+ *  등록된 표 : gs_vWin32Exports
+ */
 static int   WIN32_ABI w32_isdigit(int c) { return (c >= '0' && c <= '9') ? 1 : 0; }
+/**
+ *  영문자인지 확인
+ *
+ *  입력   : c (int) - 글자 하나
+ *  반환   : int - 영문자이면 1
+ *  콜스택 : Win32 앱 → [gs_vWin32Exports] w32_isalpha()
+ *  등록된 표 : gs_vWin32Exports
+ */
 static int   WIN32_ABI w32_isalpha(int c) { return ((c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z')) ? 1 : 0; }
+/**
+ *  빈칸, 탭, 줄바꿈인지 확인
+ *
+ *  입력   : c (int) - 글자 하나
+ *  반환   : int - 맞으면 1
+ *  콜스택 : Win32 앱 → [gs_vWin32Exports] w32_isspace()
+ *  등록된 표 : gs_vWin32Exports
+ */
 static int   WIN32_ABI w32_isspace(int c) { return (c == ' ' || c == '\t' || c == '\n' || c == '\r') ? 1 : 0; }
+/**
+ *  프로그램 끝내기
+ *
+ *  입력   : code (int) - 종료 코드
+ *  반환   : 없음
+ *  콜스택 : Win32 앱 → [gs_vWin32Exports] w32_exit()
+ *  등록된 표 : gs_vWin32Exports
+ *  호출하는 함수 : w32_ExitProcess()
+ */
 static void  WIN32_ABI w32_exit(int code) { w32_ExitProcess((W32_UINT)code); }
 
 static DWORD gs_w32RandSeed = 1234567;
+/**
+ *  난수의 시작값 정하기
+ *
+ *  입력   : s (unsigned int) - 시작값. 0이면 1
+ *  반환   : 없음
+ *  콜스택 : Win32 앱 → [gs_vWin32Exports] w32_srand()
+ *  등록된 표 : gs_vWin32Exports
+ */
 static void WIN32_ABI w32_srand(unsigned int s) { gs_w32RandSeed = s ? s : 1; }
+/**
+ *  다음 난수 얻기
+ *
+ *  기능   : 값 = 값 × 1103515245 + 12345 로 계산한다. 모든 프로그램이 같은 값을 이어 쓴다.
+ *  입력   : 없음
+ *  반환   : int - 0~32767
+ *  콜스택 : Win32 앱 → [gs_vWin32Exports] w32_rand()
+ *  등록된 표 : gs_vWin32Exports
+ */
 static int  WIN32_ABI w32_rand(void)
 {
     gs_w32RandSeed = gs_w32RandSeed * 1103515245U + 12345U;
+    // [비트] 위쪽 15비트만 쓴다. 이 식은 아래쪽 비트가 짧은 주기로 되풀이되기 때문이다
     return (int)((gs_w32RandSeed >> 16) & 0x7FFF);
 }
 
+/**
+ *  배열 정렬하기
+ *
+ *  기능   : 이름과 달리 삽입 정렬이라서, 항목이 많으면 느리다(항목 수의 제곱에 비례).
+ *  입력   : base (void*) - 정렬할 배열
+ *           nmemb (QWORD) - 항목 수
+ *           size (QWORD) - 항목 하나의 크기
+ *           compar (int (WIN32_ABI *)(const void*, const void*)) - 두 항목을 비교하는 함수. 앞 항목이 크면 양수를 돌려준다
+ *  출력   : base (void*) - 정렬할 배열
+ *  반환   : 없음
+ *  콜스택 : Win32 앱 → [gs_vWin32Exports] w32_qsort()
+ *  등록된 표 : gs_vWin32Exports
+ *  호출하는 함수 : AllocateMemory(), memcpy(), FreeMemory()
+ */
 static void WIN32_ABI w32_qsort(void* base, QWORD nmemb, QWORD size,
                                 int (WIN32_ABI *compar)(const void*, const void*))
 {
@@ -1982,6 +3754,26 @@ typedef struct {
 static W32_REG_ENTRY gs_vReg[W32_REG_MAX];
 static char gs_vOpenKeys[8][96];
 
+/**
+ *  레지스트리 키 만들기 또는 열기
+ *
+ *  기능   : 레지스트리는 메모리에만 있다(값 32개, 끄면 사라진다). 키 이름을 8칸짜리 목록에 적고 그 번호를 핸들로 준다. 9번째로 연 키는
+ *           첫 번째 칸을 덮어쓴다.
+ *  입력   : hKey (W32_HKEY) - 레지스트리 키 핸들 (받기만 하고 쓰지 않는다)
+ *           sub (const char*) - 키 이름
+ *           rsv (DWORD) - 예약된 인자 (받기만 하고 쓰지 않는다)
+ *           cls (char*) - 키의 종류 이름 (받기만 하고 쓰지 않는다)
+ *           opt (DWORD) - 옵션 (받기만 하고 쓰지 않는다)
+ *           sam (DWORD) - 바라는 권한 (받기만 하고 쓰지 않는다)
+ *           sec (void*) - 보안 설정 (받기만 하고 쓰지 않는다)
+ *  출력   : phk (W32_HKEY*) - 키 핸들(0x7000~)
+ *           disp (DWORD*) - 1(새로 만들었다)
+ *  반환   : int - 항상 0
+ *  콜스택 : Win32 앱 → [gs_vWin32Exports] w32_RegCreateKeyExA()
+ *  등록된 표 : gs_vWin32Exports
+ *  호출하는 곳 : w32_RegOpenKeyExA()
+ *  호출하는 함수 : k_strncpy()
+ */
 static int WIN32_ABI w32_RegCreateKeyExA(W32_HKEY hKey, const char* sub, DWORD rsv, char* cls,
                                          DWORD opt, DWORD sam, void* sec, W32_HKEY* phk, DWORD* disp)
 {
@@ -1993,10 +3785,38 @@ static int WIN32_ABI w32_RegCreateKeyExA(W32_HKEY hKey, const char* sub, DWORD r
     if (phk) *phk = (W32_HKEY)(0x7000ULL + (QWORD)slot);
     return 0;
 }
+/**
+ *  레지스트리 키 열기
+ *
+ *  기능   : 만들기와 같다. 없는 키도 열린다.
+ *  입력   : hKey (W32_HKEY) - 레지스트리 키 핸들
+ *           sub (const char*) - 키 이름
+ *           opt (DWORD) - 옵션
+ *           sam (DWORD) - 바라는 권한
+ *  출력   : phk (W32_HKEY*) - 키 핸들
+ *  반환   : int - 항상 0(성공)
+ *  콜스택 : Win32 앱 → [gs_vWin32Exports] w32_RegOpenKeyExA()
+ *  등록된 표 : gs_vWin32Exports
+ *  호출하는 함수 : w32_RegCreateKeyExA()
+ */
 static int WIN32_ABI w32_RegOpenKeyExA(W32_HKEY hKey, const char* sub, DWORD opt, DWORD sam, W32_HKEY* phk)
 {
     return w32_RegCreateKeyExA(hKey, sub, 0, NULL, opt, sam, NULL, phk, NULL);
 }
+/**
+ *  레지스트리에 값 쓰기
+ *
+ *  입력   : hKey (W32_HKEY) - 레지스트리 키 핸들
+ *           name (const char*) - 이름
+ *           rsv (DWORD) - 예약된 인자 (받기만 하고 쓰지 않는다)
+ *           type (DWORD) - 값의 종류(1 글자, 4 숫자 등)
+ *           data (const BYTE*) - 값(128바이트까지만 기억한다)
+ *           cb (DWORD) - 값의 크기
+ *  반환   : int - 성공하면 0, 자리가 없으면 5
+ *  콜스택 : Win32 앱 → [gs_vWin32Exports] w32_RegSetValueExA()
+ *  등록된 표 : gs_vWin32Exports
+ *  호출하는 함수 : strcmp(), k_strncpy(), memcpy()
+ */
 static int WIN32_ABI w32_RegSetValueExA(W32_HKEY hKey, const char* name, DWORD rsv, DWORD type, const BYTE* data, DWORD cb)
 {
     (void)rsv;
@@ -2019,6 +3839,21 @@ static int WIN32_ABI w32_RegSetValueExA(W32_HKEY hKey, const char* name, DWORD r
     gs_vReg[freeSlot].len = n;
     return 0;
 }
+/**
+ *  레지스트리 값 읽기
+ *
+ *  입력   : hKey (W32_HKEY) - 레지스트리 키 핸들
+ *           name (const char*) - 이름
+ *           rsv (DWORD*) - 예약된 인자 (받기만 하고 쓰지 않는다)
+ *           cb (DWORD*) - 들어올 때는 버퍼 크기, 나갈 때는 값의 크기
+ *  출력   : type (DWORD*) - 값의 종류
+ *           data (BYTE*) - 값
+ *           cb (DWORD*) - 들어올 때는 버퍼 크기, 나갈 때는 값의 크기
+ *  반환   : int - 성공하면 0, 없으면 2
+ *  콜스택 : Win32 앱 → [gs_vWin32Exports] w32_RegQueryValueExA()
+ *  등록된 표 : gs_vWin32Exports
+ *  호출하는 함수 : strcmp(), memcpy()
+ */
 static int WIN32_ABI w32_RegQueryValueExA(W32_HKEY hKey, const char* name, DWORD* rsv, DWORD* type, BYTE* data, DWORD* cb)
 {
     (void)rsv;
@@ -2041,6 +3876,14 @@ static int WIN32_ABI w32_RegQueryValueExA(W32_HKEY hKey, const char* name, DWORD
     }
     return 2; // ERROR_FILE_NOT_FOUND
 }
+/**
+ *  레지스트리 키 닫기
+ *
+ *  입력   : hKey (W32_HKEY) - 레지스트리 키 핸들 (받기만 하고 쓰지 않는다)
+ *  반환   : int - 항상 0
+ *  콜스택 : Win32 앱 → [gs_vWin32Exports] w32_RegCloseKey()
+ *  등록된 표 : gs_vWin32Exports
+ */
 static int WIN32_ABI w32_RegCloseKey(W32_HKEY hKey) { (void)hKey; return 0; }
 
 // ============================================================================
@@ -2049,6 +3892,21 @@ static int WIN32_ABI w32_RegCloseKey(W32_HKEY hKey) { (void)hKey; return 0; }
 static int jg_ends_ci(const char* s, const char* suffix);
 static int WIN32_ABI w32_JG_LaunchFile(const char* path, char* errBuf, int errCap);
 
+/**
+ *  파일을 알맞은 프로그램으로 열기
+ *
+ *  기능   : 그림 파일이면 그림 보기 앱으로, 나머지는 실행 파일로 보고 실행한다.
+ *  입력   : hwnd (W32_HWND) - 창 핸들 (받기만 하고 쓰지 않는다)
+ *           op (const char*) - 할 일("open" 등) (받기만 하고 쓰지 않는다)
+ *           file (const char*) - 파일 경로
+ *           params (const char*) - 명령줄 인자
+ *           dir (const char*) - 시작 폴더 (받기만 하고 쓰지 않는다)
+ *           show (int) - 창을 보이는 방법 (받기만 하고 쓰지 않는다)
+ *  반환   : W32_HINSTANCE - 성공하면 42(32보다 크면 성공), 실패하면 2
+ *  콜스택 : Win32 앱 → [gs_vWin32Exports] w32_ShellExecuteA()
+ *  등록된 표 : gs_vWin32Exports
+ *  호출하는 함수 : Win32_NormalizePath(), jg_ends_ci(), w32_JG_LaunchFile(), Win32_ExecutePE()
+ */
 static W32_HINSTANCE WIN32_ABI w32_ShellExecuteA(W32_HWND hwnd, const char* op, const char* file,
                                                  const char* params, const char* dir, int show)
 {
@@ -2064,9 +3922,38 @@ static W32_HINSTANCE WIN32_ABI w32_ShellExecuteA(W32_HWND hwnd, const char* op, 
 // ============================================================================
 // WS2_32.DLL — Winsock2 Mapped to JG OS Native TCP/IP Stack!
 // ============================================================================
+/**
+ *  소켓 쓰기 준비. 할 일이 없다
+ *
+ *  입력   : ver (WORD) - 바라는 버전 (받기만 하고 쓰지 않는다)
+ *  출력   : lpData (void*) - 앞의 16바이트를 0으로 채운다
+ *  반환   : int - 항상 0
+ *  콜스택 : Win32 앱 → [gs_vWin32Exports] w32_WSAStartup()
+ *  등록된 표 : gs_vWin32Exports
+ *  호출하는 곳 : Win32_ResolveImportEx()(주소를 넘김)
+ *  호출하는 함수 : memset()
+ */
 static int WIN32_ABI w32_WSAStartup(WORD ver, void* lpData) { (void)ver; if (lpData) memset(lpData, 0, 16); return 0; }
+/**
+ *  소켓 쓰기 끝. 할 일이 없다
+ *
+ *  입력   : 없음
+ *  반환   : int - 항상 0
+ *  콜스택 : Win32 앱 → [gs_vWin32Exports] w32_WSACleanup()
+ *  등록된 표 : gs_vWin32Exports
+ *  호출하는 곳 : Win32_ResolveImportEx()(주소를 넘김)
+ */
 static int WIN32_ABI w32_WSACleanup(void) { return 0; }
-// 프로그램이 소켓을 닫지 않고 끝나도 포트가 풀리도록 누가 열었는지 기록한다
+/**
+ *  프로그램이 소켓을 닫지 않고 끝나도 포트가 풀리도록 누가 열었는지 기록한다
+ *
+ *  입력   : fd (int) - 소켓 번호
+ *           add (BOOL) - TRUE이면 기록, FALSE이면 지우기
+ *  반환   : int - fd 그대로
+ *  콜스택 : Win32 앱 → [gs_vWin32Exports] w32_socket() → w32_sock_note()
+ *  호출하는 곳 : w32_socket(), w32_closesocket(), w32_accept()
+ *  호출하는 함수 : Win32_GetCurrentProcess()
+ */
 static int w32_sock_note(int fd, BOOL add)
 {
     WIN32_PROCESS* pProc = Win32_GetCurrentProcess();
@@ -2075,46 +3962,227 @@ static int w32_sock_note(int fd, BOOL add)
             if (__sync_bool_compare_and_swap(&pProc->socks[i], add ? 0 : fd, add ? fd : 0)) break;
     return fd;
 }
+/**
+ *  프로그램이 닫지 않은 소켓을 모두 닫기
+ *
+ *  입력   : pProc (WIN32_PROCESS*) - 프로그램 하나의 상태(WIN32_PROCESS)
+ *  반환   : 없음
+ *  콜스택 : Win32 앱 → [gs_vWin32Exports] w32_ReadConsoleA() → Win32_CleanupProcess() → win32_free_process() → Win32_CloseSockets()
+ *           또는 CPU 인터럽트 → ISRDivideError → CommonExceptionHandler() → Win32_RedirectToCrashExit() → (콜백) Win32_CrashExitThunk() → Win32_CleanupProcess() → win32_free_process() → Win32_CloseSockets()
+ *  호출하는 곳 : win32_free_process()
+ *  호출하는 함수 : sclose()
+ */
 void Win32_CloseSockets(WIN32_PROCESS* pProc)
 {
     for (int i = 0; i < WIN32_MAX_SOCKETS; i++)
         if (pProc->socks[i] > 0) { sclose(pProc->socks[i]); pProc->socks[i] = 0; }
 }
+/**
+ *  소켓 만들기
+ *
+ *  입력   : af (int) - 주소 종류(2 = IPv4)
+ *           type (int) - 소켓 종류(1 TCP, 2 UDP)
+ *           proto (int) - 프로토콜 번호
+ *  반환   : int - 소켓 번호. 실패하면 음수
+ *  콜스택 : Win32 앱 → [gs_vWin32Exports] w32_socket()
+ *  등록된 표 : gs_vWin32Exports
+ *  호출하는 곳 : w32_WSASocketA(), Win32_ResolveImportEx()(주소를 넘김)
+ *  호출하는 함수 : w32_sock_note(), socket()
+ */
 static int WIN32_ABI w32_socket(int af, int type, int proto) { return w32_sock_note(socket(af, type, proto), TRUE); }
+/**
+ *  상대에게 연결하기
+ *
+ *  입력   : s (int) - 소켓 번호
+ *           name (void*) - 상대의 주소(sockaddr_in)
+ *           namelen (int) - 주소 구조체의 크기
+ *  반환   : int - 성공하면 0, 실패하면 음수
+ *  콜스택 : Win32 앱 → [gs_vWin32Exports] w32_connect()
+ *  등록된 표 : gs_vWin32Exports
+ *  호출하는 곳 : Win32_ResolveImportEx()(주소를 넘김)
+ *  호출하는 함수 : connect()
+ */
 static int WIN32_ABI w32_connect(int s, void* name, int namelen) { return connect(s, (sockaddr*)name, (socklen_t)namelen); }
+/**
+ *  연결된 소켓으로 보내기
+ *
+ *  입력   : s (int) - 소켓 번호
+ *           buf (const char*) - 보낼 자료
+ *           len (int) - 길이
+ *           flags (int) - 옵션 비트
+ *  반환   : int - 보낸 바이트 수. 실패하면 음수
+ *  콜스택 : Win32 앱 → [gs_vWin32Exports] w32_send()
+ *  등록된 표 : gs_vWin32Exports
+ *  호출하는 곳 : Win32_ResolveImportEx()(주소를 넘김)
+ *  호출하는 함수 : send()
+ */
 static int WIN32_ABI w32_send(int s, const char* buf, int len, int flags) { return send(s, (char*)buf, (size_t)len, flags); }
+/**
+ *  연결된 소켓에서 받기
+ *
+ *  입력   : s (int) - 소켓 번호
+ *           len (int) - 길이
+ *           flags (int) - 옵션 비트
+ *  출력   : buf (char*) - 결과 글자를 받을 버퍼
+ *  반환   : int - 받은 바이트 수. 연결이 끝났으면 0, 실패하면 음수
+ *  콜스택 : Win32 앱 → [gs_vWin32Exports] w32_recv()
+ *  등록된 표 : gs_vWin32Exports
+ *  호출하는 곳 : Win32_ResolveImportEx()(주소를 넘김)
+ *  호출하는 함수 : recv()
+ */
 static int WIN32_ABI w32_recv(int s, char* buf, int len, int flags) { return recv(s, buf, (size_t)len, flags); }
+/**
+ *  소켓 닫기
+ *
+ *  입력   : s (int) - 소켓 번호
+ *  반환   : int - 성공하면 0
+ *  콜스택 : Win32 앱 → [gs_vWin32Exports] w32_closesocket()
+ *  등록된 표 : gs_vWin32Exports
+ *  호출하는 곳 : Win32_ResolveImportEx()(주소를 넘김)
+ *  호출하는 함수 : w32_sock_note(), sclose()
+ */
 static int WIN32_ABI w32_closesocket(int s) { w32_sock_note(s, FALSE); return sclose(s); }
+/**
+ *  16비트 값을 네트워크 순서로 바꾸기
+ *
+ *  입력   : v (WORD) - 값
+ *  반환   : WORD - 바꾼 값
+ *  콜스택 : Win32 앱 → [gs_vWin32Exports] w32_htons()
+ *  등록된 표 : gs_vWin32Exports
+ *  호출하는 곳 : Win32_ResolveImportEx()(주소를 넘김)
+ *  호출하는 함수 : htons()
+ */
 static WORD  WIN32_ABI w32_htons(WORD v) { return htons(v); }
+/**
+ *  32비트 값을 네트워크 순서로 바꾸기
+ *
+ *  입력   : v (DWORD) - 값
+ *  반환   : DWORD - 바꾼 값
+ *  콜스택 : Win32 앱 → [gs_vWin32Exports] w32_htonl()
+ *  등록된 표 : gs_vWin32Exports
+ *  호출하는 곳 : Win32_ResolveImportEx()(주소를 넘김)
+ *  호출하는 함수 : htonl()
+ */
 static DWORD WIN32_ABI w32_htonl(DWORD v) { return htonl(v); }
+/**
+ *  "1.2.3.4" 글자를 IPv4 주소로 바꾸기
+ *
+ *  입력   : cp (const char*) - 글자
+ *  반환   : DWORD - 주소(네트워크 순서). 잘못된 글자이면 0xFFFFFFFF
+ *  콜스택 : Win32 앱 → [gs_vWin32Exports] w32_inet_addr()
+ *  등록된 표 : gs_vWin32Exports
+ *  호출하는 곳 : Win32_ResolveImportEx()(주소를 넘김)
+ *  호출하는 함수 : inet_pton()
+ */
 static DWORD WIN32_ABI w32_inet_addr(const char* cp)
 {
     net_ipv4 ip4 = 0;
     return (inet_pton(AF_INET, cp, &ip4) == 1) ? (DWORD)ip4 : 0xFFFFFFFFU;
 }
 
+/**
+ *  소켓에 내 주소와 포트 붙이기
+ *
+ *  입력   : s (int) - 소켓 번호
+ *           name (void*) - 내 주소(sockaddr_in)
+ *           namelen (int) - 주소 구조체의 크기
+ *  반환   : int - 성공하면 0, 실패하면 음수
+ *  콜스택 : Win32 앱 → [gs_vWin32Exports] w32_bind()
+ *  등록된 표 : gs_vWin32Exports
+ *  호출하는 곳 : Win32_ResolveImportEx()(주소를 넘김)
+ *  호출하는 함수 : bind()
+ */
 static int WIN32_ABI w32_bind(int s, void* name, int namelen) { return bind(s, (sockaddr*)name, (socklen_t)namelen); }
+/**
+ *  상대를 정해서 보내기(UDP)
+ *
+ *  입력   : s (int) - 소켓 번호
+ *           buf (const char*) - 보낼 자료
+ *           len (int) - 길이
+ *           flags (int) - 옵션 비트
+ *           to (void*) - 상대의 주소. NULL이면 send()와 같다
+ *           tolen (int) - 주소의 크기
+ *  반환   : int - 보낸 바이트 수. 실패하면 음수
+ *  콜스택 : Win32 앱 → [gs_vWin32Exports] w32_sendto()
+ *  등록된 표 : gs_vWin32Exports
+ *  호출하는 곳 : Win32_ResolveImportEx()(주소를 넘김)
+ *  호출하는 함수 : send(), sendto()
+ */
 static int WIN32_ABI w32_sendto(int s, const char* buf, int len, int flags, void* to, int tolen)
 {
     if (!to) return send(s, (char*)buf, (size_t)len, flags);
     return sendto(s, (char*)buf, (size_t)len, flags, (sockaddr*)to, (socklen_t)tolen);
 }
+/**
+ *  받으면서 보낸 쪽의 주소도 얻기(UDP)
+ *
+ *  입력   : s (int) - 소켓 번호
+ *           len (int) - 길이
+ *           flags (int) - 옵션 비트
+ *           fromlen (int*) - 주소 버퍼의 크기(NULL이면 16)
+ *  출력   : buf (char*) - 결과 글자를 받을 버퍼
+ *           from (void*) - 보낸 쪽의 주소(NULL 가능)
+ *  반환   : int - 받은 바이트 수. 실패하면 음수
+ *  콜스택 : Win32 앱 → [gs_vWin32Exports] w32_recvfrom()
+ *  등록된 표 : gs_vWin32Exports
+ *  호출하는 곳 : Win32_ResolveImportEx()(주소를 넘김)
+ *  호출하는 함수 : recv(), recvfrom()
+ */
 static int WIN32_ABI w32_recvfrom(int s, char* buf, int len, int flags, void* from, int* fromlen)
 {
     if (!from) return recv(s, buf, (size_t)len, flags);
     return recvfrom(s, buf, (size_t)len, flags, (sockaddr*)from, fromlen ? (socklen_t)*fromlen : 16);
 }
+/**
+ *  소켓 옵션 바꾸기. 흉내만 낸다
+ *
+ *  입력   : s (int) - 소켓 번호 (받기만 하고 쓰지 않는다)
+ *           level (int) - 옵션 묶음 번호 (받기만 하고 쓰지 않는다)
+ *           optname (int) - 옵션 번호 (받기만 하고 쓰지 않는다)
+ *           optval (const char*) - 옵션 값 (받기만 하고 쓰지 않는다)
+ *           optlen (int) - 값의 크기 (받기만 하고 쓰지 않는다)
+ *  반환   : int - 항상 0
+ *  콜스택 : Win32 앱 → [gs_vWin32Exports] w32_setsockopt()
+ *  등록된 표 : gs_vWin32Exports
+ *  호출하는 곳 : Win32_ResolveImportEx()(주소를 넘김)
+ */
 static int WIN32_ABI w32_setsockopt(int s, int level, int optname, const char* optval, int optlen)
 {
     (void)s; (void)level; (void)optname; (void)optval; (void)optlen;
     return 0;
 }
+/**
+ *  소켓 옵션 읽기. 항상 0을 준다
+ *
+ *  입력   : s (int) - 소켓 번호 (받기만 하고 쓰지 않는다)
+ *           level (int) - 옵션 묶음 번호 (받기만 하고 쓰지 않는다)
+ *           optname (int) - 옵션 번호 (받기만 하고 쓰지 않는다)
+ *           optlen (int*) - 값의 크기
+ *  출력   : optval (char*) - 옵션 값(0)
+ *  반환   : int - 항상 0
+ *  콜스택 : Win32 앱 → [gs_vWin32Exports] w32_LoadLibraryA() → Win32_LoadExternalDLL() → pe_map_and_bind() → Win32_ResolveImportEx() → (콜백) w32_getsockopt()
+ *           또는 부트로더 → START → Main() → … → Win32_ExecutePE() → Win32_ExecutePEWithError() → pe_map_and_bind() → Win32_ResolveImportEx() → (콜백) w32_getsockopt()
+ *  호출하는 곳 : Win32_ResolveImportEx()(주소를 넘김)
+ */
 static int WIN32_ABI w32_getsockopt(int s, int level, int optname, char* optval, int* optlen)
 {
     (void)s; (void)level; (void)optname;
     if (optval && optlen && *optlen >= 4) *(int*)optval = 0;
     return 0;
 }
+/**
+ *  소켓의 동작 방식 바꾸기
+ *
+ *  기능   : FIONBIO(0x8004667E) 하나만 처리한다.
+ *  입력   : s (int) - 소켓 번호
+ *           cmd (int) - 명령
+ *           argp (DWORD*) - 0이 아니면 기다리지 않는 방식으로 한다
+ *  반환   : int - 성공하면 0
+ *  콜스택 : Win32 앱 → [gs_vWin32Exports] w32_ioctlsocket()
+ *  등록된 표 : gs_vWin32Exports
+ *  호출하는 곳 : Win32_ResolveImportEx()(주소를 넘김)
+ *  호출하는 함수 : sfcntl()
+ */
 static int WIN32_ABI w32_ioctlsocket(int s, int cmd, DWORD* argp)
 {
     // FIONBIO = 0x8004667E (standard Winsock2 non-blocking mode ioctl)
@@ -2122,17 +4190,61 @@ static int WIN32_ABI w32_ioctlsocket(int s, int cmd, DWORD* argp)
         return sfcntl(s, 4 /* F_SETFL */, (*argp != 0) ? O_NONBLOCK : 0);
     return 0;
 }
+/**
+ *  마지막 소켓 오류 번호 얻기
+ *
+ *  입력   : 없음
+ *  반환   : int - 오류 번호
+ *  콜스택 : Win32 앱 → [gs_vWin32Exports] w32_WSAGetLastError()
+ *  등록된 표 : gs_vWin32Exports
+ *  호출하는 곳 : Win32_ResolveImportEx()(주소를 넘김)
+ *  호출하는 함수 : Win32_GetCurrentProcess()
+ */
 static int WIN32_ABI w32_WSAGetLastError(void)
 {
     WIN32_PROCESS* p = Win32_GetCurrentProcess();
     return p ? (int)p->dwLastError : 0;
 }
+/**
+ *  마지막 소켓 오류 번호 적기
+ *
+ *  입력   : err (int) - 오류 번호
+ *  반환   : 없음
+ *  콜스택 : Win32 앱 → [gs_vWin32Exports] w32_WSASetLastError()
+ *  등록된 표 : gs_vWin32Exports
+ *  호출하는 곳 : Win32_ResolveImportEx()(주소를 넘김)
+ *  호출하는 함수 : Win32_GetCurrentProcess()
+ */
 static void WIN32_ABI w32_WSASetLastError(int err)
 {
     WIN32_PROCESS* p = Win32_GetCurrentProcess();
     if (p) p->dwLastError = (DWORD)err;
 }
+/**
+ *  연결을 받을 준비하기
+ *
+ *  입력   : s (int) - 소켓 번호
+ *           backlog (int) - 기다리게 할 연결 수
+ *  반환   : int - 성공하면 0
+ *  콜스택 : Win32 앱 → [gs_vWin32Exports] w32_listen()
+ *  등록된 표 : gs_vWin32Exports
+ *  호출하는 곳 : Win32_ResolveImportEx()(주소를 넘김)
+ *  호출하는 함수 : listen()
+ */
 static int WIN32_ABI w32_listen(int s, int backlog) { return listen(s, backlog); }
+/**
+ *  들어온 연결 받기
+ *
+ *  입력   : s (int) - 소켓 번호
+ *           addrlen (int*) - 주소 버퍼의 크기(NULL 가능)
+ *  출력   : addr (void*) - 상대의 주소
+ *           addrlen (int*) - 주소 버퍼의 크기(NULL 가능)
+ *  반환   : int - 새 소켓 번호. 실패하면 음수
+ *  콜스택 : Win32 앱 → [gs_vWin32Exports] w32_accept()
+ *  등록된 표 : gs_vWin32Exports
+ *  호출하는 곳 : Win32_ResolveImportEx()(주소를 넘김)
+ *  호출하는 함수 : accept(), w32_sock_note()
+ */
 static int WIN32_ABI w32_accept(int s, void* addr, int* addrlen)
 {
     socklen_t sl = addrlen ? (socklen_t)(*addrlen) : 0;
@@ -2140,6 +4252,20 @@ static int WIN32_ABI w32_accept(int s, void* addr, int* addrlen)
     if (addrlen) *addrlen = (int)sl;
     return w32_sock_note(r, TRUE);
 }
+/**
+ *  소켓 만들기(확장)
+ *
+ *  입력   : af (int) - 주소 종류(2 = IPv4)
+ *           type (int) - 소켓 종류(1 TCP, 2 UDP)
+ *           proto (int) - 프로토콜 번호
+ *           lpProtocolInfo (void*) - 프로토콜 정보 (받기만 하고 쓰지 않는다)
+ *           g (DWORD) - 묶음 번호 (받기만 하고 쓰지 않는다)
+ *           flags (DWORD) - 옵션 비트 (받기만 하고 쓰지 않는다)
+ *  반환   : int - 소켓 번호. 실패하면 음수
+ *  콜스택 : Win32 앱 → [gs_vWin32Exports] w32_WSASocketA()
+ *  등록된 표 : gs_vWin32Exports
+ *  호출하는 함수 : w32_socket()
+ */
 static int WIN32_ABI w32_WSASocketA(int af, int type, int proto, void* lpProtocolInfo, DWORD g, DWORD flags)
 {
     (void)lpProtocolInfo; (void)g; (void)flags;
@@ -2164,6 +4290,14 @@ typedef struct W32_ADDRINFOA {
     struct W32_ADDRINFOA* ai_next;
 } W32_ADDRINFOA;
 
+/**
+ *  앞쪽의 숫자만 정수로 바꾸기
+ *
+ *  입력   : s (const char*) - 글자(0으로 끝남)
+ *  반환   : int - 정수. 숫자로 시작하지 않으면 0
+ *  콜스택 : Win32 앱 → [gs_vWin32Exports] w32_getaddrinfo() → parse_atoi_simple()
+ *  호출하는 곳 : w32_getaddrinfo()
+ */
 static int parse_atoi_simple(const char* s)
 {
     int v = 0;
@@ -2172,6 +4306,17 @@ static int parse_atoi_simple(const char* s)
     return v;
 }
 
+/**
+ *  "1.2.3.4" 글자를 IPv4 주소로 바꾸기
+ *
+ *  기능   : 네 자리가 모두 0~255이고 뒤에 다른 글자가 없어야 한다.
+ *  입력   : s (const char*) - 글자(0으로 끝남)
+ *  출력   : outNetOrder (DWORD*) - 주소(네트워크 순서)
+ *  반환   : int - 맞는 글자이면 1, 아니면 0
+ *  콜스택 : Win32 앱 → [gs_vWin32Exports] w32_getaddrinfo() → parse_ipv4_dotted()
+ *  호출하는 곳 : w32_getaddrinfo(), w32_inet_pton()
+ *  호출하는 함수 : memcpy()
+ */
 static int parse_ipv4_dotted(const char* s, DWORD* outNetOrder)
 {
     if (!s || !outNetOrder) return 0;
@@ -2191,6 +4336,19 @@ static int parse_ipv4_dotted(const char* s, DWORD* outNetOrder)
     return 1;
 }
 
+/**
+ *  이름과 포트를 소켓 주소로 바꾸기
+ *
+ *  기능   : 점으로 나눈 주소이면 그대로, 아니면 DNS로 찾는다. 결과는 하나뿐이다. 다 쓰면 freeaddrinfo()로 돌려줘야 한다.
+ *  입력   : node (const char*) - 상대 이름이나 주소. 비어 있으면 자기 자신(127.0.0.1 또는 0.0.0.0)
+ *           service (const char*) - 포트 번호 글자
+ *           hints (const W32_ADDRINFOA*) - 바라는 종류(NULL 가능)
+ *  출력   : res (W32_ADDRINFOA**) - 결과 목록
+ *  반환   : int - 성공하면 0. 이름을 못 찾으면 11001, 메모리가 모자라면 8
+ *  콜스택 : Win32 앱 → [gs_vWin32Exports] w32_getaddrinfo()
+ *  등록된 표 : gs_vWin32Exports
+ *  호출하는 함수 : memcpy(), parse_ipv4_dotted(), gethostbyname(), FreeMemory(), parse_atoi_simple(), AllocateMemory(), memset(), htons()
+ */
 static int WIN32_ABI w32_getaddrinfo(const char* node, const char* service,
                                      const W32_ADDRINFOA* hints, W32_ADDRINFOA** res)
 {
@@ -2199,6 +4357,7 @@ static int WIN32_ABI w32_getaddrinfo(const char* node, const char* service,
     DWORD ip = 0;
     if (!node || !node[0])
     {
+        // [비트] ai_flags 비트 0(AI_PASSIVE) : 서버로 쓸 주소를 원한다는 뜻이므로 0.0.0.0을 준다
         if (hints && (hints->ai_flags & 1)) ip = 0; /* AI_PASSIVE -> INADDR_ANY */
         else { BYTE lo[4] = {127, 0, 0, 1}; memcpy(&ip, lo, 4); }
     }
@@ -2234,6 +4393,15 @@ static int WIN32_ABI w32_getaddrinfo(const char* node, const char* service,
     return 0;
 }
 
+/**
+ *  getaddrinfo()의 결과를 돌려주기
+ *
+ *  입력   : ai (W32_ADDRINFOA*) - 결과 목록
+ *  반환   : 없음
+ *  콜스택 : Win32 앱 → [gs_vWin32Exports] w32_freeaddrinfo()
+ *  등록된 표 : gs_vWin32Exports
+ *  호출하는 함수 : FreeMemory()
+ */
 static void WIN32_ABI w32_freeaddrinfo(W32_ADDRINFOA* ai)
 {
     while (ai)
@@ -2245,34 +4413,133 @@ static void WIN32_ABI w32_freeaddrinfo(W32_ADDRINFOA* ai)
         ai = next;
     }
 }
+/**
+ *  네트워크 순서의 16비트 값을 CPU 순서로 바꾸기
+ *
+ *  입력   : v (WORD) - 값
+ *  반환   : WORD - 바꾼 값
+ *  콜스택 : Win32 앱 → [gs_vWin32Exports] w32_ntohs()
+ *  등록된 표 : gs_vWin32Exports
+ *  호출하는 곳 : Win32_ResolveImportEx()(주소를 넘김)
+ *  호출하는 함수 : htons()
+ */
 static WORD  WIN32_ABI w32_ntohs(WORD v) { return ntohs(v); }
+/**
+ *  네트워크 순서의 32비트 값을 CPU 순서로 바꾸기
+ *
+ *  입력   : v (DWORD) - 값
+ *  반환   : DWORD - 바꾼 값
+ *  콜스택 : Win32 앱 → [gs_vWin32Exports] w32_ntohl()
+ *  등록된 표 : gs_vWin32Exports
+ *  호출하는 곳 : Win32_ResolveImportEx()(주소를 넘김)
+ *  호출하는 함수 : htonl()
+ */
 static DWORD WIN32_ABI w32_ntohl(DWORD v) { return ntohl(v); }
+/**
+ *  소켓의 한쪽 방향 닫기. 흉내만 낸다
+ *
+ *  입력   : s (int) - 소켓 번호 (받기만 하고 쓰지 않는다)
+ *           how (int) - 0 받기, 1 보내기, 2 둘 다 (받기만 하고 쓰지 않는다)
+ *  반환   : int - 항상 0
+ *  콜스택 : Win32 앱 → [gs_vWin32Exports] w32_shutdown()
+ *  등록된 표 : gs_vWin32Exports
+ *  호출하는 곳 : Win32_ResolveImportEx()(주소를 넘김)
+ */
 static int WIN32_ABI w32_shutdown(int s, int how) { (void)s; (void)how; return 0; }
-// what: 0 내 주소, 1 상대 주소, 2 연결 상태 (1 연결됨, 0 아직, -1 실패)
+/**
+ *  소켓의 주소나 연결 상태 묻기 (what: 0 내 주소, 1 상대 주소, 2 연결 상태)
+ *
+ *  기능   : what: 0 내 주소, 1 상대 주소, 2 연결 상태 (1 연결됨, 0 아직, -1 실패)
+ *           TCP 소켓에서 찾아보고, 아니면 UDP 소켓으로 다시 묻는다.
+ *  입력   : s (int) - 소켓 번호
+ *           what (int) - 무엇을 물을지
+ *  출력   : name (void*) - 주소(what이 2이면 쓰지 않음)
+ *  반환   : int - 연결 상태는 1 연결됨, 0 아직, -1 실패. 주소는 성공이면 0
+ *  콜스택 : Win32 앱 → [gs_vWin32Exports] w32_JgSockName()
+ *  등록된 표 : gs_vWin32Exports
+ *  호출하는 곳 : w32_getpeername(), w32_getsockname()
+ *  호출하는 함수 : net_proto_tcp_info(), net_proto_udp_info()
+ */
 static int WIN32_ABI w32_JgSockName(int s, int what, void* name)
 {
     int r = net_proto_tcp_info(s, what, (sockaddr_in*)name);
     return r != -2 ? r : net_proto_udp_info(s, what, (sockaddr_in*)name);
 }
+/**
+ *  소켓을 지금 읽거나 쓸 수 있는지 기다리지 않고 묻기
+ *
+ *  입력   : s (int) - 소켓 번호
+ *           write (int) - 0이면 읽기, 아니면 쓰기
+ *  반환   : int - 할 수 있으면 0보다 큰 값
+ *  콜스택 : Win32 앱 → [gs_vWin32Exports] w32_JgSockReady()
+ *  등록된 표 : gs_vWin32Exports
+ *  호출하는 함수 : sselect()
+ */
 static int WIN32_ABI w32_JgSockReady(int s, int write) { return write ? sselect(0, s, 0) : sselect(s, 0, 0); }
-// 기다리지 않는 send. 받아들인 바이트 수를 돌려준다 (자리가 없으면 0)
+/**
+ *  기다리지 않는 send. 받아들인 바이트 수를 돌려준다 (자리가 없으면 0)
+ *
+ *  입력   : s (int) - 소켓 번호
+ *           buf (const char*) - 보낼 자료
+ *           len (int) - 길이
+ *  반환   : int - 받아들인 바이트 수. 자리가 없으면 0, 실패하면 음수
+ *  콜스택 : Win32 앱 → [gs_vWin32Exports] w32_JgSockSend()
+ *  등록된 표 : gs_vWin32Exports
+ *  호출하는 함수 : net_proto_tcp_info(), send(), net_proto_tcp_send_some()
+ */
 static int WIN32_ABI w32_JgSockSend(int s, const char* buf, int len)
 {
     if (net_proto_tcp_info(s, 2, NULL) == -2) return send(s, (char*)buf, (size_t)len, 0);
     return net_proto_tcp_send_some(s, (char*)buf, (unsigned)len);
 }
+/**
+ *  연결된 상대의 주소 얻기
+ *
+ *  입력   : s (int) - 소켓 번호
+ *           namelen (int*) - 들어올 때는 name의 크기, 나갈 때는 채운 크기(16)
+ *  출력   : name (void*) - 상대의 주소
+ *           namelen (int*) - 들어올 때는 name의 크기, 나갈 때는 채운 크기(16)
+ *  반환   : int - 성공하면 0, 실패하면 -1
+ *  콜스택 : Win32 앱 → [gs_vWin32Exports] w32_getpeername()
+ *  등록된 표 : gs_vWin32Exports
+ *  호출하는 곳 : Win32_ResolveImportEx()(주소를 넘김)
+ *  호출하는 함수 : w32_JgSockName()
+ */
 static int WIN32_ABI w32_getpeername(int s, void* name, int* namelen)
 {
     if (!name || !namelen || *namelen < 16) return -1;
     *namelen = 16;
     return w32_JgSockName(s, 1, name);
 }
+/**
+ *  내 주소 얻기
+ *
+ *  입력   : s (int) - 소켓 번호
+ *           namelen (int*) - 들어올 때는 name의 크기, 나갈 때는 채운 크기(16)
+ *  출력   : name (void*) - 내 주소
+ *           namelen (int*) - 들어올 때는 name의 크기, 나갈 때는 채운 크기(16)
+ *  반환   : int - 성공하면 0, 실패하면 -1
+ *  콜스택 : Win32 앱 → [gs_vWin32Exports] w32_getsockname()
+ *  등록된 표 : gs_vWin32Exports
+ *  호출하는 곳 : Win32_ResolveImportEx()(주소를 넘김)
+ *  호출하는 함수 : w32_JgSockName()
+ */
 static int WIN32_ABI w32_getsockname(int s, void* name, int* namelen)
 {
     if (!name || !namelen || *namelen < 16) return -1;
     *namelen = 16;
     return w32_JgSockName(s, 0, name);
 }
+/**
+ *  IPv4 주소를 "1.2.3.4" 글자로 바꾸기
+ *
+ *  입력   : addr (DWORD) - 주소(네트워크 순서)
+ *  반환   : char* - 글자. 다음 호출 때 덮어쓰이는 공용 버퍼다
+ *  콜스택 : Win32 앱 → [gs_vWin32Exports] w32_inet_ntoa()
+ *  등록된 표 : gs_vWin32Exports
+ *  호출하는 곳 : Win32_ResolveImportEx()(주소를 넘김)
+ *  호출하는 함수 : sprintf()
+ */
 static char* WIN32_ABI w32_inet_ntoa(DWORD addr)
 {
     static char ipBuf[20];
@@ -2280,11 +4547,36 @@ static char* WIN32_ABI w32_inet_ntoa(DWORD addr)
     sprintf(ipBuf, "%u.%u.%u.%u", (DWORD)b[0], (DWORD)b[1], (DWORD)b[2], (DWORD)b[3]);
     return ipBuf;
 }
+/**
+ *  여러 소켓을 함께 기다리기. 지금은 구현하지 않았다
+ *
+ *  기능   : jgrt.dll을 쓰는 프로그램은 그쪽의 select를 쓴다.
+ *  입력   : nfds (int) - 소켓 수 (받기만 하고 쓰지 않는다)
+ *           r (void*) - 읽기를 기다릴 소켓들 (받기만 하고 쓰지 않는다)
+ *           w (void*) - 쓰기를 기다릴 소켓들 (받기만 하고 쓰지 않는다)
+ *           e (void*) - 오류를 기다릴 소켓들 (받기만 하고 쓰지 않는다)
+ *           tv (void*) - 기다릴 시간 (받기만 하고 쓰지 않는다)
+ *  반환   : int - 항상 0
+ *  콜스택 : Win32 앱 → [gs_vWin32Exports] w32_select()
+ *  등록된 표 : gs_vWin32Exports
+ *  호출하는 곳 : Win32_ResolveImportEx()(주소를 넘김)
+ */
 static int WIN32_ABI w32_select(int nfds, void* r, void* w, void* e, void* tv)
 {
     (void)nfds; (void)r; (void)w; (void)e; (void)tv;
     return 0;
 }
+/**
+ *  이 컴퓨터의 이름 얻기("jg-os-pc")
+ *
+ *  입력   : namelen (int) - 버퍼 크기
+ *  출력   : name (char*) - 이름
+ *  반환   : int - 항상 0
+ *  콜스택 : Win32 앱 → [gs_vWin32Exports] w32_gethostname()
+ *  등록된 표 : gs_vWin32Exports
+ *  호출하는 곳 : Win32_ResolveImportEx()(주소를 넘김)
+ *  호출하는 함수 : k_strncpy()
+ */
 static int WIN32_ABI w32_gethostname(char* name, int namelen)
 {
     if (name && namelen > 0) k_strncpy(name, "jg-os-pc", namelen);
@@ -2305,6 +4597,17 @@ static BYTE  gs_w32HostAddr[4];
 static char* gs_w32HostAddrList[2];
 static char* gs_w32HostAliases[1] = { NULL };
 
+/**
+ *  이름으로 IPv4 주소 찾기
+ *
+ *  기능   : 자기 이름("jg-os-pc")이면 지금 네트워크 장치의 주소를 준다. 결과는 다음 호출 때 덮어쓰이는 공용 구조체다.
+ *  입력   : name (const char*) - 이름
+ *  반환   : void* - 주소 정보(hostent). 못 찾으면 NULL
+ *  콜스택 : Win32 앱 → [gs_vWin32Exports] w32_gethostbyname()
+ *  등록된 표 : gs_vWin32Exports
+ *  호출하는 곳 : Win32_ResolveImportEx()(주소를 넘김)
+ *  호출하는 함수 : strcmp(), netif_get_default(), sprintf(), memcpy(), gethostbyname(), k_strncpy(), FreeMemory()
+ */
 static void* WIN32_ABI w32_gethostbyname(const char* name)
 {
     if (!name || !name[0]) return NULL;
@@ -2339,6 +4642,24 @@ static void* WIN32_ABI w32_gethostbyname(const char* name)
 static WIN32_THREAD_ENTRY* volatile gs_pPendingWin32Thread = NULL;
 static volatile BYTE gs_bWin32ThreadLaunchLock = 0;
 
+/**
+ *  스레드마다 하나씩 있는 정보 블록(TEB)을 만들고 GS 레지스터로 가리키게 하기
+ *
+ *  기능   : Windows 프로그램은 GS:[0x30] 같은 주소로 자기 스레드의 정보를 직접 읽는다. 4KB 한 쪽에 이렇게 채운다 :
+ *             +0x08 스택의 위쪽 끝, +0x10 스택의 아래쪽 끝, +0x30 TEB 자신, +0x40 프로그램 ID, +0x48 스레드 ID
+ *             +0x58 TLS 배열(+0x400)의 주소, +0x60 PEB(+0x800)의 주소, PEB+0x20 실행 인자 블록(+0xA00)의 주소
+ *           프로그램에 .tls 섹션이 있으면 처음 값을 복사한 스레드별 메모리도 만들어 TLS 배열의 0번에 적는다.
+ *  입력   : pProc (WIN32_PROCESS*) - 프로그램 하나의 상태(WIN32_PROCESS)
+ *           task (TCB*) - 스레드의 TCB. qwGSBase가 적힌다(태스크 전환 때 GS를 되돌리는 데 쓴다)
+ *           pid (QWORD) - 프로그램 ID
+ *           tid (QWORD) - 스레드 ID
+ *  출력   : outTebBlock (void**) - 만든 TEB. 스레드가 끝나면 돌려줘야 한다
+ *  반환   : 없음
+ *  콜스택 : Win32 앱 → [gs_vWin32Exports] w32_CreateThread() → (태스크) Win32_ChildThreadTrampoline() → Win32_SetupThreadTEB()
+ *           또는 부트로더 → START → Main() → … → [gs_vstCommandTable] WinExecCmd() → Win32_ExecutePE() → Win32_ExecutePEWithError() → (태스크) Win32_TaskTrampoline() → Win32_SetupThreadTEB()
+ *  호출하는 곳 : Win32_ChildThreadTrampoline(), Win32_TaskTrampoline()
+ *  호출하는 함수 : AllocateMemory(), memset(), w32_zero_mem_qword(), memcpy(), WriteMSR
+ */
 void Win32_SetupThreadTEB(WIN32_PROCESS* pProc, TCB* task, QWORD pid, QWORD tid, void** outTebBlock)
 {
     if (!task || !outTebBlock) return;
@@ -2380,9 +4701,22 @@ void Win32_SetupThreadTEB(WIN32_PROCESS* pProc, TCB* task, QWORD pid, QWORD tid,
 
     *outTebBlock = teb;
     task->qwGSBase = (QWORD)teb;
+    // [비트] MSR 0xC0000101(GS_BASE)에 TEB의 주소를 위 32비트와 아래 32비트로 나눠 쓴다. 그 뒤로 GS:[n]이 TEB를 읽는다
     WriteMSR(0xC0000101ULL, ((QWORD)teb) >> 32, ((QWORD)teb) & 0xFFFFFFFFULL);
 }
 
+/**
+ *  스레드의 TEB와 TLS 메모리 돌려주기
+ *
+ *  입력   : task (TCB*) - 태스크의 TCB
+ *           ioTebBlock (void**) - TEB. 돌려준 뒤 NULL이 된다
+ *  출력   : ioTebBlock (void**) - TEB. 돌려준 뒤 NULL이 된다
+ *  반환   : 없음
+ *  콜스택 : Win32 앱 → [gs_vWin32Exports] w32_CreateThread() → (태스크) Win32_ChildThreadTrampoline() → Win32_FreeThreadTEB()
+ *           또는 부트로더 → START → Main() → … → [gs_vstCommandTable] WinExecCmd() → Win32_ExecutePE() → Win32_ExecutePEWithError() → (태스크) Win32_TaskTrampoline() → Win32_FreeThreadTEB()
+ *  호출하는 곳 : Win32_ChildThreadTrampoline(), Win32_TaskTrampoline()
+ *  호출하는 함수 : WriteMSR, FreeMemory()
+ */
 void Win32_FreeThreadTEB(TCB* task, void** ioTebBlock)
 {
     if (task)
@@ -2399,6 +4733,17 @@ void Win32_FreeThreadTEB(TCB* task, void** ioTebBlock)
     }
 }
 
+/**
+ *  CreateThread로 만든 스레드의 시작 함수
+ *
+ *  기능   : gs_pPendingWin32Thread에서 자기 자리를 받아 태스크 ID를 적고, 64비트이면 TEB를 만든 뒤 스택을 16바이트에 맞춰 프로그램의
+ *           함수를 부른다. 32비트 프로그램이면 WoW64_RunThread32()로 넘긴다. 함수가 돌아오면 종료 코드를 적고 태스크를 끝낸다.
+ *  입력   : 없음
+ *  반환   : 없음
+ *  콜스택 : Win32 앱 → [gs_vWin32Exports] w32_CreateThread() → CreateTaskWithStack() → (새 태스크) Win32_ChildThreadTrampoline() → 프로그램의 함수
+ *  호출하는 곳 : w32_CreateThread()(주소를 넘김)
+ *  호출하는 함수 : ExitTask(), SetInterruptFlag(), GetRunningTask(), GetAPICID(), Win32_SetupThreadTEB(), Sleep(), WoW64_RunThread32(), Win32_FreeThreadTEB()
+ */
 static void Win32_ChildThreadTrampoline(void)
 {
     WIN32_THREAD_ENTRY* pThr = __atomic_load_n(&gs_pPendingWin32Thread, __ATOMIC_ACQUIRE);
@@ -2451,6 +4796,22 @@ static void Win32_ChildThreadTrampoline(void)
     ExitTask();
 }
 
+/**
+ *  스레드 만들기
+ *
+ *  기능   : 빈 자리를 고르고(끝났고 핸들도 닫힌 것부터 다시 쓴다) 태스크를 만든 뒤, 새 태스크가 자기 자리를 받아 갈 때까지 최대 5초 기다린다.
+ *           한 번에 하나만 만들도록 gs_bWin32ThreadLaunchLock을 잡는다.
+ *  입력   : lpSec (void*) - 보안 설정 (받기만 하고 쓰지 않는다)
+ *           dwStackSize (QWORD) - 스택 크기 (받기만 하고 쓰지 않는다)
+ *           lpStart (W32_THREADPROC) - 스레드가 실행할 함수
+ *           lpParam (void*) - 그 함수에 넘길 값
+ *           dwFlags (DWORD) - 4이면 멈춘 채로 만든다(32비트 프로그램만 지킨다)
+ *  출력   : lpThreadId (DWORD*) - 스레드 번호(NULL 가능)
+ *  반환   : W32_HANDLE - 스레드 핸들(0x8000~). 자리가 없거나 실패하면 NULL
+ *  콜스택 : Win32 앱 → [gs_vWin32Exports] w32_CreateThread()
+ *  등록된 표 : gs_vWin32Exports
+ *  호출하는 함수 : Win32_GetCurrentProcess(), Sleep(), WaitForTaskOffCPU(), WoW64_FreeThreadBlock(), FreeMemory(), memset(), CreateTaskWithStack(), Win32_ChildThreadTrampoline()(주소를 넘김), GetTickCount()
+ */
 static W32_HANDLE WIN32_ABI w32_CreateThread(void* lpSec, QWORD dwStackSize,
                                              W32_THREADPROC lpStart, void* lpParam,
                                              DWORD dwFlags, DWORD* lpThreadId)
@@ -2498,10 +4859,12 @@ static W32_HANDLE WIN32_ABI w32_CreateThread(void* lpSec, QWORD dwStackSize,
     t->entry = lpStart;
     t->param = lpParam;
     t->ownerProc = pProc;
+    // [비트] 비트 2(CREATE_SUSPENDED)가 켜져 있으면 ResumeThread를 부를 때까지 멈춰 있는다
     t->suspended = (pProc->isPE32 && (dwFlags & 4)) ? TRUE : FALSE;
     t->used = TRUE;
 
     __atomic_store_n(&gs_pPendingWin32Thread, t, __ATOMIC_RELEASE);
+    // [비트] 낮은 우선순위로, 부모와 메모리를 함께 쓰는 스레드로 만든다
     TCB* pTask = CreateTaskWithStack(TASK_FLAGS_LOW | TASK_FLAGS_THREAD, 0, 0,
                             (QWORD)Win32_ChildThreadTrampoline, TASK_LOADBALANCINGID,
                             (pProc->useJgrt || pProc->isPE32) ? WIN32_JGRT_STACKSIZE : TASK_STACKSIZE);
@@ -2525,10 +4888,22 @@ static W32_HANDLE WIN32_ABI w32_CreateThread(void* lpSec, QWORD dwStackSize,
         }
     }
     __atomic_store_n(&gs_bWin32ThreadLaunchLock, 0, __ATOMIC_RELEASE);
+    // [비트] 아래 32비트만 쓴다
     if (lpThreadId) *lpThreadId = (DWORD)(t->qwTaskID & 0xFFFFFFFFULL);
     return (W32_HANDLE)(H_THREAD_BASE + (QWORD)slot);
 }
 
+/**
+ *  지금 스레드 끝내기
+ *
+ *  기능   : 종료 코드를 적고 태스크를 끝낸다. 돌아오지 않는다.
+ *  입력   : dwExitCode (DWORD) - 종료 코드
+ *  반환   : 없음
+ *  콜스택 : Win32 앱 → [gs_vWin32Exports] w32_ExitThread()
+ *  등록된 표 : gs_vWin32Exports
+ *  호출하는 곳 : w32_FreeLibraryAndExitThread()
+ *  호출하는 함수 : Win32_GetCurrentProcess(), w32_current_task_id(), ExitTask()
+ */
 static void WIN32_ABI w32_ExitThread(DWORD dwExitCode)
 {
     WIN32_PROCESS* pProc = Win32_GetCurrentProcess();
@@ -2549,6 +4924,16 @@ static void WIN32_ABI w32_ExitThread(DWORD dwExitCode)
     ExitTask();
 }
 
+/**
+ *  스레드의 종료 코드 얻기
+ *
+ *  입력   : hThread (W32_HANDLE) - 스레드 핸들
+ *  출력   : lpExitCode (DWORD*) - 종료 코드. 아직 돌고 있으면 259(STILL_ACTIVE)
+ *  반환   : W32_BOOL - 성공하면 1, 실패하면 0
+ *  콜스택 : Win32 앱 → [gs_vWin32Exports] w32_GetExitCodeThread()
+ *  등록된 표 : gs_vWin32Exports
+ *  호출하는 함수 : Win32_GetCurrentProcess(), thread_to_idx()
+ */
 static W32_BOOL WIN32_ABI w32_GetExitCodeThread(W32_HANDLE hThread, DWORD* lpExitCode)
 {
     WIN32_PROCESS* pProc = Win32_GetCurrentProcess();
@@ -2559,6 +4944,17 @@ static W32_BOOL WIN32_ABI w32_GetExitCodeThread(W32_HANDLE hThread, DWORD* lpExi
     return 1;
 }
 
+/**
+ *  다른 스레드를 강제로 끝내기
+ *
+ *  기능   : 자기 자신이면 바로 끝나고, 아니면 커널 잠금을 쥐고 있지 않을 때 안전하게 끝낸다.
+ *  입력   : hThread (W32_HANDLE) - 스레드 핸들
+ *           dwExitCode (DWORD) - 종료 코드
+ *  반환   : W32_BOOL - 성공하면 1, 실패하면 0
+ *  콜스택 : Win32 앱 → [gs_vWin32Exports] w32_TerminateThread()
+ *  등록된 표 : gs_vWin32Exports
+ *  호출하는 함수 : Win32_GetCurrentProcess(), thread_to_idx(), w32_current_task_id(), ExitTask(), EndTaskSafely()
+ */
 static W32_BOOL WIN32_ABI w32_TerminateThread(W32_HANDLE hThread, DWORD dwExitCode)
 {
     WIN32_PROCESS* pProc = Win32_GetCurrentProcess();
@@ -2580,7 +4976,25 @@ static W32_BOOL WIN32_ABI w32_TerminateThread(W32_HANDLE hThread, DWORD dwExitCo
     return 1;
 }
 
+/**
+ *  스레드 우선순위 바꾸기. 흉내만 낸다
+ *
+ *  입력   : hThread (W32_HANDLE) - 스레드 핸들 (받기만 하고 쓰지 않는다)
+ *           nPriority (int) - 우선순위 (받기만 하고 쓰지 않는다)
+ *  반환   : W32_BOOL - 항상 1 (늘 성공했다고 답한다)
+ *  콜스택 : Win32 앱 → [gs_vWin32Exports] w32_SetThreadPriority()
+ *  등록된 표 : gs_vWin32Exports
+ */
 static W32_BOOL WIN32_ABI w32_SetThreadPriority(W32_HANDLE hThread, int nPriority) { (void)hThread; (void)nPriority; return 1; }
+/**
+ *  멈춘 채로 만든 스레드를 움직이게 하기
+ *
+ *  입력   : hThread (W32_HANDLE) - 스레드 핸들
+ *  반환   : DWORD - 이전에 멈춘 횟수(1). 멈춰 있지 않았으면 0
+ *  콜스택 : Win32 앱 → [gs_vWin32Exports] w32_ResumeThread()
+ *  등록된 표 : gs_vWin32Exports
+ *  호출하는 함수 : Win32_GetCurrentProcess(), thread_to_idx()
+ */
 static DWORD WIN32_ABI w32_ResumeThread(W32_HANDLE hThread)
 {
     WIN32_PROCESS* pProc = Win32_GetCurrentProcess();
@@ -2589,9 +5003,25 @@ static DWORD WIN32_ABI w32_ResumeThread(W32_HANDLE hThread)
     pProc->threads[idx].suspended = FALSE;
     return 1;
 }
+/**
+ *  스레드 멈추기. 지금은 지원하지 않는다
+ *
+ *  입력   : hThread (W32_HANDLE) - 스레드 핸들 (받기만 하고 쓰지 않는다)
+ *  반환   : DWORD - 항상 0
+ *  콜스택 : Win32 앱 → [gs_vWin32Exports] w32_SuspendThread()
+ *  등록된 표 : gs_vWin32Exports
+ */
 static DWORD WIN32_ABI w32_SuspendThread(W32_HANDLE hThread) { (void)hThread; return 0; }
 
-// A free slot, taken in one step: threads create events at the same time. All but the kind is empty
+/**
+ *  이벤트, 뮤텍스, 세마포어가 쓸 빈 칸을 원자적으로 하나 잡기
+ *
+ *  기능   : 여러 스레드가 동시에 만들어도 같은 칸을 잡지 않도록 used를 한 번에 바꾼다. 종류를 뺀 나머지를 비워 준다.
+ *  입력   : pProc (WIN32_PROCESS*) - 프로그램 하나의 상태(WIN32_PROCESS)
+ *  반환   : int - 칸 번호. 자리가 없으면 -1
+ *  콜스택 : Win32 앱 → [gs_vWin32Exports] w32_CreateEventA() → sync_new()
+ *  호출하는 곳 : w32_CreateEventA(), w32_CreateMutexA(), w32_CreateSemaphoreA()
+ */
 static int sync_new(WIN32_PROCESS* pProc)
 {
     for (int i = 0; i < WIN32_MAX_SYNCOBJS; i++)
@@ -2605,6 +5035,20 @@ static int sync_new(WIN32_PROCESS* pProc)
     return -1;
 }
 
+/**
+ *  이벤트 만들기
+ *
+ *  기능   : 같은 이름의 것이 있으면 그 핸들을 준다.
+ *  입력   : lpSec (void*) - 보안 설정 (받기만 하고 쓰지 않는다)
+ *           bManualReset (W32_BOOL) - 1이면 ResetEvent를 부를 때까지 신호가 남고, 0이면 한 스레드가 깨어날 때 저절로 꺼진다
+ *           bInitialState (W32_BOOL) - 처음부터 신호가 켜져 있을지
+ *           lpName (const char*) - 이름
+ *  반환   : W32_HANDLE - 이벤트 핸들(0x8400~). 자리가 없으면 NULL
+ *  콜스택 : Win32 앱 → [gs_vWin32Exports] w32_CreateEventA()
+ *  등록된 표 : gs_vWin32Exports
+ *  호출하는 곳 : w32_CreateEventW(), w32_CreateWaitableTimerExW()
+ *  호출하는 함수 : Win32_GetCurrentProcess(), strcmp(), sync_new(), k_strncpy()
+ */
 static W32_HANDLE WIN32_ABI w32_CreateEventA(void* lpSec, W32_BOOL bManualReset, W32_BOOL bInitialState, const char* lpName)
 {
     (void)lpSec;
@@ -2624,6 +5068,18 @@ static W32_HANDLE WIN32_ABI w32_CreateEventA(void* lpSec, W32_BOOL bManualReset,
     return (W32_HANDLE)(H_SYNC_BASE + (QWORD)slot);
 }
 
+/**
+ *  이벤트 만들기(UTF-16 이름)
+ *
+ *  입력   : lpSec (void*) - 보안 설정
+ *           bManual (W32_BOOL) - 직접 끄는 방식인지
+ *           bInit (W32_BOOL) - 처음 상태
+ *           lpNameW (const W32_WCHAR*) - 이름 또는 경로(UTF-16)
+ *  반환   : W32_HANDLE - 이벤트 핸들. 자리가 없으면 NULL
+ *  콜스택 : Win32 앱 → [gs_vWin32Exports] w32_CreateEventW()
+ *  등록된 표 : gs_vWin32Exports
+ *  호출하는 함수 : Win32_WideToAscii(), w32_CreateEventA()
+ */
 static W32_HANDLE WIN32_ABI w32_CreateEventW(void* lpSec, W32_BOOL bManual, W32_BOOL bInit, const W32_WCHAR* lpNameW)
 {
     char nm[64]; nm[0] = '\0';
@@ -2631,6 +5087,16 @@ static W32_HANDLE WIN32_ABI w32_CreateEventW(void* lpSec, W32_BOOL bManual, W32_
     return w32_CreateEventA(lpSec, bManual, bInit, nm[0] ? nm : NULL);
 }
 
+/**
+ *  이벤트 신호 켜기
+ *
+ *  입력   : hEvent (W32_HANDLE) - 이벤트 핸들
+ *  반환   : W32_BOOL - 성공하면 1, 실패하면 0
+ *  콜스택 : Win32 앱 → [gs_vWin32Exports] w32_SetEvent()
+ *  등록된 표 : gs_vWin32Exports
+ *  호출하는 곳 : w32_SetWaitableTimer()
+ *  호출하는 함수 : Win32_GetCurrentProcess(), sync_to_idx()
+ */
 static W32_BOOL WIN32_ABI w32_SetEvent(W32_HANDLE hEvent)
 {
     WIN32_PROCESS* pProc = Win32_GetCurrentProcess();
@@ -2640,6 +5106,15 @@ static W32_BOOL WIN32_ABI w32_SetEvent(W32_HANDLE hEvent)
     return 1;
 }
 
+/**
+ *  이벤트 신호 끄기
+ *
+ *  입력   : hEvent (W32_HANDLE) - 이벤트 핸들
+ *  반환   : W32_BOOL - 성공하면 1, 실패하면 0
+ *  콜스택 : Win32 앱 → [gs_vWin32Exports] w32_ResetEvent()
+ *  등록된 표 : gs_vWin32Exports
+ *  호출하는 함수 : Win32_GetCurrentProcess(), sync_to_idx()
+ */
 static W32_BOOL WIN32_ABI w32_ResetEvent(W32_HANDLE hEvent)
 {
     WIN32_PROCESS* pProc = Win32_GetCurrentProcess();
@@ -2649,6 +5124,19 @@ static W32_BOOL WIN32_ABI w32_ResetEvent(W32_HANDLE hEvent)
     return 1;
 }
 
+/**
+ *  뮤텍스 만들기
+ *
+ *  기능   : 같은 이름의 것이 있으면 그 핸들을 준다.
+ *  입력   : lpSec (void*) - 보안 설정 (받기만 하고 쓰지 않는다)
+ *           bInitialOwner (W32_BOOL) - 1이면 만들자마자 자기가 가진다
+ *           lpName (const char*) - 이름
+ *  반환   : W32_HANDLE - 뮤텍스 핸들. 자리가 없으면 NULL
+ *  콜스택 : Win32 앱 → [gs_vWin32Exports] w32_CreateMutexA()
+ *  등록된 표 : gs_vWin32Exports
+ *  호출하는 곳 : w32_CreateMutexW()
+ *  호출하는 함수 : Win32_GetCurrentProcess(), strcmp(), sync_new(), w32_current_task_id(), k_strncpy()
+ */
 static W32_HANDLE WIN32_ABI w32_CreateMutexA(void* lpSec, W32_BOOL bInitialOwner, const char* lpName)
 {
     (void)lpSec;
@@ -2668,6 +5156,17 @@ static W32_HANDLE WIN32_ABI w32_CreateMutexA(void* lpSec, W32_BOOL bInitialOwner
     return (W32_HANDLE)(H_SYNC_BASE + (QWORD)slot);
 }
 
+/**
+ *  뮤텍스 만들기(UTF-16 이름)
+ *
+ *  입력   : lpSec (void*) - 보안 설정
+ *           bOwner (W32_BOOL) - 만들자마자 가질지
+ *           lpNameW (const W32_WCHAR*) - 이름 또는 경로(UTF-16)
+ *  반환   : W32_HANDLE - 뮤텍스 핸들. 자리가 없으면 NULL
+ *  콜스택 : Win32 앱 → [gs_vWin32Exports] w32_CreateMutexW()
+ *  등록된 표 : gs_vWin32Exports
+ *  호출하는 함수 : Win32_WideToAscii(), w32_CreateMutexA()
+ */
 static W32_HANDLE WIN32_ABI w32_CreateMutexW(void* lpSec, W32_BOOL bOwner, const W32_WCHAR* lpNameW)
 {
     char nm[64]; nm[0] = '\0';
@@ -2675,6 +5174,16 @@ static W32_HANDLE WIN32_ABI w32_CreateMutexW(void* lpSec, W32_BOOL bOwner, const
     return w32_CreateMutexA(lpSec, bOwner, nm[0] ? nm : NULL);
 }
 
+/**
+ *  뮤텍스 놓기
+ *
+ *  기능   : 가진 스레드가 아니어도 놓을 수 있고, 여러 번 잡은 횟수는 세지 않는다.
+ *  입력   : hMutex (W32_HANDLE) - 뮤텍스 핸들
+ *  반환   : W32_BOOL - 성공하면 1, 실패하면 0
+ *  콜스택 : Win32 앱 → [gs_vWin32Exports] w32_ReleaseMutex()
+ *  등록된 표 : gs_vWin32Exports
+ *  호출하는 함수 : Win32_GetCurrentProcess(), sync_to_idx()
+ */
 static W32_BOOL WIN32_ABI w32_ReleaseMutex(W32_HANDLE hMutex)
 {
     WIN32_PROCESS* pProc = Win32_GetCurrentProcess();
@@ -2685,6 +5194,18 @@ static W32_BOOL WIN32_ABI w32_ReleaseMutex(W32_HANDLE hMutex)
     return 1;
 }
 
+/**
+ *  세마포어 만들기
+ *
+ *  입력   : lpSec (void*) - 보안 설정 (받기만 하고 쓰지 않는다)
+ *           lInit (int) - 처음 값
+ *           lMax (int) - 최대 값
+ *           lpName (const char*) - 이름
+ *  반환   : W32_HANDLE - 세마포어 핸들. 자리가 없으면 NULL
+ *  콜스택 : Win32 앱 → [gs_vWin32Exports] w32_CreateSemaphoreA()
+ *  등록된 표 : gs_vWin32Exports
+ *  호출하는 함수 : Win32_GetCurrentProcess(), sync_new(), k_strncpy()
+ */
 static W32_HANDLE WIN32_ABI w32_CreateSemaphoreA(void* lpSec, int lInit, int lMax, const char* lpName)
 {
     (void)lpSec;
@@ -2698,6 +5219,17 @@ static W32_HANDLE WIN32_ABI w32_CreateSemaphoreA(void* lpSec, int lInit, int lMa
     return (W32_HANDLE)(H_SYNC_BASE + (QWORD)slot);
 }
 
+/**
+ *  세마포어 값 늘리기
+ *
+ *  입력   : hSem (W32_HANDLE) - 세마포어 핸들
+ *           lRel (int) - 늘릴 수
+ *  출력   : lpPrev (int*) - 늘리기 전의 값(NULL 가능)
+ *  반환   : W32_BOOL - 성공하면 1, 실패하면 0
+ *  콜스택 : Win32 앱 → [gs_vWin32Exports] w32_ReleaseSemaphore()
+ *  등록된 표 : gs_vWin32Exports
+ *  호출하는 함수 : Win32_GetCurrentProcess(), sync_to_idx()
+ */
 static W32_BOOL WIN32_ABI w32_ReleaseSemaphore(W32_HANDLE hSem, int lRel, int* lpPrev)
 {
     WIN32_PROCESS* pProc = Win32_GetCurrentProcess();
@@ -2710,6 +5242,18 @@ static W32_BOOL WIN32_ABI w32_ReleaseSemaphore(W32_HANDLE hSem, int lRel, int* l
     return 1;
 }
 
+/**
+ *  기다리는 대상이 준비됐는지 보고, 준비됐으면 바로 잡기
+ *
+ *  기능   : 스레드는 끝났는지, 이벤트는 신호가 켜졌는지(자동이면 끄면서), 뮤텍스는 비어 있는지(가지면서), 세마포어는 값이 남았는지(하나
+ *           줄이면서) 본다. 모르는 핸들은 준비된 것으로 본다.
+ *  입력   : pProc (WIN32_PROCESS*) - 프로그램 하나의 상태(WIN32_PROCESS)
+ *           hObj (W32_HANDLE) - 핸들
+ *  반환   : BOOL - 잡았거나 준비됐으면 TRUE
+ *  콜스택 : Win32 앱 → [gs_vWin32Exports] w32_WaitForSingleObject() → sync_try_acquire()
+ *  호출하는 곳 : w32_WaitForSingleObject(), w32_WaitForMultipleObjects()
+ *  호출하는 함수 : thread_to_idx(), sync_to_idx(), w32_current_task_id()
+ */
 static BOOL sync_try_acquire(WIN32_PROCESS* pProc, W32_HANDLE hObj)
 {
     int tidx = thread_to_idx(hObj);
@@ -2753,6 +5297,18 @@ static BOOL sync_try_acquire(WIN32_PROCESS* pProc, W32_HANDLE hObj)
     return TRUE;
 }
 
+/**
+ *  대상 하나가 준비될 때까지 기다리기
+ *
+ *  기능   : 1밀리초마다 다시 확인한다.
+ *  입력   : hHandle (W32_HANDLE) - 스레드, 이벤트, 뮤텍스, 세마포어 핸들
+ *           dwMilliseconds (DWORD) - 기다릴 시간(밀리초). 0xFFFFFFFF이면 끝없이 기다린다
+ *  반환   : DWORD - 0 준비됨, 0x102 시간 초과, 0xFFFFFFFF 실패
+ *  콜스택 : Win32 앱 → [gs_vWin32Exports] w32_WaitForSingleObject()
+ *  등록된 표 : gs_vWin32Exports
+ *  호출하는 곳 : w32_WaitForSingleObjectEx()
+ *  호출하는 함수 : Win32_GetCurrentProcess(), GetTickCount(), sync_try_acquire(), Sleep()
+ */
 static DWORD WIN32_ABI w32_WaitForSingleObject(W32_HANDLE hHandle, DWORD dwMilliseconds)
 {
     WIN32_PROCESS* pProc = Win32_GetCurrentProcess();
@@ -2770,6 +5326,18 @@ static DWORD WIN32_ABI w32_WaitForSingleObject(W32_HANDLE hHandle, DWORD dwMilli
     }
 }
 
+/**
+ *  여러 대상을 함께 기다리기
+ *
+ *  입력   : nCount (DWORD) - 핸들 수
+ *           lpHandles (const W32_HANDLE*) - 핸들 배열
+ *           bWaitAll (W32_BOOL) - 1이면 모두 준비될 때까지, 0이면 하나라도 준비될 때까지
+ *           dwMilliseconds (DWORD) - 기다릴 시간(밀리초). 0xFFFFFFFF이면 끝없이 기다린다
+ *  반환   : DWORD - 준비된 대상의 순서(0부터). 시간 초과 0x102, 실패 0xFFFFFFFF
+ *  콜스택 : Win32 앱 → [gs_vWin32Exports] w32_WaitForMultipleObjects()
+ *  등록된 표 : gs_vWin32Exports
+ *  호출하는 함수 : Win32_GetCurrentProcess(), GetTickCount(), sync_try_acquire(), thread_to_idx(), sync_to_idx(), Sleep()
+ */
 static DWORD WIN32_ABI w32_WaitForMultipleObjects(DWORD nCount, const W32_HANDLE* lpHandles,
                                                   W32_BOOL bWaitAll, DWORD dwMilliseconds)
 {
@@ -2808,24 +5376,79 @@ static DWORD WIN32_ABI w32_WaitForMultipleObjects(DWORD nCount, const W32_HANDLE
     }
 }
 
+/**
+ *  원자적으로 1 늘리기
+ *
+ *  입력   : pAddend (volatile int*) - 변수
+ *  출력   : pAddend (volatile int*) - 변수
+ *  반환   : int - 늘린 뒤의 값
+ *  콜스택 : Win32 앱 → [gs_vWin32Exports] w32_InterlockedIncrement()
+ *  등록된 표 : gs_vWin32Exports
+ */
 static int WIN32_ABI w32_InterlockedIncrement(volatile int* pAddend)
 {
     return __sync_add_and_fetch(pAddend, 1);
 }
+/**
+ *  원자적으로 1 줄이기
+ *
+ *  입력   : pAddend (volatile int*) - 변수
+ *  출력   : pAddend (volatile int*) - 변수
+ *  반환   : int - 줄인 뒤의 값
+ *  콜스택 : Win32 앱 → [gs_vWin32Exports] w32_InterlockedDecrement()
+ *  등록된 표 : gs_vWin32Exports
+ */
 static int WIN32_ABI w32_InterlockedDecrement(volatile int* pAddend)
 {
     return __sync_sub_and_fetch(pAddend, 1);
 }
+/**
+ *  원자적으로 값 바꾸기
+ *
+ *  입력   : pTarget (volatile int*) - 변수
+ *           val (int) - 새 값
+ *  출력   : pTarget (volatile int*) - 변수
+ *  반환   : int - 바꾸기 전의 값
+ *  콜스택 : Win32 앱 → [gs_vWin32Exports] w32_InterlockedExchange()
+ *  등록된 표 : gs_vWin32Exports
+ */
 static int WIN32_ABI w32_InterlockedExchange(volatile int* pTarget, int val)
 {
     return __sync_lock_test_and_set(pTarget, val);
 }
+/**
+ *  값이 comp일 때만 원자적으로 바꾸기
+ *
+ *  입력   : pDest (volatile int*) - 변수
+ *           exch (int) - 새 값
+ *           comp (int) - 비교할 값
+ *  출력   : pDest (volatile int*) - 변수
+ *  반환   : int - 바꾸기 전의 값(comp와 같으면 바뀐 것이다)
+ *  콜스택 : Win32 앱 → [gs_vWin32Exports] w32_InterlockedCompareExchange()
+ *  등록된 표 : gs_vWin32Exports
+ */
 static int WIN32_ABI w32_InterlockedCompareExchange(volatile int* pDest, int exch, int comp)
 {
     return __sync_val_compare_and_swap(pDest, comp, exch);
 }
 
-// Memory-Mapped Files (used by MPQ / game asset loaders like storm.dll)
+/**
+ *  파일을 메모리처럼 쓰는 매핑 만들기
+ *
+ *  기능   : 파일은 이미 통째로 메모리에 있으므로 그 버퍼를 그대로 보여 준다. 파일이 아니면(-1) 새 메모리를 얻는다. 게임의 자료 파일을 읽는
+ *           DLL이 주로 쓴다. 8MB보다 큰 파일은 버퍼가 없어서 볼 수 없다(MapViewOfFile이 NULL을 준다).
+ *  입력   : hFile (W32_HANDLE) - 파일 핸들(CreateFile이 돌려준 값)
+ *           lpSec (void*) - 보안 설정 (받기만 하고 쓰지 않는다)
+ *           flProtect (DWORD) - 보호 방식 (받기만 하고 쓰지 않는다)
+ *           dwMaxHigh (DWORD) - 크기의 위 32비트 (받기만 하고 쓰지 않는다)
+ *           dwMaxLow (DWORD) - 크기의 아래 32비트. 0이면 파일 크기
+ *           lpName (const char*) - 이름 (받기만 하고 쓰지 않는다)
+ *  반환   : W32_HANDLE - 매핑 핸들(0x8800~). 실패하면 NULL
+ *  콜스택 : Win32 앱 → [gs_vWin32Exports] w32_CreateFileMappingA()
+ *  등록된 표 : gs_vWin32Exports
+ *  호출하는 곳 : w32_CreateFileMappingW()
+ *  호출하는 함수 : Win32_GetCurrentProcess(), memset(), file_to_idx(), AllocateMemory()
+ */
 static W32_HANDLE WIN32_ABI w32_CreateFileMappingA(W32_HANDLE hFile, void* lpSec, DWORD flProtect,
                                                    DWORD dwMaxHigh, DWORD dwMaxLow, const char* lpName)
 {
@@ -2861,6 +5484,20 @@ static W32_HANDLE WIN32_ABI w32_CreateFileMappingA(W32_HANDLE hFile, void* lpSec
     return (W32_HANDLE)(H_MAP_BASE + (QWORD)slot);
 }
 
+/**
+ *  파일 매핑 만들기(UTF-16 이름)
+ *
+ *  입력   : hFile (W32_HANDLE) - 파일 핸들(CreateFile이 돌려준 값)
+ *           lpSec (void*) - 보안 설정
+ *           flProtect (DWORD) - 보호 방식
+ *           dwMaxHigh (DWORD) - 크기의 위 32비트
+ *           dwMaxLow (DWORD) - 크기의 아래 32비트
+ *           lpNameW (const W32_WCHAR*) - 이름 또는 경로(UTF-16)
+ *  반환   : W32_HANDLE - 매핑 핸들. 실패하면 NULL
+ *  콜스택 : Win32 앱 → [gs_vWin32Exports] w32_CreateFileMappingW()
+ *  등록된 표 : gs_vWin32Exports
+ *  호출하는 함수 : Win32_WideToAscii(), w32_CreateFileMappingA()
+ */
 static W32_HANDLE WIN32_ABI w32_CreateFileMappingW(W32_HANDLE hFile, void* lpSec, DWORD flProtect,
                                                    DWORD dwMaxHigh, DWORD dwMaxLow, const W32_WCHAR* lpNameW)
 {
@@ -2869,6 +5506,20 @@ static W32_HANDLE WIN32_ABI w32_CreateFileMappingW(W32_HANDLE hFile, void* lpSec
     return w32_CreateFileMappingA(hFile, lpSec, flProtect, dwMaxHigh, dwMaxLow, nm[0] ? nm : NULL);
 }
 
+/**
+ *  매핑의 내용을 볼 주소 얻기
+ *
+ *  입력   : hMap (W32_HANDLE) - 파일 매핑 핸들
+ *           dwAccess (DWORD) - 열 때 바라는 권한 비트 (받기만 하고 쓰지 않는다)
+ *           dwOffHigh (DWORD) - 시작 위치의 위 32비트 (받기만 하고 쓰지 않는다)
+ *           dwOffLow (DWORD) - 시작 위치의 아래 32비트
+ *           dwBytes (QWORD) - 바이트 수 (받기만 하고 쓰지 않는다)
+ *  반환   : void* - 내용의 주소. 실패하면 NULL
+ *  콜스택 : Win32 앱 → [gs_vWin32Exports] w32_MapViewOfFile()
+ *  등록된 표 : gs_vWin32Exports
+ *  호출하는 곳 : w32_MapViewOfFileEx()
+ *  호출하는 함수 : Win32_GetCurrentProcess(), map_to_idx()
+ */
 static void* WIN32_ABI w32_MapViewOfFile(W32_HANDLE hMap, DWORD dwAccess, DWORD dwOffHigh, DWORD dwOffLow, QWORD dwBytes)
 {
     (void)dwAccess; (void)dwOffHigh; (void)dwBytes;
@@ -2878,8 +5529,34 @@ static void* WIN32_ABI w32_MapViewOfFile(W32_HANDLE hMap, DWORD dwAccess, DWORD 
     return pProc->mappings[idx].viewPtr + dwOffLow;
 }
 
+/**
+ *  매핑 보기 끝내기. 할 일이 없다
+ *
+ *  입력   : lpBase (const void*) - 매핑된 주소 (받기만 하고 쓰지 않는다)
+ *  반환   : W32_BOOL - 항상 1 (늘 성공했다고 답한다)
+ *  콜스택 : Win32 앱 → [gs_vWin32Exports] w32_UnmapViewOfFile()
+ *  등록된 표 : gs_vWin32Exports
+ */
 static W32_BOOL WIN32_ABI w32_UnmapViewOfFile(const void* lpBase) { (void)lpBase; return 1; }
+/**
+ *  매핑의 내용을 디스크에 쓰기. 흉내만 낸다(파일을 닫을 때 쓴다)
+ *
+ *  입력   : lpBase (const void*) - 매핑된 주소 (받기만 하고 쓰지 않는다)
+ *           dwBytes (QWORD) - 바이트 수 (받기만 하고 쓰지 않는다)
+ *  반환   : W32_BOOL - 항상 1 (늘 성공했다고 답한다)
+ *  콜스택 : Win32 앱 → [gs_vWin32Exports] w32_FlushViewOfFile()
+ *  등록된 표 : gs_vWin32Exports
+ */
 static W32_BOOL WIN32_ABI w32_FlushViewOfFile(const void* lpBase, QWORD dwBytes) { (void)lpBase; (void)dwBytes; return 1; }
+/**
+ *  바뀐 내용을 지금 디스크에 쓰기
+ *
+ *  입력   : hFile (W32_HANDLE) - 파일 핸들(CreateFile이 돌려준 값)
+ *  반환   : W32_BOOL - 성공하면 1, 쓰지 못했으면 0
+ *  콜스택 : Win32 앱 → [gs_vWin32Exports] w32_FlushFileBuffers()
+ *  등록된 표 : gs_vWin32Exports
+ *  호출하는 함수 : Win32_GetCurrentProcess(), file_to_idx(), w32_lock_file_io(), VFS_WriteFile(), Unlock()
+ */
 static W32_BOOL WIN32_ABI w32_FlushFileBuffers(W32_HANDLE hFile)
 {
     WIN32_PROCESS* pProc = Win32_GetCurrentProcess();
@@ -2896,6 +5573,16 @@ static W32_BOOL WIN32_ABI w32_FlushFileBuffers(W32_HANDLE hFile)
     Unlock(&gs_fileIoLock);
     return ok;
 }
+/**
+ *  지금 위치를 파일의 끝으로 하기
+ *
+ *  기능   : 크기 값만 바꾼다. 버퍼를 늘리지는 않는다.
+ *  입력   : hFile (W32_HANDLE) - 파일 핸들(CreateFile이 돌려준 값)
+ *  반환   : W32_BOOL - 성공하면 1, 실패하면 0
+ *  콜스택 : Win32 앱 → [gs_vWin32Exports] w32_SetEndOfFile()
+ *  등록된 표 : gs_vWin32Exports
+ *  호출하는 함수 : Win32_GetCurrentProcess(), file_to_idx()
+ */
 static W32_BOOL WIN32_ABI w32_SetEndOfFile(W32_HANDLE hFile)
 {
     WIN32_PROCESS* pProc = Win32_GetCurrentProcess();
@@ -2905,6 +5592,16 @@ static W32_BOOL WIN32_ABI w32_SetEndOfFile(W32_HANDLE hFile)
     pProc->files[idx].dirty = TRUE;
     return 1;
 }
+/**
+ *  열린 파일의 크기 얻기(64비트)
+ *
+ *  입력   : hFile (W32_HANDLE) - 파일 핸들(CreateFile이 돌려준 값)
+ *  출력   : lpFileSize (QWORD*) - 크기(바이트)
+ *  반환   : W32_BOOL - 성공하면 1, 실패하면 0
+ *  콜스택 : Win32 앱 → [gs_vWin32Exports] w32_GetFileSizeEx()
+ *  등록된 표 : gs_vWin32Exports
+ *  호출하는 함수 : Win32_GetCurrentProcess(), file_to_idx()
+ */
 static W32_BOOL WIN32_ABI w32_GetFileSizeEx(W32_HANDLE hFile, QWORD* lpFileSize)
 {
     WIN32_PROCESS* pProc = Win32_GetCurrentProcess();
@@ -2914,19 +5611,48 @@ static W32_BOOL WIN32_ABI w32_GetFileSizeEx(W32_HANDLE hFile, QWORD* lpFileSize)
     return 1;
 }
 
-// System / Drive / Memory / Module / Resource Helpers
+/**
+ *  시스템 폴더 이름 얻기
+ *
+ *  입력   : sz (DWORD) - 크기
+ *  출력   : buf (char*) - 결과 글자를 받을 버퍼
+ *  반환   : DWORD - 이름의 길이
+ *  콜스택 : Win32 앱 → [gs_vWin32Exports] w32_GetSystemDirectoryA()
+ *  등록된 표 : gs_vWin32Exports
+ *  호출하는 함수 : k_strncpy(), strlen()
+ */
 static DWORD WIN32_ABI w32_GetSystemDirectoryA(char* buf, DWORD sz)
 {
     const char* p = "C:\\Windows\\System32";
     if (buf && sz > 0) k_strncpy(buf, p, (int)sz);
     return (DWORD)strlen(p);
 }
+/**
+ *  Windows 폴더 이름 얻기
+ *
+ *  입력   : sz (DWORD) - 크기
+ *  출력   : buf (char*) - 결과 글자를 받을 버퍼
+ *  반환   : DWORD - 이름의 길이
+ *  콜스택 : Win32 앱 → [gs_vWin32Exports] w32_GetWindowsDirectoryA()
+ *  등록된 표 : gs_vWin32Exports
+ *  호출하는 함수 : k_strncpy(), strlen()
+ */
 static DWORD WIN32_ABI w32_GetWindowsDirectoryA(char* buf, DWORD sz)
 {
     const char* p = "C:\\Windows";
     if (buf && sz > 0) k_strncpy(buf, p, (int)sz);
     return (DWORD)strlen(p);
 }
+/**
+ *  있는 드라이브를 비트로 얻기
+ *
+ *  입력   : 없음
+ *  반환   : DWORD - 비트 0 = A:, 비트 2 = C: … 하나도 없으면 C:와 D:가 있다고 답한다
+ *  콜스택 : Win32 앱 → [gs_vWin32Exports] w32_GetLogicalDrives()
+ *  등록된 표 : gs_vWin32Exports
+ *  호출하는 곳 : w32_GetLogicalDriveStringsW()
+ *  호출하는 함수 : VFS_CopyVolumeSnapshot()
+ */
 static DWORD WIN32_ABI w32_GetLogicalDrives(void)
 {
     VFS_VOLUME_INFO vols[VFS_MAX_VOLUMES];
@@ -2935,11 +5661,22 @@ static DWORD WIN32_ABI w32_GetLogicalDrives(void)
     for (int i = 0; i < cnt; i++)
     {
         char ch = vols[i].letter;
+        // [비트] 드라이브 글자마다 비트 하나 : A는 비트 0, B는 비트 1, C는 비트 2 …
         if (ch >= 'A' && ch <= 'Z') mask |= (1U << (ch - 'A'));
         else if (ch >= 'a' && ch <= 'z') mask |= (1U << (ch - 'a'));
     }
+    // [비트] 하나도 없으면 비트 2(C:)와 비트 3(D:)을 켠다
     return mask ? mask : ((1U << 2) | (1U << 3));
 }
+/**
+ *  드라이브의 종류 얻기
+ *
+ *  입력   : root (const char*) - 드라이브 경로(비어 있으면 지금 폴더)
+ *  반환   : DWORD - 2 USB(이동식), 3 내장 디스크, 4 네트워크 드라이브, 1 없음
+ *  콜스택 : Win32 앱 → [gs_vWin32Exports] w32_GetDriveTypeA()
+ *  등록된 표 : gs_vWin32Exports
+ *  호출하는 함수 : Win32_NormalizePath(), VFS_CopyAllVolumes()
+ */
 static DWORD WIN32_ABI w32_GetDriveTypeA(const char* root)
 {
     char path[256];
@@ -2951,6 +5688,20 @@ static DWORD WIN32_ABI w32_GetDriveTypeA(const char* root)
             return volumes[i].bus == BLOCKDEV_BUS_USB ? 2 : volumes[i].bus == BLOCKDEV_BUS_NET ? 4 : 3;
     return 1;
 }
+/**
+ *  드라이브의 남은 공간을 클러스터 수로 얻기
+ *
+ *  기능   : 수가 32비트에 들어가도록 클러스터 크기를 두 배씩 키운다.
+ *  입력   : root (const char*) - 드라이브 경로(비어 있으면 지금 폴더)
+ *  출력   : spc (DWORD*) - 클러스터 하나의 섹터 수
+ *           bps (DWORD*) - 섹터 크기(512)
+ *           freeC (DWORD*) - 남은 클러스터 수
+ *           totalC (DWORD*) - 전체 클러스터 수
+ *  반환   : W32_BOOL - 성공하면 1, 실패하면 0
+ *  콜스택 : Win32 앱 → [gs_vWin32Exports] w32_GetDiskFreeSpaceA()
+ *  등록된 표 : gs_vWin32Exports
+ *  호출하는 함수 : Win32_NormalizePath(), VFS_GetSpace()
+ */
 static W32_BOOL WIN32_ABI w32_GetDiskFreeSpaceA(const char* root, DWORD* spc, DWORD* bps, DWORD* freeC, DWORD* totalC)
 {
     QWORD freeBytes, total;
@@ -2965,6 +5716,19 @@ static W32_BOOL WIN32_ABI w32_GetDiskFreeSpaceA(const char* root, DWORD* spc, DW
     if (totalC) *totalC = (DWORD)(total / (per * 512ULL));
     return 1;
 }
+/**
+ *  드라이브의 남은 공간을 바이트로 얻기
+ *
+ *  입력   : root (const char*) - 드라이브 경로(비어 있으면 지금 폴더)
+ *  출력   : avail (QWORD*) - 프로그램이 쓸 수 있는 남은 바이트 수
+ *           tot (QWORD*) - 전체 바이트 수
+ *           freeB (QWORD*) - 남은 바이트 수
+ *  반환   : W32_BOOL - 성공하면 1, 실패하면 0
+ *  콜스택 : Win32 앱 → [gs_vWin32Exports] w32_GetDiskFreeSpaceExA()
+ *  등록된 표 : gs_vWin32Exports
+ *  호출하는 곳 : w32_GetDiskFreeSpaceExW()
+ *  호출하는 함수 : Win32_NormalizePath(), VFS_GetSpace()
+ */
 static W32_BOOL WIN32_ABI w32_GetDiskFreeSpaceExA(const char* root, QWORD* avail, QWORD* tot, QWORD* freeB)
 {
     QWORD freeBytes, total;
@@ -2976,6 +5740,17 @@ static W32_BOOL WIN32_ABI w32_GetDiskFreeSpaceExA(const char* root, QWORD* avail
     if (freeB) *freeB = freeBytes;
     return 1;
 }
+/**
+ *  메모리 사용량 얻기
+ *
+ *  기능   : 4GB 위쪽 메모리까지 더한다. 32비트 값이라 4GB를 넘으면 약 4GB로 적는다.
+ *  입력   : 없음
+ *  출력   : lpBuf (W32_MEMORYSTATUS*) - 전체, 남은 양, 사용률
+ *  반환   : 없음
+ *  콜스택 : Win32 앱 → [gs_vWin32Exports] w32_GlobalMemoryStatus()
+ *  등록된 표 : gs_vWin32Exports
+ *  호출하는 함수 : GetDynamicMemoryInformation(), GetHighMemoryInformation()
+ */
 static void WIN32_ABI w32_GlobalMemoryStatus(W32_MEMORYSTATUS* lpBuf)
 {
     if (!lpBuf) return;
@@ -2994,14 +5769,62 @@ static void WIN32_ABI w32_GlobalMemoryStatus(W32_MEMORYSTATUS* lpBuf)
     lpBuf->dwTotalVirtual = 0x7FFE0000U;
     lpBuf->dwAvailVirtual = 0x60000000U;
 }
+/**
+ *  전역 메모리의 주소 얻기
+ *
+ *  입력   : hMem (W32_HANDLE) - 메모리 블록(핸들이 곧 주소다)
+ *  반환   : void* - hMem 그대로(핸들이 곧 주소다)
+ *  콜스택 : Win32 앱 → [gs_vWin32Exports] w32_GlobalLock()
+ *  등록된 표 : gs_vWin32Exports
+ */
 static void* WIN32_ABI w32_GlobalLock(W32_HANDLE hMem) { return hMem; }
+/**
+ *  전역 메모리 잠금 풀기. 할 일이 없다
+ *
+ *  입력   : hMem (W32_HANDLE) - 메모리 블록(핸들이 곧 주소다) (받기만 하고 쓰지 않는다)
+ *  반환   : W32_BOOL - 항상 1 (늘 성공했다고 답한다)
+ *  콜스택 : Win32 앱 → [gs_vWin32Exports] w32_GlobalUnlock()
+ *  등록된 표 : gs_vWin32Exports
+ */
 static W32_BOOL WIN32_ABI w32_GlobalUnlock(W32_HANDLE hMem) { (void)hMem; return 1; }
+/**
+ *  전역 메모리의 크기 얻기
+ *
+ *  기능   : 실제 크기가 아니라 정해진 값을 준다.
+ *  입력   : hMem (W32_HANDLE) - 메모리 블록(핸들이 곧 주소다)
+ *  반환   : QWORD - 4096. hMem이 NULL이면 0
+ *  콜스택 : Win32 앱 → [gs_vWin32Exports] w32_GlobalSize()
+ *  등록된 표 : gs_vWin32Exports
+ */
 static QWORD WIN32_ABI w32_GlobalSize(W32_HANDLE hMem) { return hMem ? 4096ULL : 0ULL; }
+/**
+ *  전역 메모리의 크기 바꾸기
+ *
+ *  입력   : hMem (W32_HANDLE) - 메모리 블록(핸들이 곧 주소다)
+ *           dwBytes (QWORD) - 바이트 수
+ *           uFlags (DWORD) - 옵션 비트 (받기만 하고 쓰지 않는다)
+ *  반환   : W32_HANDLE - 새 주소. 모자라면 NULL
+ *  콜스택 : Win32 앱 → [gs_vWin32Exports] w32_GlobalReAlloc()
+ *  등록된 표 : gs_vWin32Exports
+ *  호출하는 함수 : w32_HeapReAlloc()
+ */
 static W32_HANDLE WIN32_ABI w32_GlobalReAlloc(W32_HANDLE hMem, QWORD dwBytes, DWORD uFlags)
 {
     (void)uFlags;
     return w32_HeapReAlloc(H_HEAP_MAGIC, 0, hMem, dwBytes);
 }
+/**
+ *  지금 시각을 1601년부터의 100나노초 수로 얻기
+ *
+ *  기능   : 처음 한 번만 메인보드 시계를 읽어 기준을 만들고, 그 뒤에는 밀리초 시계를 더한다. 날짜를 날수로 바꾸는 식은 3월을 한 해의
+ *           시작으로 보는 방법이라 2월 29일을 따로 다루지 않아도 된다.
+ *  입력   : 없음
+ *  출력   : lpFT (QWORD*) - 시각
+ *  반환   : 없음
+ *  콜스택 : Win32 앱 → [gs_vWin32Exports] w32_GetSystemTimeAsFileTime()
+ *  등록된 표 : gs_vWin32Exports
+ *  호출하는 함수 : ReadRTCDate(), ReadRTCTime(), GetTickCount()
+ */
 static void WIN32_ABI w32_GetSystemTimeAsFileTime(QWORD* lpFT)
 {
     if (!lpFT) return;
@@ -3017,6 +5840,18 @@ static void WIN32_ABI w32_GetSystemTimeAsFileTime(QWORD* lpFT)
     }
     *lpFT = base + GetTickCount() * 10000ULL;
 }
+/**
+ *  환경 변수 읽기
+ *
+ *  기능   : PATH, TEMP, TMP, USERNAME, COMPUTERNAME, OS만 정해진 값이 있다.
+ *  입력   : lpName (const char*) - 이름
+ *           nSize (DWORD) - 버퍼 크기
+ *  출력   : lpBuf (char*) - 결과 글자를 받을 버퍼
+ *  반환   : DWORD - 값의 길이. 없으면 0
+ *  콜스택 : Win32 앱 → [gs_vWin32Exports] w32_GetEnvironmentVariableA()
+ *  등록된 표 : gs_vWin32Exports
+ *  호출하는 함수 : k_stricmp(), strlen(), k_strncpy()
+ */
 static DWORD WIN32_ABI w32_GetEnvironmentVariableA(const char* lpName, char* lpBuf, DWORD nSize)
 {
     if (!lpName) return 0;
@@ -3031,6 +5866,17 @@ static DWORD WIN32_ABI w32_GetEnvironmentVariableA(const char* lpName, char* lpB
     if (lpBuf && nSize > 0) k_strncpy(lpBuf, val, (int)nSize);
     return len;
 }
+/**
+ *  컴퓨터 이름 얻기("JGOS-PC")
+ *
+ *  입력   : lpnSize (DWORD*) - 들어올 때는 버퍼 크기, 나갈 때는 글자 수
+ *  출력   : lpBuf (char*) - 결과 글자를 받을 버퍼
+ *           lpnSize (DWORD*) - 들어올 때는 버퍼 크기, 나갈 때는 글자 수
+ *  반환   : W32_BOOL - 성공하면 1, 실패하면 0
+ *  콜스택 : Win32 앱 → [gs_vWin32Exports] w32_GetComputerNameA()
+ *  등록된 표 : gs_vWin32Exports
+ *  호출하는 함수 : strcpy()
+ */
 static W32_BOOL WIN32_ABI w32_GetComputerNameA(char* lpBuf, DWORD* lpnSize)
 {
     const char* s = "JGOS-PC";
@@ -3039,6 +5885,17 @@ static W32_BOOL WIN32_ABI w32_GetComputerNameA(char* lpBuf, DWORD* lpnSize)
     *lpnSize = 7;
     return 1;
 }
+/**
+ *  사용자 이름 얻기("JGUser")
+ *
+ *  입력   : lpnSize (DWORD*) - 들어올 때는 버퍼 크기, 나갈 때는 글자 수
+ *  출력   : lpBuf (char*) - 결과 글자를 받을 버퍼
+ *           lpnSize (DWORD*) - 들어올 때는 버퍼 크기, 나갈 때는 글자 수
+ *  반환   : W32_BOOL - 성공하면 1, 실패하면 0
+ *  콜스택 : Win32 앱 → [gs_vWin32Exports] w32_GetUserNameA()
+ *  등록된 표 : gs_vWin32Exports
+ *  호출하는 함수 : strcpy()
+ */
 static W32_BOOL WIN32_ABI w32_GetUserNameA(char* lpBuf, DWORD* lpnSize)
 {
     const char* s = "JGUser";
@@ -3047,6 +5904,16 @@ static W32_BOOL WIN32_ABI w32_GetUserNameA(char* lpBuf, DWORD* lpnSize)
     *lpnSize = 6;
     return 1;
 }
+/**
+ *  DLL 내리기
+ *
+ *  기능   : 실제로 내리지는 않는다. 올린 DLL은 프로그램이 끝날 때 함께 내린다.
+ *  입력   : hMod (W32_HMODULE) - 모듈(DLL 또는 프로그램) 핸들
+ *  반환   : W32_BOOL - 올라와 있는 모듈이면 1
+ *  콜스택 : Win32 앱 → [gs_vWin32Exports] w32_FreeLibrary()
+ *  등록된 표 : gs_vWin32Exports
+ *  호출하는 함수 : Win32_GetCurrentProcess(), w32_get_builtin_name_from_handle()
+ */
 static W32_BOOL WIN32_ABI w32_FreeLibrary(W32_HMODULE hMod)
 {
     WIN32_PROCESS* pProc = Win32_GetCurrentProcess();
@@ -3061,16 +5928,63 @@ static W32_BOOL WIN32_ABI w32_FreeLibrary(W32_HMODULE hMod)
         }
     return 0;
 }
+/**
+ *  메모리의 보호 방식 바꾸기. 흉내만 낸다
+ *
+ *  입력   : addr (void*) - 메모리 주소 (받기만 하고 쓰지 않는다)
+ *           sz (QWORD) - 크기 (받기만 하고 쓰지 않는다)
+ *           newProt (DWORD) - 새 보호 방식 (받기만 하고 쓰지 않는다)
+ *  출력   : oldProt (DWORD*) - 옛 보호 방식(0x40, 읽기+쓰기+실행)
+ *  반환   : W32_BOOL - 항상 1 (늘 성공했다고 답한다)
+ *  콜스택 : Win32 앱 → [gs_vWin32Exports] w32_VirtualProtect()
+ *  등록된 표 : gs_vWin32Exports
+ */
 static W32_BOOL WIN32_ABI w32_VirtualProtect(void* addr, QWORD sz, DWORD newProt, DWORD* oldProt)
 {
     (void)addr; (void)sz; (void)newProt;
     if (oldProt) *oldProt = 0x40; // PAGE_EXECUTE_READWRITE
     return 1;
 }
+/**
+ *  리소스 찾기. 지금은 지원하지 않는다
+ *
+ *  입력   : hMod (W32_HMODULE) - 모듈(DLL 또는 프로그램) 핸들 (받기만 하고 쓰지 않는다)
+ *           name (const char*) - 이름 (받기만 하고 쓰지 않는다)
+ *           type (const char*) - 리소스 종류 (받기만 하고 쓰지 않는다)
+ *  반환   : W32_HANDLE - 항상 NULL
+ *  콜스택 : Win32 앱 → [gs_vWin32Exports] w32_FindResourceA()
+ *  등록된 표 : gs_vWin32Exports
+ */
 static W32_HANDLE WIN32_ABI w32_FindResourceA(W32_HMODULE hMod, const char* name, const char* type)
 { (void)hMod; (void)name; (void)type; return NULL; }
+/**
+ *  리소스 올리기. 지금은 지원하지 않는다
+ *
+ *  입력   : hMod (W32_HMODULE) - 모듈(DLL 또는 프로그램) 핸들 (받기만 하고 쓰지 않는다)
+ *           hRes (W32_HANDLE) - 리소스 핸들 (받기만 하고 쓰지 않는다)
+ *  반환   : W32_HANDLE - 항상 NULL
+ *  콜스택 : Win32 앱 → [gs_vWin32Exports] w32_LoadResource()
+ *  등록된 표 : gs_vWin32Exports
+ */
 static W32_HANDLE WIN32_ABI w32_LoadResource(W32_HMODULE hMod, W32_HANDLE hRes) { (void)hMod; (void)hRes; return NULL; }
+/**
+ *  리소스의 주소 얻기. 지금은 지원하지 않는다
+ *
+ *  입력   : hResData (W32_HANDLE) - 리소스 핸들 (받기만 하고 쓰지 않는다)
+ *  반환   : void* - 항상 NULL
+ *  콜스택 : Win32 앱 → [gs_vWin32Exports] w32_LockResource()
+ *  등록된 표 : gs_vWin32Exports
+ */
 static void* WIN32_ABI w32_LockResource(W32_HANDLE hResData) { (void)hResData; return NULL; }
+/**
+ *  리소스의 크기 얻기. 지금은 지원하지 않는다
+ *
+ *  입력   : hMod (W32_HMODULE) - 모듈(DLL 또는 프로그램) 핸들 (받기만 하고 쓰지 않는다)
+ *           hRes (W32_HANDLE) - 리소스 핸들 (받기만 하고 쓰지 않는다)
+ *  반환   : DWORD - 항상 0
+ *  콜스택 : Win32 앱 → [gs_vWin32Exports] w32_SizeofResource()
+ *  등록된 표 : gs_vWin32Exports
+ */
 static DWORD WIN32_ABI w32_SizeofResource(W32_HMODULE hMod, W32_HANDLE hRes) { (void)hMod; (void)hRes; return 0; }
 
 // ============================================================================
@@ -3115,6 +6029,19 @@ typedef struct {
     char  detail[160];
 } JG_HW_DEVICE_EX;
 
+/**
+ *  장치 정보에 드라이버 상태를 채워 목록에 넣기
+ *
+ *  입력   : d (JG_HW_DEVICE*) - 장치 정보
+ *           stride (DWORD) - 한 칸의 크기. 크면 확장 정보(ERROR 글 등)까지 채운다
+ *           known (BOOL) - 드라이버 관리자가 아는 장치인지
+ *           st (const DRIVER_STATUS*) - 드라이버 관리자가 아는 상태
+ *  출력   : out (BYTE*) - 목록의 한 칸
+ *  반환   : 없음
+ *  콜스택 : Win32 앱 → [gs_vWin32Exports] w32_JG_EnumHardwareDevices() → jg_enum_devices() → jg_fill_driver()
+ *  호출하는 곳 : jg_enum_devices()
+ *  호출하는 함수 : k_strncpy(), memset(), memcpy()
+ */
 static void jg_fill_driver(JG_HW_DEVICE* d, BYTE* out, DWORD stride, BOOL known, const DRIVER_STATUS* st)
 {
     JG_HW_DEVICE_EX* ex = (stride >= sizeof(JG_HW_DEVICE_EX)) ? (JG_HW_DEVICE_EX*)out : NULL;
@@ -3168,6 +6095,16 @@ extern BOOL LaunchFileViewer(const char* pcFilePath);
 
 static char gs_jgLaunchPath[256];
 static char gs_jgLaunchArgs[512];
+/**
+ *  프로그램을 따로 실행하는 태스크
+ *
+ *  기능   : gs_jgLaunchPath와 gs_jgLaunchArgs를 읽어 실행한다. 부른 앱이 새 프로그램이 뜰 때까지 멈추지 않게 하려는 것이다.
+ *  입력   : 없음
+ *  반환   : 없음
+ *  콜스택 : Win32 앱 → [gs_vWin32Exports] w32_JG_LaunchFile() → (태스크) jg_async_launch_task()
+ *  호출하는 곳 : w32_JG_LaunchFile()(주소를 넘김)
+ *  호출하는 함수 : k_strncpy(), Win32_ExecutePEWithError()
+ */
 static void jg_async_launch_task(void)
 {
     char lp[256], la[512], err[128];
@@ -3177,6 +6114,17 @@ static void jg_async_launch_task(void)
     Win32_ExecutePEWithError(lp, la, FALSE, err, sizeof(err));
 }
 
+/**
+ *  붙어 있는 드라이브 목록 얻기
+ *
+ *  입력   : maxCount (int) - outBuf에 담을 수 있는 최대 개수
+ *           bRescan (int) - 0이 아니면 장치를 다시 살핀 뒤 답한다
+ *  출력   : outBuf (JG_VOL_INFO*) - 결과를 받을 배열
+ *  반환   : int - 드라이브 수
+ *  콜스택 : Win32 앱 → [gs_vWin32Exports] w32_JG_GetVolumes()
+ *  등록된 표 : gs_vWin32Exports
+ *  호출하는 함수 : VFS_RescanAll(), VFS_CopyAllVolumes(), memset(), k_strncpy()
+ */
 static int WIN32_ABI w32_JG_GetVolumes(JG_VOL_INFO* outBuf, int maxCount, int bRescan)
 {
     if (bRescan) VFS_RescanAll();
@@ -3197,19 +6145,84 @@ static int WIN32_ABI w32_JG_GetVolumes(JG_VOL_INFO* outBuf, int maxCount, int bR
     return cnt;
 }
 
-// Shared folders of other computers (FS/smb.h). Texts are UTF-8.
+/**
+ *  다른 컴퓨터의 공유 폴더를 드라이브로 연결하기(FS/smb.h). 글자는 모두 UTF-8
+ *
+ *  입력   : server (const char*) - 서버의 주소나 이름
+ *           share (const char*) - 공유 이름
+ *           user (const char*) - 사용자 이름
+ *           password (const char*) - 비밀번호
+ *           remember (int) - 0이 아니면 다음 부팅 때도 연결하도록 저장한다
+ *  반환   : int - 드라이브 글자. 실패하면 0
+ *  콜스택 : Win32 앱 → [gs_vWin32Exports] w32_JG_SmbConnect()
+ *  등록된 표 : gs_vWin32Exports
+ *  호출하는 함수 : SMB_Connect()
+ */
 static int WIN32_ABI w32_JG_SmbConnect(const char* server, const char* share, const char* user, const char* password, int remember)
 {
     return server && share && user && password ? SMB_Connect(server, share, user, password, remember != 0) : 0;
 }
+/**
+ *  공유 폴더 드라이브 끊기
+ *
+ *  입력   : letter (int) - 드라이브 글자
+ *  반환   : int - 끊었으면 1
+ *  콜스택 : Win32 앱 → [gs_vWin32Exports] w32_JG_SmbDisconnect()
+ *  등록된 표 : gs_vWin32Exports
+ *  호출하는 함수 : SMB_Disconnect()
+ */
 static int WIN32_ABI w32_JG_SmbDisconnect(int letter) { return SMB_Disconnect((char)letter) ? 1 : 0; }
+/**
+ *  다른 컴퓨터의 공유 이름 목록 얻기
+ *
+ *  입력   : server (const char*) - 서버의 주소나 이름
+ *           user (const char*) - 사용자 이름
+ *           password (const char*) - 비밀번호
+ *           cap (int) - 결과 버퍼의 크기
+ *  출력   : out (char*) - 이름 목록(줄바꿈으로 나눔)
+ *  반환   : int - 공유 수. 실패하면 음수
+ *  콜스택 : Win32 앱 → [gs_vWin32Exports] w32_JG_SmbShares()
+ *  등록된 표 : gs_vWin32Exports
+ *  호출하는 함수 : SMB_ListShares()
+ */
 static int WIN32_ABI w32_JG_SmbShares(const char* server, const char* user, const char* password, char* out, int cap)
 {
     return server && user && password && out && cap > 1 ? SMB_ListShares(server, user, password, out, cap) : -1;
 }
+/**
+ *  연결된 공유 폴더 드라이브 목록 얻기
+ *
+ *  입력   : cap (int) - 결과 버퍼의 크기
+ *  출력   : out (char*) - 드라이브마다 한 줄
+ *  반환   : 없음
+ *  콜스택 : Win32 앱 → [gs_vWin32Exports] w32_JG_SmbDrives()
+ *  등록된 표 : gs_vWin32Exports
+ *  호출하는 함수 : SMB_List()
+ */
 static void WIN32_ABI w32_JG_SmbDrives(char* out, int cap) { if (out && cap > 1) SMB_List(out, cap); }
+/**
+ *  마지막 공유 폴더 오류를 글자로 얻기
+ *
+ *  입력   : cap (int) - 결과 버퍼의 크기
+ *  출력   : out (char*) - 오류 글
+ *  반환   : 없음
+ *  콜스택 : Win32 앱 → [gs_vWin32Exports] w32_JG_SmbError()
+ *  등록된 표 : gs_vWin32Exports
+ *  호출하는 함수 : k_strncpy(), SMB_LastError()
+ */
 static void WIN32_ABI w32_JG_SmbError(char* out, int cap) { if (out && cap > 1) k_strncpy(out, SMB_LastError(), cap); }
 
+/**
+ *  폴더 안의 파일 목록 얻기
+ *
+ *  입력   : path (const char*) - 파일 경로
+ *           maxCount (int) - outBuf에 담을 수 있는 최대 개수
+ *  출력   : outBuf (JG_DIR_ENTRY*) - 결과를 받을 배열
+ *  반환   : int - 항목 수. 실패하면 음수
+ *  콜스택 : Win32 앱 → [gs_vWin32Exports] w32_JG_ListDir()
+ *  등록된 표 : gs_vWin32Exports
+ *  호출하는 함수 : AllocateMemory(), VFS_ListDir(), memset(), k_strncpy(), FreeMemory()
+ */
 static int WIN32_ABI w32_JG_ListDir(const char* path, JG_DIR_ENTRY* outBuf, int maxCount)
 {
     if (!path || !outBuf || maxCount <= 0) return -1;
@@ -3228,6 +6241,17 @@ static int WIN32_ABI w32_JG_ListDir(const char* path, JG_DIR_ENTRY* outBuf, int 
     return cnt;
 }
 
+/**
+ *  파일 작업 하나 하기
+ *
+ *  입력   : op (int) - 0 복사, 1 옮기기, 2 지우기, 3 폴더 만들기, 4 이름 바꾸기
+ *           src (const char*) - 원본 경로
+ *           dst (const char*) - 대상 경로나 새 이름
+ *  반환   : int - 성공하면 1
+ *  콜스택 : Win32 앱 → [gs_vWin32Exports] w32_JG_FileOp()
+ *  등록된 표 : gs_vWin32Exports
+ *  호출하는 함수 : VFS_CopyRecursive(), VFS_MoveRecursive(), VFS_IsDirectory(), VFS_DeleteDir(), VFS_DeleteFile(), VFS_CreateDir(), VFS_Rename()
+ */
 static int WIN32_ABI w32_JG_FileOp(int op, const char* src, const char* dst)
 {
     if (!src || !src[0]) return 0;
@@ -3240,6 +6264,15 @@ static int WIN32_ABI w32_JG_FileOp(int op, const char* src, const char* dst)
     return 0;
 }
 
+/**
+ *  글자가 suf로 끝나는지 대소문자를 가리지 않고 확인
+ *
+ *  입력   : s (const char*) - 글자(0으로 끝남)
+ *           suf (const char*) - 끝 글자(예: ".png")
+ *  반환   : int - 맞으면 1
+ *  콜스택 : Win32 앱 → [gs_vWin32Exports] w32_ShellExecuteA() → jg_ends_ci()
+ *  호출하는 곳 : w32_ShellExecuteA(), w32_JG_LaunchFile()
+ */
 static int jg_ends_ci(const char* s, const char* suf)
 {
     int sl = 0, fl = 0;
@@ -3256,6 +6289,17 @@ static int jg_ends_ci(const char* s, const char* suf)
     return 1;
 }
 
+/**
+ *  없는 이름으로만 파일을 만들어 쓰기(최대 32MB)
+ *
+ *  입력   : path (const char*) - 파일 경로
+ *           data (const void*) - 내용
+ *           size (DWORD) - 바이트 수
+ *  반환   : int - 성공하면 1. 같은 이름이 이미 있으면 0
+ *  콜스택 : Win32 앱 → [gs_vWin32Exports] w32_JG_WriteNewFile()
+ *  등록된 표 : gs_vWin32Exports
+ *  호출하는 함수 : strlen(), Win32_NormalizePath(), VFS_WriteNewFile()
+ */
 static int WIN32_ABI w32_JG_WriteNewFile(const char* path, const void* data, DWORD size)
 {
     if (!path || !data || strlen(path) >= VFS_MAX_PATH || size > 32U * 1024 * 1024)
@@ -3265,7 +6309,17 @@ static int WIN32_ABI w32_JG_WriteNewFile(const char* path, const void* data, DWO
     return VFS_WriteNewFile(normalized, data, size) ? 1 : 0;
 }
 
-// A file of this size with undefined contents, to be filled through JG_OpenUpdate. Replaces a file of that name.
+/**
+ *  정해진 크기의 파일 자리를 미리 잡기
+ *
+ *  기능   : 내용은 정해져 있지 않으며, JG_OpenUpdate()로 열어 채운다. 같은 이름의 파일은 바뀐다.
+ *  입력   : path (const char*) - 파일 경로
+ *           size (QWORD) - 바이트 수
+ *  반환   : int - 성공하면 1
+ *  콜스택 : Win32 앱 → [gs_vWin32Exports] w32_JG_ReserveFile()
+ *  등록된 표 : gs_vWin32Exports
+ *  호출하는 함수 : strlen(), Win32_NormalizePath(), VFS_ReserveFile()
+ */
 static int WIN32_ABI w32_JG_ReserveFile(const char* path, QWORD size)
 {
     if (!path || strlen(path) >= VFS_MAX_PATH) return 0;
@@ -3274,7 +6328,16 @@ static int WIN32_ABI w32_JG_ReserveFile(const char* path, QWORD size)
     return VFS_ReserveFile(normalized, size) ? 1 : 0;
 }
 
-// Handle for reading and writing anywhere inside an existing file larger than 64 KB. Its size cannot change.
+/**
+ *  64KB보다 큰 파일을 아무 위치에서나 읽고 쓰도록 열기
+ *
+ *  기능   : 쓴 내용은 메모리에 모으지 않고 디스크에 바로 간다. 크기는 바꿀 수 없다. 토렌트가 받은 조각을 쓸 때 쓴다.
+ *  입력   : path (const char*) - 파일 경로
+ *  반환   : W32_HANDLE - 파일 핸들. 실패하면 INVALID_HANDLE_VALUE
+ *  콜스택 : Win32 앱 → [gs_vWin32Exports] w32_JG_OpenUpdate()
+ *  등록된 표 : gs_vWin32Exports
+ *  호출하는 함수 : Win32_GetCurrentProcess(), strlen(), memset(), Win32_NormalizePath(), AllocateMemory(), VFS_UpdaterOpen(), VFS_UpdaterClose(), FreeMemory()
+ */
 static W32_HANDLE WIN32_ABI w32_JG_OpenUpdate(const char* path)
 {
     WIN32_PROCESS* pProc = Win32_GetCurrentProcess();
@@ -3302,6 +6365,15 @@ static W32_HANDLE WIN32_ABI w32_JG_OpenUpdate(const char* path)
     return (W32_HANDLE)(H_FILE_BASE + (QWORD)slot);
 }
 
+/**
+ *  없는 이름으로만 폴더 만들기
+ *
+ *  입력   : path (const char*) - 파일 경로
+ *  반환   : int - 성공하면 1. 이미 있으면 0
+ *  콜스택 : Win32 앱 → [gs_vWin32Exports] w32_JG_CreateNewDirectory()
+ *  등록된 표 : gs_vWin32Exports
+ *  호출하는 함수 : strlen(), Win32_NormalizePath(), VFS_CreateNewDir()
+ */
 static int WIN32_ABI w32_JG_CreateNewDirectory(const char* path)
 {
     if (!path || strlen(path) >= VFS_MAX_PATH) return 0;
@@ -3310,6 +6382,20 @@ static int WIN32_ABI w32_JG_CreateNewDirectory(const char* path)
     return VFS_CreateNewDir(normalized) ? 1 : 0;
 }
 
+/**
+ *  파일을 확장자에 맞는 앱으로 열기
+ *
+ *  기능   : .exe는 그대로 실행하고, 그림/zip/pdf/docx/xlsx/토렌트/영상/소리/글 파일은 WinApps의 해당 앱을 모든 드라이브에서 찾아 연다.
+ *           html이나 앱이 없는 그림은 웹 브라우저로, 나머지는 커널의 파일 보기(LaunchFileViewer)로 연다.
+ *  입력   : path (const char*) - 파일 경로
+ *           errCap (int) - errBuf의 크기
+ *  출력   : errBuf (char*) - 오류 글(지금은 비워 두기만 한다)
+ *  반환   : int - 열기를 시작했으면 1
+ *  콜스택 : Win32 앱 → [gs_vWin32Exports] w32_JG_LaunchFile()
+ *  등록된 표 : gs_vWin32Exports
+ *  호출하는 곳 : w32_ShellExecuteA()
+ *  호출하는 함수 : jg_ends_ci(), k_strncpy(), CreateTask(), jg_async_launch_task()(주소를 넘김), VFS_CopyVolumeSnapshot(), Win32_ResolveAppExePath(), strcmp(), sprintf(), LaunchFileViewer()
+ */
 static int WIN32_ABI w32_JG_LaunchFile(const char* path, char* errBuf, int errCap)
 {
     if (!path || !path[0]) return 0;
@@ -3319,6 +6405,7 @@ static int WIN32_ABI w32_JG_LaunchFile(const char* path, char* errBuf, int errCa
     {
         k_strncpy(gs_jgLaunchPath, path, sizeof(gs_jgLaunchPath));
         gs_jgLaunchArgs[0] = '\0';
+        // [비트] 낮은 우선순위의 스레드로 만든다
         return (CreateTask(TASK_FLAGS_LOW | TASK_FLAGS_THREAD, 0, 0,
                            (QWORD)jg_async_launch_task, TASK_LOADBALANCINGID) != NULL) ? 1 : 0;
     }
@@ -3353,6 +6440,7 @@ static int WIN32_ABI w32_JG_LaunchFile(const char* path, char* errBuf, int errCa
                     sprintf(gs_jgLaunchArgs, "\"%s\"", path);
                 else
                     k_strncpy(gs_jgLaunchArgs, path, sizeof(gs_jgLaunchArgs));
+                // [비트] 낮은 우선순위의 스레드로 만든다
                 return (CreateTask(TASK_FLAGS_LOW | TASK_FLAGS_THREAD, 0, 0,
                                    (QWORD)jg_async_launch_task, TASK_LOADBALANCINGID) != NULL) ? 1 : 0;
             }
@@ -3369,6 +6457,7 @@ static int WIN32_ABI w32_JG_LaunchFile(const char* path, char* errBuf, int errCa
             {
                 k_strncpy(gs_jgLaunchPath, app, sizeof(gs_jgLaunchPath));
                 sprintf(gs_jgLaunchArgs, "file://%s", path);
+                // [비트] 낮은 우선순위의 스레드로 만든다
                 return (CreateTask(TASK_FLAGS_LOW | TASK_FLAGS_THREAD, 0, 0,
                                    (QWORD)jg_async_launch_task, TASK_LOADBALANCINGID) != NULL) ? 1 : 0;
             }
@@ -3377,6 +6466,20 @@ static int WIN32_ABI w32_JG_LaunchFile(const char* path, char* errBuf, int errCa
     return LaunchFileViewer(path) ? 1 : 0;
 }
 
+/**
+ *  화면 해상도 얻기
+ *
+ *  입력   : 없음
+ *  출력   : outCurW (int*) - 지금 쓰는 너비
+ *           outCurH (int*) - 지금 쓰는 높이
+ *           outPhysW (int*) - 모니터의 실제 너비
+ *           outPhysH (int*) - 모니터의 실제 높이
+ *           outBpp (int*) - 픽셀 하나의 비트 수
+ *  반환   : int - 항상 1
+ *  콜스택 : Win32 앱 → [gs_vWin32Exports] w32_JG_GetDisplayInfo()
+ *  등록된 표 : gs_vWin32Exports
+ *  호출하는 함수 : GetScreenArea(), GetPhysicalDisplayResolution(), GetWindowManager(), GetRectangleWidth(), GetRectangleHeight()
+ */
 static int WIN32_ABI w32_JG_GetDisplayInfo(int* outCurW, int* outCurH, int* outPhysW, int* outPhysH, int* outBpp)
 {
     RECT scr;
@@ -3392,11 +6495,33 @@ static int WIN32_ABI w32_JG_GetDisplayInfo(int* outCurW, int* outCurH, int* outP
     return 1;
 }
 
+/**
+ *  화면 해상도 바꾸기
+ *
+ *  입력   : width (int) - 너비
+ *           height (int) - 높이
+ *  반환   : int - 바꿨으면 1
+ *  콜스택 : Win32 앱 → [gs_vWin32Exports] w32_JG_SetDisplayResolution()
+ *  등록된 표 : gs_vWin32Exports
+ *  호출하는 함수 : SetDisplayResolution()
+ */
 static int WIN32_ABI w32_JG_SetDisplayResolution(int width, int height)
 {
     return SetDisplayResolution(width, height) ? 1 : 0;
 }
 
+/**
+ *  PCI와 USB 장치 목록 만들기
+ *
+ *  기능   : 장치마다 제조사/제품 번호, 종류, 위치, 드라이버 상태를 채운다.
+ *  입력   : maxCount (int) - outBuf에 담을 수 있는 최대 개수
+ *           stride (DWORD) - 한 칸의 크기(옛 앱과 새 앱의 구조체 크기가 다르다)
+ *  출력   : out (BYTE*) - 장치 목록
+ *  반환   : int - 장치 수
+ *  콜스택 : Win32 앱 → [gs_vWin32Exports] w32_JG_EnumHardwareDevices() → jg_enum_devices()
+ *  호출하는 곳 : w32_JG_EnumHardwareDevices(), w32_JG_EnumHardwareDevicesEx()
+ *  호출하는 함수 : memset(), pci_configRead(), sprintf(), DriverManager_GetPciStatus(), jg_fill_driver(), usb_acquireDevice(), usb_releaseDevice(), k_strncpy(), DriverManager_GetUsbStatus()
+ */
 static int jg_enum_devices(BYTE* out, int maxCount, DWORD stride)
 {
     if (!out || maxCount <= 0) return 0;
@@ -3415,6 +6540,7 @@ static int jg_enum_devices(BYTE* out, int maxCount, DWORD stride)
         d->vendorId = p->vendorID;
         d->deviceId = p->deviceID;
         DWORD subsys = pci_configRead(p, 0x2C, 4);
+        // [비트] PCI 설정 0x2C의 아래 16비트는 하위 제조사 번호, 위 16비트는 하위 제품 번호다
         d->subsysVendor = (WORD)(subsys & 0xFFFFU);
         d->subsysDevice = (WORD)((subsys >> 16) & 0xFFFFU);
         d->classCode = p->classID;
@@ -3443,6 +6569,7 @@ static int jg_enum_devices(BYTE* out, int maxCount, DWORD stride)
         d->busType = 2;
         d->vendorId = udev->vendor;
         d->deviceId = udev->product;
+        // [비트] 아래 8비트만 쓴다
         d->revId = (BYTE)(udev->releaseNumber & 0xFFU);
         d->bus = (BYTE)udev->speed;
         d->slot = udev->num;
@@ -3468,17 +6595,48 @@ static int jg_enum_devices(BYTE* out, int maxCount, DWORD stride)
     return count;
 }
 
+/**
+ *  장치 목록 얻기(옛 구조체)
+ *
+ *  입력   : maxCount (int) - outBuf에 담을 수 있는 최대 개수
+ *  출력   : outBuf (JG_HW_DEVICE*) - 결과를 받을 배열
+ *  반환   : int - 장치 수
+ *  콜스택 : Win32 앱 → [gs_vWin32Exports] w32_JG_EnumHardwareDevices()
+ *  등록된 표 : gs_vWin32Exports
+ *  호출하는 함수 : jg_enum_devices()
+ */
 static int WIN32_ABI w32_JG_EnumHardwareDevices(JG_HW_DEVICE* outBuf, int maxCount)
 {
     return jg_enum_devices((BYTE*)outBuf, maxCount, sizeof(JG_HW_DEVICE));
 }
 
+/**
+ *  장치 목록 얻기(확장 구조체)
+ *
+ *  입력   : maxCount (int) - outBuf에 담을 수 있는 최대 개수
+ *           structSize (DWORD) - 앱이 아는 구조체의 크기
+ *  출력   : outBuf (void*) - 결과를 받을 배열
+ *  반환   : int - 장치 수. 구조체가 너무 작으면 0
+ *  콜스택 : Win32 앱 → [gs_vWin32Exports] w32_JG_EnumHardwareDevicesEx()
+ *  등록된 표 : gs_vWin32Exports
+ *  호출하는 함수 : jg_enum_devices()
+ */
 static int WIN32_ABI w32_JG_EnumHardwareDevicesEx(void* outBuf, int maxCount, DWORD structSize)
 {
     return structSize >= sizeof(JG_HW_DEVICE_EX) ? jg_enum_devices((BYTE*)outBuf, maxCount, structSize) : 0;
 }
 
-// Copies the .inf and its files to WinApps/Drivers and starts the driver for the devices it matches
+/**
+ *  .inf와 딸린 파일을 WinApps/Drivers로 복사하고, 맞는 장치에 드라이버를 시작하기
+ *
+ *  입력   : infPath (const char*) - .inf 파일의 경로
+ *           messageCap (DWORD) - message 버퍼의 크기
+ *  출력   : message (char*) - 결과를 설명하는 글
+ *  반환   : int - 성공하면 1
+ *  콜스택 : Win32 앱 → [gs_vWin32Exports] w32_JG_InstallDriver()
+ *  등록된 표 : gs_vWin32Exports
+ *  호출하는 함수 : Win32_NormalizePath(), DriverManager_InstallInf()
+ */
 static int WIN32_ABI w32_JG_InstallDriver(const char* infPath, char* message, DWORD messageCap)
 {
     char path[256];
@@ -3487,13 +6645,38 @@ static int WIN32_ABI w32_JG_InstallDriver(const char* infPath, char* message, DW
     return DriverManager_InstallInf(path, message, (int)messageCap) ? 1 : 0;
 }
 
+/**
+ *  Drivers 폴더를 다시 읽어 새 드라이버를 찾기
+ *
+ *  입력   : messageCap (DWORD) - message 버퍼의 크기
+ *  출력   : message (char*) - 결과를 설명하는 글
+ *  반환   : int - 성공하면 1
+ *  콜스택 : Win32 앱 → [gs_vWin32Exports] w32_JG_RescanDrivers()
+ *  등록된 표 : gs_vWin32Exports
+ *  호출하는 함수 : DriverManager_Rescan()
+ */
 static int WIN32_ABI w32_JG_RescanDrivers(char* message, DWORD messageCap)
 {
     return (message && messageCap > 0 && DriverManager_Rescan(message, (int)messageCap)) ? 1 : 0;
 }
 
-// Called by programs that run a device themselves (wifimgr.exe). It only marks the device: whether a
-// driver file works is decided by the driver manager.
+/**
+ *  앱이 직접 움직이는 장치라고 표시하기
+ *
+ *  기능   : wifimgr.exe처럼 드라이버 역할까지 하는 앱이 부른다. 표시만 할 뿐이고, 드라이버 파일이 동작하는지는 드라이버 관리자가 정한다.
+ *  입력   : hwId (const char*) - 장치의 하드웨어 ID
+ *           devDesc (const char*) - 장치 이름
+ *           provider (const char*) - 만든 곳 (받기만 하고 쓰지 않는다)
+ *           driverVer (const char*) - 드라이버 버전 (받기만 하고 쓰지 않는다)
+ *           infPath (const char*) - .inf 파일의 경로 (받기만 하고 쓰지 않는다)
+ *           sysName (const char*) - .sys 파일 이름 (받기만 하고 쓰지 않는다)
+ *           sysEntryRva (DWORD) - 시작 함수의 위치 (받기만 하고 쓰지 않는다)
+ *           status (DWORD) - 상태 (받기만 하고 쓰지 않는다)
+ *  반환   : int - 표시했으면 1
+ *  콜스택 : Win32 앱 → [gs_vWin32Exports] w32_JG_BindWinDriver()
+ *  등록된 표 : gs_vWin32Exports
+ *  호출하는 함수 : Win32_GetCurrentProcess(), DriverManager_SetUserMode()
+ */
 static int WIN32_ABI w32_JG_BindWinDriver(const char* hwId, const char* devDesc, const char* provider,
                                           const char* driverVer, const char* infPath, const char* sysName,
                                           DWORD sysEntryRva, DWORD status)
@@ -3566,6 +6749,16 @@ typedef struct {
     DWORD txBytes;
 } JG_NET_IF_INFO;
 
+/**
+ *  붙어 있는 USB 장치 목록 얻기
+ *
+ *  입력   : maxCount (int) - outBuf에 담을 수 있는 최대 개수
+ *  출력   : outBuf (JG_USB_DEV_INFO*) - 결과를 받을 배열
+ *  반환   : int - 장치 수
+ *  콜스택 : Win32 앱 → [gs_vWin32Exports] w32_JG_UsbEnumDevices()
+ *  등록된 표 : gs_vWin32Exports
+ *  호출하는 함수 : usb_acquireDevice(), usb_releaseDevice(), memset(), k_strncpy()
+ */
 static int WIN32_ABI w32_JG_UsbEnumDevices(JG_USB_DEV_INFO* outBuf, int maxCount)
 {
     if (!outBuf || maxCount <= 0) return 0;
@@ -3603,6 +6796,17 @@ static int WIN32_ABI w32_JG_UsbEnumDevices(JG_USB_DEV_INFO* outBuf, int maxCount
     return cnt;
 }
 
+/**
+ *  USB 장치의 엔드포인트 목록 얻기
+ *
+ *  입력   : devIndex (DWORD) - 장치 번호
+ *           maxEps (int) - 최대 개수
+ *  출력   : outEps (JG_USB_EP_INFO*) - 주소(비트 7 = 입력), 종류, 한 번에 보내는 최대 크기
+ *  반환   : int - 엔드포인트 수
+ *  콜스택 : Win32 앱 → [gs_vWin32Exports] w32_JG_UsbGetEndpoints()
+ *  등록된 표 : gs_vWin32Exports
+ *  호출하는 함수 : usb_acquireDevice(), usb_releaseDevice()
+ */
 static int WIN32_ABI w32_JG_UsbGetEndpoints(DWORD devIndex, JG_USB_EP_INFO* outEps, int maxEps)
 {
     if (!outEps || maxEps <= 0) return 0;
@@ -3613,6 +6817,7 @@ static int WIN32_ABI w32_JG_UsbGetEndpoints(DWORD devIndex, JG_USB_EP_INFO* outE
     {
         usb_endpoint_t* ep = (usb_endpoint_t*)el->data;
         if (!ep) continue;
+        // [비트] 엔드포인트 번호(비트 0~3)에 방향(비트 7, 1 = 장치에서 컴퓨터로)을 붙여 USB 표준의 주소 모양으로 만든다
         outEps[cnt].epAddr    = (BYTE)((ep->address & 0x0FU) | ((ep->dir == EP_IN) ? 0x80U : 0x00U));
         outEps[cnt].epType    = (BYTE)ep->type;
         outEps[cnt].maxPacket = ep->mps;
@@ -3622,7 +6827,16 @@ static int WIN32_ABI w32_JG_UsbGetEndpoints(DWORD devIndex, JG_USB_EP_INFO* outE
     return cnt;
 }
 
-// USB 컨트롤러가 닿지 못할 수 있는 4GB 위쪽 버퍼의 복사본
+/**
+ *  USB 컨트롤러가 닿지 못할 수 있는 4GB 위쪽 버퍼의 복사본
+ *
+ *  입력   : buffer (const void*) - 원래 버퍼
+ *           length (DWORD) - 길이(바이트)
+ *  반환   : void* - 복사본의 주소. 모자라면 NULL. 다 쓰면 FreeMemory()로 돌려줘야 한다
+ *  콜스택 : Win32 앱 → [gs_vWin32Exports] w32_JG_UsbControlTransfer() → w32_usb_low()
+ *  호출하는 곳 : w32_JG_UsbControlTransfer(), w32_JG_UsbBulkTransfer()
+ *  호출하는 함수 : AllocateMemory(), memcpy()
+ */
 static void* w32_usb_low(const void* buffer, DWORD length)
 {
     void* p = AllocateMemory(length ? length : 16);
@@ -3630,6 +6844,17 @@ static void* w32_usb_low(const void* buffer, DWORD length)
     return p;
 }
 
+/**
+ *  USB 제어 전송 하기
+ *
+ *  기능   : 버퍼가 4GB 위쪽에 있으면 아래쪽 복사본으로 자기 자신을 다시 부른 뒤 결과를 옮긴다.
+ *  입력   : req (const JG_USB_CTRL_REQ*) - 장치 번호, 요청 종류, 요청 번호, 값, 버퍼. 입력이면 버퍼가 채워진다
+ *  출력   : req (const JG_USB_CTRL_REQ*) - 장치 번호, 요청 종류, 요청 번호, 값, 버퍼. 입력이면 버퍼가 채워진다
+ *  반환   : int - 성공하면 1
+ *  콜스택 : Win32 앱 → [gs_vWin32Exports] w32_JG_UsbControlTransfer()
+ *  등록된 표 : gs_vWin32Exports
+ *  호출하는 함수 : IsHighMemory(), w32_usb_low(), memcpy(), FreeMemory(), usb_acquireDevice(), usb_controlIn(), usb_controlSet(), usb_controlOut(), usb_releaseDevice()
+ */
 static int WIN32_ABI w32_JG_UsbControlTransfer(const JG_USB_CTRL_REQ* req)
 {
     if (!req) return 0;
@@ -3646,6 +6871,7 @@ static int WIN32_ABI w32_JG_UsbControlTransfer(const JG_USB_CTRL_REQ* req)
     }
     usb_device_t* u = usb_acquireDevice((int)req->devIndex);
     if (!u) return 0; // unplugged
+    // [비트] 요청의 16비트 값을 위 8비트와 아래 8비트로 나눈다
     BYTE hiVal = (BYTE)((req->value >> 8) & 0xFFU);
     BYTE loVal = (BYTE)(req->value & 0xFFU);
     bool ok;
@@ -3659,6 +6885,17 @@ static int WIN32_ABI w32_JG_UsbControlTransfer(const JG_USB_CTRL_REQ* req)
     return ok ? 1 : 0;
 }
 
+/**
+ *  USB 벌크 전송 하기(최대 64KB)
+ *
+ *  기능   : 주소와 방향이 맞는 벌크 엔드포인트를 찾아 보낸다.
+ *  입력   : req (const JG_USB_BULK_REQ*) - 장치 번호, 엔드포인트 주소, 버퍼, 길이, 방향. 입력이면 버퍼가 채워진다
+ *  출력   : req (const JG_USB_BULK_REQ*) - 장치 번호, 엔드포인트 주소, 버퍼, 길이, 방향. 입력이면 버퍼가 채워진다
+ *  반환   : int - 옮긴 바이트 수. 실패하면 음수
+ *  콜스택 : Win32 앱 → [gs_vWin32Exports] w32_JG_UsbBulkTransfer()
+ *  등록된 표 : gs_vWin32Exports
+ *  호출하는 함수 : IsHighMemory(), w32_usb_low(), memcpy(), FreeMemory(), usb_acquireDevice(), usb_releaseDevice(), usb_bulkIn(), memset(), usb_constructTransfer(), usb_outTransaction() 외 3개
+ */
 static int WIN32_ABI w32_JG_UsbBulkTransfer(const JG_USB_BULK_REQ* req)
 {
     if (!req || !req->buffer || req->length == 0 || req->length > 65536U) return -1;
@@ -3677,6 +6914,7 @@ static int WIN32_ABI w32_JG_UsbBulkTransfer(const JG_USB_BULK_REQ* req)
 
     usb_endpoint_t* targetEp = NULL;
     usb_endpointDir_t wantDir = req->isIn ? EP_IN : EP_OUT;
+    // [비트] 주소의 비트 0~3이 엔드포인트 번호다(방향은 isIn으로 따로 받는다)
     BYTE wantNum = (BYTE)(req->epAddr & 0x0FU);
     for (element* el = u->endpoints.head; el != NULL; el = el->next)
     {
@@ -3706,22 +6944,64 @@ static int WIN32_ABI w32_JG_UsbBulkTransfer(const JG_USB_BULK_REQ* req)
     return res;
 }
 
-/* Built-in Wi-Fi adapters whose driver file (.sys) runs in the kernel, see WinApps/jgwlan.h */
+/**
+ *  드라이버 파일(.sys)이 커널에서 도는 내장 무선랜의 정보 얻기(WinApps/jgwlan.h)
+ *
+ *  입력   : index (DWORD) - 번호(0부터)
+ *  출력   : out (DRIVER_WLAN_INFO*) - 무선랜 정보
+ *  반환   : int - 있으면 1
+ *  콜스택 : Win32 앱 → [gs_vWin32Exports] w32_JG_WlanGetInfo()
+ *  등록된 표 : gs_vWin32Exports
+ *  호출하는 함수 : DriverKernel_WlanGetInfo()
+ */
 static int WIN32_ABI w32_JG_WlanGetInfo(DWORD index, DRIVER_WLAN_INFO* out)
 {
     return (out && DriverKernel_WlanGetInfo(index, out)) ? 1 : 0;
 }
 
+/**
+ *  무선랜에 명령 보내기(찾기, 연결 등)
+ *
+ *  입력   : index (DWORD) - 번호(0부터)
+ *           request (const JG_WLAN_REQUEST*) - 명령
+ *  반환   : int - 드라이버가 돌려준 상태 값(0 성공)
+ *  콜스택 : Win32 앱 → [gs_vWin32Exports] w32_JG_WlanControl()
+ *  등록된 표 : gs_vWin32Exports
+ *  호출하는 함수 : DriverKernel_WlanControl()
+ */
 static int WIN32_ABI w32_JG_WlanControl(DWORD index, const JG_WLAN_REQUEST* request)
 {
     return request ? DriverKernel_WlanControl(index, request) : STATUS_INVALID_PARAMETER;
 }
 
+/**
+ *  무선랜으로 802.11 프레임 보내기
+ *
+ *  입력   : index (DWORD) - 번호(0부터)
+ *           frame (const void*) - 보낼 프레임
+ *           length (DWORD) - 길이(바이트)
+ *  반환   : int - 보냈으면 1
+ *  콜스택 : Win32 앱 → [gs_vWin32Exports] w32_JG_WlanSend()
+ *  등록된 표 : gs_vWin32Exports
+ *  호출하는 함수 : DriverKernel_WlanSend()
+ */
 static int WIN32_ABI w32_JG_WlanSend(DWORD index, const void* frame, DWORD length)
 {
     return (frame && DriverKernel_WlanSend(index, frame, length)) ? 1 : 0;
 }
 
+/**
+ *  무선랜이 받은 프레임 하나 꺼내기
+ *
+ *  입력   : index (DWORD) - 번호(0부터)
+ *           capacity (DWORD) - buffer의 크기
+ *           timeoutMs (DWORD) - 기다릴 시간(밀리초)
+ *  출력   : buffer (void*) - 받은 프레임
+ *  반환   : int - 프레임 길이. 없으면 0, 오류이면 음수
+ *  콜스택 : Win32 앱 → [gs_vWin32Exports] w32_JG_WlanReceive()
+ *  등록된 표 : gs_vWin32Exports
+ *  호출하는 함수 : DriverKernel_WlanReceive()
+ */
 static int WIN32_ABI w32_JG_WlanReceive(DWORD index, void* buffer, DWORD capacity, DWORD timeoutMs)
 {
     return buffer ? DriverKernel_WlanReceive(index, (BYTE*)buffer, capacity, timeoutMs) : -1;
@@ -3744,19 +7024,50 @@ static volatile DWORD gs_tapTxTail = 0;
 static SPINLOCK       gs_tapLock;
 static int            gs_tapLockInit = 0;
 
+/**
+ *  가상 랜카드의 읽기 함수. 쓰지 않는다(받은 프레임은 큐로 바로 넣는다)
+ *
+ *  입력   : buf (char*) - 결과 글자를 받을 버퍼 (받기만 하고 쓰지 않는다)
+ *           len (unsigned) - 길이 (받기만 하고 쓰지 않는다)
+ *  반환   : unsigned - 항상 0
+ *  콜스택 : Win32 앱 → [gs_vWin32Exports] w32_JG_NetTapRegister() → (콜백) jg_tap_read_stub()
+ *  호출하는 곳 : w32_JG_NetTapRegister()(주소를 넘김)
+ */
 static unsigned jg_tap_read_stub(char* buf, unsigned len)
 {
     (void)buf; (void)len;
     return 0;
 }
 
-/* IPv4 TCP segment that only confirms: no data and no options (such as SACK) */
+/**
+ *  확인만 하는 TCP 조각인지 판단
+ *
+ *  기능   : 자료도 옵션(SACK 등)도 없는 IPv4 TCP ACK이면 참이다. 길이 40바이트의 IP 패킷, 프로토콜 6, 머리말 20바이트, 플래그가 ACK
+ *           하나인지 본다.
+ *  입력   : f (const BYTE*) - 이더넷 프레임
+ *           len (unsigned) - 프레임 길이
+ *  반환   : int - 맞으면 1
+ *  콜스택 : Win32 앱 → [gs_vWin32Exports] w32_JG_NetTapRegister() → (콜백) jg_tap_write_cb() → jg_tap_pure_ack()
+ *  호출하는 곳 : jg_tap_write_cb()
+ */
 static int jg_tap_pure_ack(const BYTE* f, unsigned len)
 {
     return len >= 54 && f[12] == 0x08 && f[13] == 0x00 && f[14] == 0x45 && f[16] == 0 && f[17] == 40 &&
+           // [비트] TCP 머리말 길이(위 4비트, 4바이트 단위)가 5 = 20바이트이고, 플래그가 0x10(ACK) 하나뿐인지 본다
            f[23] == 6 && (f[46] >> 4) == 5 && f[47] == 0x10;
 }
 
+/**
+ *  커널이 가상 랜카드로 보내는 프레임을 큐에 넣기
+ *
+ *  기능   : 앞 칸이 아직 나가지 않은 같은 연결의 순수 ACK이면 새 ACK로 덮어쓴다. 무선이 느릴 때 ACK가 큐를 채우지 않게 하려는 것이다.
+ *  입력   : buf (char*) - 보낼 프레임
+ *           len (unsigned) - 프레임 길이
+ *  반환   : unsigned - 넣은 바이트 수. 큐가 가득 찼으면 0
+ *  콜스택 : net_send() → netdev_write() → jg_tap_write_cb()  (꺼내는 쪽은 앱의 w32_JG_NetTapTxPop())
+ *  호출하는 곳 : w32_JG_NetTapRegister()(주소를 넘김)
+ *  호출하는 함수 : LockForSpinLock(), jg_tap_pure_ack(), memcmp(), memcpy(), UnlockForSpinLock(), GetTickCount()
+ */
 static unsigned jg_tap_write_cb(char* buf, unsigned len)
 {
     if (!buf || len == 0 || len > JG_TAP_MTU_BUF || !gs_tapTxRing) return 0;
@@ -3769,6 +7080,7 @@ static unsigned jg_tap_write_cb(char* buf, unsigned len)
         const BYTE *n = (const BYTE*)buf, *o = last->data;
         if (jg_tap_pure_ack(o, last->len) && memcmp(n, o, 12) == 0 && memcmp(n + 26, o + 26, 12) == 0)
         {
+            // [비트] 네트워크 순서(큰 자리부터)로 온 4바이트를 합쳐 ACK 번호를 만든다
             DWORD an = ((DWORD)n[42] << 24) | ((DWORD)n[43] << 16) | ((DWORD)n[44] << 8) | n[45];
             DWORD ao = ((DWORD)o[42] << 24) | ((DWORD)o[43] << 16) | ((DWORD)o[44] << 8) | o[45];
             if ((int)(an - ao) > 0)     /* equal ones report a loss and have to stay */
@@ -3801,6 +7113,20 @@ static unsigned jg_tap_write_cb(char* buf, unsigned len)
     return len;
 }
 
+/**
+ *  앱이 움직이는 가상 랜카드를 네트워크에 등록하기
+ *
+ *  기능   : wifimgr.exe나 usbrndis처럼 앱 안에 드라이버가 있는 장치가 쓴다. 커널이 보내는 프레임은 TxPop으로 가져가고, 받은 프레임은
+ *           Rx로 넣는다.
+ *  입력   : mac6 (const BYTE*) - 랜카드의 주소. NULL이거나 모두 0이면 정해진 주소를 쓴다
+ *           reqName (const char*) - 바라는 이름
+ *           outNameCap (DWORD) - outIfName의 크기
+ *  출력   : outIfName (char*) - 정해진 장치 이름
+ *  반환   : int - 성공하면 1
+ *  콜스택 : Win32 앱 → [gs_vWin32Exports] w32_JG_NetTapRegister()
+ *  등록된 표 : gs_vWin32Exports
+ *  호출하는 함수 : InitializeSpinLock(), AllocateMemory(), memset(), memcpy(), netdev_create(), jg_tap_read_stub()(주소를 넘김), jg_tap_write_cb()(주소를 넘김), k_strncpy()
+ */
 static int WIN32_ABI w32_JG_NetTapRegister(const BYTE* mac6, const char* reqName, char* outIfName, DWORD outNameCap)
 {
     if (!gs_tapLockInit) { InitializeSpinLock(&gs_tapLock); gs_tapLockInit = 1; }
@@ -3812,6 +7138,7 @@ static int WIN32_ABI w32_JG_NetTapRegister(const BYTE* mac6, const char* reqName
     }
 
     mac_addr_t mac = { 0x02, 0x4A, 0x47, 0x88, 0x12, 0xB2 };
+    // [비트] 6바이트를 모두 OR해서 하나라도 0이 아니면 주소를 받은 것이다
     if (mac6 && (mac6[0] | mac6[1] | mac6[2] | mac6[3] | mac6[4] | mac6[5]))
         memcpy(mac, mac6, 6);
 
@@ -3834,12 +7161,33 @@ static int WIN32_ABI w32_JG_NetTapRegister(const BYTE* mac6, const char* reqName
     return 1;
 }
 
+/**
+ *  앱이 받은 이더넷 프레임을 커널 네트워크에 넣기
+ *
+ *  입력   : frame (const void*) - 이더넷 프레임
+ *           len (DWORD) - 길이
+ *  반환   : int - 넣었으면 1
+ *  콜스택 : Win32 앱 → [gs_vWin32Exports] w32_JG_NetTapRx()
+ *  등록된 표 : gs_vWin32Exports
+ *  호출하는 함수 : netdev_rx_add_queue()
+ */
 static int WIN32_ABI w32_JG_NetTapRx(const void* frame, DWORD len)
 {
     if (!gs_tapDev || !frame || len < 14 || len > 1600) return 0;
     return netdev_rx_add_queue(gs_tapDev, (char*)frame, len) ? 1 : 0;
 }
 
+/**
+ *  커널이 보내려는 프레임 하나를 앱이 꺼내기
+ *
+ *  기능   : 2초 넘게 밀린 프레임은 쓸모가 없으므로 버린다.
+ *  입력   : maxLen (DWORD) - outBuf의 크기
+ *  출력   : outBuf (void*) - 결과를 받을 배열
+ *  반환   : int - 프레임 길이. 없으면 0
+ *  콜스택 : Win32 앱 → [gs_vWin32Exports] w32_JG_NetTapTxPop()
+ *  등록된 표 : gs_vWin32Exports
+ *  호출하는 함수 : LockForSpinLock(), GetTickCount(), memcpy(), UnlockForSpinLock()
+ */
 static int WIN32_ABI w32_JG_NetTapTxPop(void* outBuf, DWORD maxLen)
 {
     if (!gs_tapTxRing || !outBuf || maxLen == 0) return 0;
@@ -3862,6 +7210,15 @@ static int WIN32_ABI w32_JG_NetTapTxPop(void* outBuf, DWORD maxLen)
     return outLen;
 }
 
+/**
+ *  이름으로 네트워크 장치 찾기
+ *
+ *  입력   : ifName (const char*) - 네트워크 장치 이름(비어 있으면 기본 장치)
+ *  반환   : netif_t* - 장치. 없으면 기본 장치
+ *  콜스택 : Win32 앱 → [gs_vWin32Exports] w32_JG_NetGetIfInfo() → jg_find_netif_or_default()
+ *  호출하는 곳 : w32_JG_NetGetIfInfo(), w32_JG_NetRunDhcp(), w32_JG_GetSystemStats()
+ *  호출하는 함수 : netif_findbyname(), netif_get_default()
+ */
 static netif_t* jg_find_netif_or_default(const char* ifName)
 {
     if (ifName && ifName[0])
@@ -3872,6 +7229,16 @@ static netif_t* jg_find_netif_or_default(const char* ifName)
     return netif_get_default();
 }
 
+/**
+ *  네트워크 장치의 주소와 통계를 앱용 구조체에 채우기
+ *
+ *  입력   : nf (netif_t*) - 네트워크 장치
+ *  출력   : out (JG_NET_IF_INFO*) - 이름, MAC, IP, 게이트웨이, DNS, 주고받은 양, 연결 상태
+ *  반환   : 없음
+ *  콜스택 : Win32 앱 → [gs_vWin32Exports] w32_JG_NetGetIfInfo() → jg_fill_netif_info()
+ *  호출하는 곳 : w32_JG_NetGetIfInfo(), w32_JG_NetRunDhcp()
+ *  호출하는 함수 : memset(), k_strncpy(), memcpy(), rtl8169_isAvailable(), rtl8169_isLinkUp(), strcmp(), dns_addr_get(), dns_addr2_get()
+ */
 static void jg_fill_netif_info(netif_t* nf, JG_NET_IF_INFO* out)
 {
     memset(out, 0, sizeof(*out));
@@ -3891,6 +7258,16 @@ static void jg_fill_netif_info(netif_t* nf, JG_NET_IF_INFO* out)
     out->txBytes = (DWORD)nf->dev->info_tx;
 }
 
+/**
+ *  네트워크 장치의 정보 얻기
+ *
+ *  입력   : ifName (const char*) - 네트워크 장치 이름(비어 있으면 기본 장치)
+ *  출력   : outInfo (JG_NET_IF_INFO*) - 네트워크 장치의 정보
+ *  반환   : int - 장치가 있으면 1
+ *  콜스택 : Win32 앱 → [gs_vWin32Exports] w32_JG_NetGetIfInfo()
+ *  등록된 표 : gs_vWin32Exports
+ *  호출하는 함수 : jg_find_netif_or_default(), memset(), jg_fill_netif_info()
+ */
 static int WIN32_ABI w32_JG_NetGetIfInfo(const char* ifName, JG_NET_IF_INFO* outInfo)
 {
     if (!outInfo) return 0;
@@ -3900,6 +7277,16 @@ static int WIN32_ABI w32_JG_NetGetIfInfo(const char* ifName, JG_NET_IF_INFO* out
     return 1;
 }
 
+/**
+ *  DHCP로 IP 주소 다시 받기
+ *
+ *  입력   : ifName (const char*) - 네트워크 장치 이름(비어 있으면 기본 장치)
+ *  출력   : outInfo (JG_NET_IF_INFO*) - 네트워크 장치의 정보
+ *  반환   : int - 받았으면 1
+ *  콜스택 : Win32 앱 → [gs_vWin32Exports] w32_JG_NetRunDhcp()
+ *  등록된 표 : gs_vWin32Exports
+ *  호출하는 함수 : jg_find_netif_or_default(), dhcp_config_if(), jg_fill_netif_info()
+ */
 static int WIN32_ABI w32_JG_NetRunDhcp(const char* ifName, JG_NET_IF_INFO* outInfo)
 {
     netif_t* nf = jg_find_netif_or_default(ifName);
@@ -3909,6 +7296,17 @@ static int WIN32_ABI w32_JG_NetRunDhcp(const char* ifName, JG_NET_IF_INFO* outIn
     return (ok == 0) ? 1 : 0;
 }
 
+/**
+ *  소리 크기 얻기
+ *
+ *  입력   : 없음
+ *  출력   : outVol (int*) - 0~100
+ *           outMuted (int*) - 1이면 음소거
+ *  반환   : int - 항상 1
+ *  콜스택 : Win32 앱 → [gs_vWin32Exports] w32_JG_GetAudioVolume()
+ *  등록된 표 : gs_vWin32Exports
+ *  호출하는 함수 : HDA_GetVolume(), HDA_IsMuted()
+ */
 static int WIN32_ABI w32_JG_GetAudioVolume(int* outVol, int* outMuted)
 {
     if (outVol)   *outVol   = HDA_GetVolume();
@@ -3916,6 +7314,16 @@ static int WIN32_ABI w32_JG_GetAudioVolume(int* outVol, int* outMuted)
     return 1;
 }
 
+/**
+ *  소리 크기 바꾸기
+ *
+ *  입력   : vol (int) - 0~100. 범위 밖이면 바꾸지 않는다
+ *           muted (int) - 0 소리 켜기, 1 음소거, 그 밖의 값은 그대로
+ *  반환   : int - 항상 1
+ *  콜스택 : Win32 앱 → [gs_vWin32Exports] w32_JG_SetAudioVolume()
+ *  등록된 표 : gs_vWin32Exports
+ *  호출하는 함수 : HDA_SetVolume(), HDA_SetMute()
+ */
 static int WIN32_ABI w32_JG_SetAudioVolume(int vol, int muted)
 {
     if (vol >= 0 && vol <= 100) HDA_SetVolume(vol);
@@ -3924,16 +7332,45 @@ static int WIN32_ABI w32_JG_SetAudioVolume(int vol, int muted)
     return 1;
 }
 
+/**
+ *  바탕화면 종류 얻기
+ *
+ *  입력   : 없음
+ *  반환   : int - 종류 번호
+ *  콜스택 : Win32 앱 → [gs_vWin32Exports] w32_JG_GetWallpaperStyle()
+ *  등록된 표 : gs_vWin32Exports
+ *  호출하는 함수 : GetDesktopWallpaperStyle()
+ */
 static int WIN32_ABI w32_JG_GetWallpaperStyle(void)
 {
     return GetDesktopWallpaperStyle();
 }
 
+/**
+ *  바탕화면 종류 바꾸기
+ *
+ *  입력   : style (int) - 종류 번호
+ *  반환   : int - 바꿨으면 1
+ *  콜스택 : Win32 앱 → [gs_vWin32Exports] w32_JG_SetWallpaperStyle()
+ *  등록된 표 : gs_vWin32Exports
+ *  호출하는 함수 : SetDesktopWallpaperStyle()
+ */
 static int WIN32_ABI w32_JG_SetWallpaperStyle(int style)
 {
     return SetDesktopWallpaperStyle(style) ? 1 : 0;
 }
 
+/**
+ *  그림을 바탕화면으로 하기
+ *
+ *  입력   : bgra (const DWORD*) - 픽셀(0xAARRGGBB)
+ *           width (int) - 너비
+ *           height (int) - 높이
+ *  반환   : int - 바꿨으면 1
+ *  콜스택 : Win32 앱 → [gs_vWin32Exports] w32_JG_SetWallpaperPixels()
+ *  등록된 표 : gs_vWin32Exports
+ *  호출하는 함수 : SetDesktopWallpaperPixels()
+ */
 static int WIN32_ABI w32_JG_SetWallpaperPixels(const DWORD* bgra, int width, int height)
 {
     return SetDesktopWallpaperPixels(bgra, width, height) ? 1 : 0;
@@ -3970,6 +7407,17 @@ typedef struct {
     QWORD memSize;
 } JG_TASK_INFO;
 
+/**
+ *  작업 관리자용 시스템 상태 얻기
+ *
+ *  기능   : 모든 코어의 사용률 평균, 태스크 수, 메모리, 네트워크, 소리, 한글 입력 상태를 한 번에 채운다.
+ *  입력   : 없음
+ *  출력   : out (JG_SYS_STATS*) - 시스템 상태
+ *  반환   : int - 성공하면 1
+ *  콜스택 : Win32 앱 → [gs_vWin32Exports] w32_JG_GetSystemStats()
+ *  등록된 표 : gs_vWin32Exports
+ *  호출하는 함수 : memset(), GetOnlineProcessorCount(), GetProcessorLoad(), GetTaskCount(), GetTickCount(), GetDynamicMemoryInformation(), GetHighMemoryInformation(), jg_find_netif_or_default(), k_strncpy(), HDA_GetVolume() 외 2개
+ */
 static int WIN32_ABI w32_JG_GetSystemStats(JG_SYS_STATS* out)
 {
     if (!out) return 0;
@@ -4014,6 +7462,16 @@ static int WIN32_ABI w32_JG_GetSystemStats(JG_SYS_STATS* out)
     return 1;
 }
 
+/**
+ *  태스크 목록 얻기
+ *
+ *  입력   : maxCount (int) - outBuf에 담을 수 있는 최대 개수
+ *  출력   : outBuf (JG_TASK_INFO*) - 결과를 받을 배열
+ *  반환   : int - 태스크 수
+ *  콜스택 : Win32 앱 → [gs_vWin32Exports] w32_JG_EnumTasks()
+ *  등록된 표 : gs_vWin32Exports
+ *  호출하는 함수 : w32_current_task_id(), GetTCBInTCBPool()
+ */
 static int WIN32_ABI w32_JG_EnumTasks(JG_TASK_INFO* outBuf, int maxCount)
 {
     if (!outBuf || maxCount <= 0) return 0;
@@ -4023,6 +7481,7 @@ static int WIN32_ABI w32_JG_EnumTasks(JG_TASK_INFO* outBuf, int maxCount)
     {
         TCB* t = GetTCBInTCBPool(i);
         if (!t || t->stLink.qwID == 0) continue;
+        // [비트] ID의 위 32비트는 자리를 다시 쓸 때마다 느는 번호다. 0이면 비어 있는 TCB다
         if ((t->stLink.qwID >> 32) == 0) continue;
         JG_TASK_INFO* dst = &outBuf[cnt++];
         dst->taskId    = t->stLink.qwID;
@@ -4036,6 +7495,16 @@ static int WIN32_ABI w32_JG_EnumTasks(JG_TASK_INFO* outBuf, int maxCount)
     return cnt;
 }
 
+/**
+ *  태스크 끝내기
+ *
+ *  기능   : Windows 프로그램에 속한 태스크이면 프로그램 전체를 끝내고, 아니면 그 태스크만 끝낸다. 자기 자신은 끝낼 수 없다.
+ *  입력   : taskId (QWORD) - 태스크 ID
+ *  반환   : int - 끝냈으면 1
+ *  콜스택 : Win32 앱 → [gs_vWin32Exports] w32_JG_KillTask()
+ *  등록된 표 : gs_vWin32Exports
+ *  호출하는 함수 : w32_current_task_id(), Win32_KillProcessOfTask(), EndTaskSafely()
+ */
 static int WIN32_ABI w32_JG_KillTask(QWORD taskId)
 {
     if (taskId == 0 || taskId == w32_current_task_id()) return 0;
@@ -4043,6 +7512,17 @@ static int WIN32_ABI w32_JG_KillTask(QWORD taskId)
     return EndTaskSafely(taskId) ? 1 : 0;
 }
 
+/**
+ *  메모리에 있는 디버그 로그의 끝부분 얻기
+ *
+ *  입력   : cap (DWORD) - 결과 버퍼의 크기
+ *  출력   : outBuf (char*) - 로그 글
+ *           outLen (DWORD*) - 글의 길이
+ *  반환   : int - 성공하면 1
+ *  콜스택 : Win32 앱 → [gs_vWin32Exports] w32_JG_ReadDebugLog()
+ *  등록된 표 : gs_vWin32Exports
+ *  호출하는 함수 : DebugLog_CopyTail()
+ */
 static int WIN32_ABI w32_JG_ReadDebugLog(char* outBuf, DWORD cap, DWORD* outLen)
 {
     if (!outBuf || cap == 0) return 0;
@@ -4051,7 +7531,16 @@ static int WIN32_ABI w32_JG_ReadDebugLog(char* outBuf, DWORD cap, DWORD* outLen)
     return 1;
 }
 
-// One line of a program for JGOSDBG.LOG
+/**
+ *  앱의 글 한 줄을 JGOSDBG.LOG에 남기기
+ *
+ *  입력   : tag (const char*) - 앞에 붙일 이름
+ *           text (const char*) - 글자
+ *  반환   : 없음
+ *  콜스택 : Win32 앱 → [gs_vWin32Exports] w32_JG_WriteDebugLog()
+ *  등록된 표 : gs_vWin32Exports
+ *  호출하는 함수 : k_strncpy(), DebugLog_Write()
+ */
 static void WIN32_ABI w32_JG_WriteDebugLog(const char* tag, const char* text)
 {
     char name[16], line[320];
@@ -4061,7 +7550,25 @@ static void WIN32_ABI w32_JG_WriteDebugLog(const char* tag, const char* text)
     DebugLog_Write(name, "%s", line);
 }
 
+/**
+ *  지금 한글 입력 상태인지 묻기
+ *
+ *  입력   : 없음
+ *  반환   : int - 한글이면 1, 영문이면 0
+ *  콜스택 : Win32 앱 → [gs_vWin32Exports] w32_JG_ImeIsKorean()
+ *  등록된 표 : gs_vWin32Exports
+ *  호출하는 함수 : HangulIME_IsKorean()
+ */
 static int WIN32_ABI w32_JG_ImeIsKorean(void) { return HangulIME_IsKorean() ? 1 : 0; }
+/**
+ *  한글/영문 입력 바꾸기
+ *
+ *  입력   : 없음
+ *  반환   : int - 바꾼 뒤 한글이면 1
+ *  콜스택 : Win32 앱 → [gs_vWin32Exports] w32_JG_ImeToggle()
+ *  등록된 표 : gs_vWin32Exports
+ *  호출하는 함수 : HangulIME_Toggle()
+ */
 static int WIN32_ABI w32_JG_ImeToggle(void)   { return HangulIME_Toggle() ? 1 : 0; }
 
 /* ============================================================================
@@ -4082,6 +7589,19 @@ typedef struct {
 } JG_IOCP_PORT;
 static JG_IOCP_PORT gs_iocpPorts[JG_IOCP_MAX_PORTS];
 
+/**
+ *  비동기 입출력 완료 포트(IOCP) 만들기
+ *
+ *  기능   : 커널 표의 것은 아주 단순해서 파일이나 소켓을 묶지 않는다(손으로 넣은 것만 돌려준다). 서버 프로그램은 jgrt.dll의 것을 쓴다.
+ *  입력   : fileH (W32_HANDLE) - 묶을 파일이나 소켓 (받기만 하고 쓰지 않는다)
+ *           existingPort (W32_HANDLE) - 이미 있는 포트. 있으면 그대로 돌려준다
+ *           compKey (QWORD) - 구분 값 (받기만 하고 쓰지 않는다)
+ *           maxConc (DWORD) - 동시에 깨울 스레드 수 (받기만 하고 쓰지 않는다)
+ *  반환   : W32_HANDLE - 포트 핸들(0x9A00~). 자리가 없으면 NULL
+ *  콜스택 : Win32 앱 → [gs_vWin32Exports] w32_CreateIoCompletionPort()
+ *  등록된 표 : gs_vWin32Exports
+ *  호출하는 함수 : memset()
+ */
 static W32_HANDLE WIN32_ABI w32_CreateIoCompletionPort(W32_HANDLE fileH, W32_HANDLE existingPort,
                                                        QWORD compKey, DWORD maxConc)
 {
@@ -4099,6 +7619,17 @@ static W32_HANDLE WIN32_ABI w32_CreateIoCompletionPort(W32_HANDLE fileH, W32_HAN
     return NULL;
 }
 
+/**
+ *  완료 포트에 항목 하나 넣기
+ *
+ *  입력   : port (W32_HANDLE) - IOCP 핸들
+ *           bytes (DWORD) - 바이트 수
+ *           key (QWORD) - 구분 값
+ *           ov (void*) - 비동기 입출력 정보(OVERLAPPED)
+ *  반환   : W32_BOOL - 넣었으면 1. 가득 찼으면 0
+ *  콜스택 : Win32 앱 → [gs_vWin32Exports] w32_PostQueuedCompletionStatus()
+ *  등록된 표 : gs_vWin32Exports
+ */
 static W32_BOOL WIN32_ABI w32_PostQueuedCompletionStatus(W32_HANDLE port, DWORD bytes, QWORD key, void* ov)
 {
     QWORD v = (QWORD)port;
@@ -4120,6 +7651,20 @@ static W32_BOOL WIN32_ABI w32_PostQueuedCompletionStatus(W32_HANDLE port, DWORD 
     return ok;
 }
 
+/**
+ *  완료 포트에서 항목 하나 꺼내기
+ *
+ *  기능   : 없으면 1밀리초씩 쉬면서 기다린다.
+ *  입력   : port (W32_HANDLE) - IOCP 핸들
+ *           ms (DWORD) - 기다릴 시간(밀리초). 0xFFFFFFFF이면 끝없이 기다린다
+ *  출력   : lpBytes (DWORD*) - 바이트 수
+ *           lpKey (QWORD*) - 구분 값
+ *           lpOv (void**) - 넣을 때 준 OVERLAPPED
+ *  반환   : W32_BOOL - 꺼냈으면 1, 시간이 지났으면 0
+ *  콜스택 : Win32 앱 → [gs_vWin32Exports] w32_GetQueuedCompletionStatus()
+ *  등록된 표 : gs_vWin32Exports
+ *  호출하는 함수 : GetTickCount(), Sleep()
+ */
 static W32_BOOL WIN32_ABI w32_GetQueuedCompletionStatus(W32_HANDLE port, DWORD* lpBytes,
                                                         QWORD* lpKey, void** lpOv, DWORD ms)
 {
@@ -4149,6 +7694,16 @@ static W32_BOOL WIN32_ABI w32_GetQueuedCompletionStatus(W32_HANDLE port, DWORD* 
     }
 }
 
+/**
+ *  아직 없는 함수를 대신하는 빈 함수
+ *
+ *  기능   : 표에 없는 이름은 이 함수의 주소를 받는다. Win32_IsMissingImport()가 이 주소를 보고 "없는 함수"임을 안다.
+ *  입력   : 없음
+ *  반환   : QWORD - 항상 0
+ *  콜스택 : Win32 앱 → [gs_vWin32Exports] w32_GetProcAddress() → Win32_ResolveImport() → (콜백) w32_StubUnimplemented()
+ *           또는 32비트 앱 → [gs_vWoW64ApiSigs] h32_GetProcAddress() → wow_module_proc() → wow_get_import() → Win32_ResolveImport() → (콜백) w32_StubUnimplemented()
+ *  호출하는 곳 : Win32_IsMissingImport()(주소를 넘김), Win32_ResolveImportEx()(주소를 넘김), Win32_ResolveImport()(주소를 넘김)
+ */
 static QWORD WIN32_ABI w32_StubUnimplemented(void) { return 0; }
 
 /* ============================================================================
@@ -4176,13 +7731,49 @@ typedef struct {
     DWORD Pad2;
 } W32_MEM_BASIC_INFO;
 
+/**
+ *  연결 목록의 머리를 비우기
+ *
+ *  입력   : 없음
+ *  출력   : listHead (void*) - 목록의 머리(16바이트)
+ *  반환   : 없음
+ *  콜스택 : Win32 앱 → [gs_vWin32Exports] w32_InitializeSListHead()
+ *  등록된 표 : gs_vWin32Exports
+ *  호출하는 함수 : memset()
+ */
 static void WIN32_ABI w32_InitializeSListHead(void* listHead)
 {
     if (listHead) memset(listHead, 0, 16);
 }
+/**
+ *  주소를 알아보기 어렵게 바꾸기
+ *
+ *  입력   : p (void*) - 주소
+ *  반환   : void* - 바꾼 값
+ *  콜스택 : Win32 앱 → [gs_vWin32Exports] w32_EncodePointer()
+ *  등록된 표 : gs_vWin32Exports
+ */
+// [비트] 정해진 값과 XOR한다. 같은 값으로 한 번 더 XOR하면 원래 주소가 된다
 static void* WIN32_ABI w32_EncodePointer(void* p) { return (void*)((QWORD)p ^ 0x5A3C9E712D4B8F01ULL); }
+/**
+ *  EncodePointer로 바꾼 주소를 되돌리기
+ *
+ *  입력   : p (void*) - 바꾼 값
+ *  반환   : void* - 원래 주소
+ *  콜스택 : Win32 앱 → [gs_vWin32Exports] w32_DecodePointer()
+ *  등록된 표 : gs_vWin32Exports
+ */
 static void* WIN32_ABI w32_DecodePointer(void* p) { return (void*)((QWORD)p ^ 0x5A3C9E712D4B8F01ULL); }
 
+/**
+ *  파이버별 저장소(FLS) 칸 하나 얻기
+ *
+ *  입력   : cb (void*) - 칸을 돌려줄 때 부를 함수
+ *  반환   : DWORD - 칸 번호. 자리가 없으면 0xFFFFFFFF
+ *  콜스택 : Win32 앱 → [gs_vWin32Exports] w32_FlsAlloc()
+ *  등록된 표 : gs_vWin32Exports
+ *  호출하는 함수 : Win32_GetCurrentProcess()
+ */
 static DWORD WIN32_ABI w32_FlsAlloc(void* cb)
 {
     WIN32_PROCESS* p = Win32_GetCurrentProcess();
@@ -4199,12 +7790,31 @@ static DWORD WIN32_ABI w32_FlsAlloc(void* cb)
     }
     return 0xFFFFFFFFU;
 }
+/**
+ *  FLS 칸의 값 읽기
+ *
+ *  입력   : idx (DWORD) - 칸 번호
+ *  반환   : void* - 저장한 값. 얻지 않은 칸이면 NULL
+ *  콜스택 : Win32 앱 → [gs_vWin32Exports] w32_FlsGetValue()
+ *  등록된 표 : gs_vWin32Exports
+ *  호출하는 함수 : Win32_GetCurrentProcess()
+ */
 static void* WIN32_ABI w32_FlsGetValue(DWORD idx)
 {
     WIN32_PROCESS* p = Win32_GetCurrentProcess();
     if (!p || idx >= WIN32_MAX_TLS || !p->flsUsed[idx]) return NULL;
     return p->flsValues[idx];
 }
+/**
+ *  FLS 칸에 값 쓰기
+ *
+ *  입력   : idx (DWORD) - 칸 번호
+ *           val (void*) - 저장할 값
+ *  반환   : W32_BOOL - 성공하면 1, 실패하면 0
+ *  콜스택 : Win32 앱 → [gs_vWin32Exports] w32_FlsSetValue()
+ *  등록된 표 : gs_vWin32Exports
+ *  호출하는 함수 : Win32_GetCurrentProcess()
+ */
 static W32_BOOL WIN32_ABI w32_FlsSetValue(DWORD idx, void* val)
 {
     WIN32_PROCESS* p = Win32_GetCurrentProcess();
@@ -4212,6 +7822,15 @@ static W32_BOOL WIN32_ABI w32_FlsSetValue(DWORD idx, void* val)
     p->flsValues[idx] = val;
     return 1;
 }
+/**
+ *  FLS 칸 돌려주기. 값이 있으면 등록된 함수를 부른다
+ *
+ *  입력   : idx (DWORD) - 칸 번호
+ *  반환   : W32_BOOL - 성공하면 1, 실패하면 0
+ *  콜스택 : Win32 앱 → [gs_vWin32Exports] w32_FlsFree()
+ *  등록된 표 : gs_vWin32Exports
+ *  호출하는 함수 : Win32_GetCurrentProcess()
+ */
 static W32_BOOL WIN32_ABI w32_FlsFree(DWORD idx)
 {
     WIN32_PROCESS* p = Win32_GetCurrentProcess();
@@ -4227,10 +7846,29 @@ static W32_BOOL WIN32_ABI w32_FlsFree(DWORD idx)
     return 1;
 }
 
+/**
+ *  SRW 잠금 준비
+ *
+ *  입력   : lock (volatile QWORD*) - SRW 잠금 변수
+ *  반환   : 없음
+ *  콜스택 : Win32 앱 → [gs_vWin32Exports] w32_InitializeSRWLock()
+ *  등록된 표 : gs_vWin32Exports
+ */
 static void WIN32_ABI w32_InitializeSRWLock(volatile QWORD* lock)
 {
     if (lock) *lock = 0ULL;
 }
+/**
+ *  SRW 잠금을 혼자 쓰도록 잡기
+ *
+ *  기능   : 처음 256번은 PAUSE로 짧게 기다리고, 그다음부터는 CPU를 넘긴다. 같은 스레드가 두 번 잡으면 영원히 멈춘다(Windows와 같다).
+ *  입력   : lock (volatile QWORD*) - SRW 잠금 변수
+ *  반환   : 없음
+ *  콜스택 : Win32 앱 → [gs_vWin32Exports] w32_AcquireSRWLockExclusive()
+ *  등록된 표 : gs_vWin32Exports
+ *  호출하는 곳 : w32_AcquireSRWLockShared(), w32_SleepConditionVariableSRW()
+ *  호출하는 함수 : Schedule()
+ */
 static void WIN32_ABI w32_AcquireSRWLockExclusive(volatile QWORD* lock)
 {
     if (!lock) return;
@@ -4241,32 +7879,104 @@ static void WIN32_ABI w32_AcquireSRWLockExclusive(volatile QWORD* lock)
         else Schedule();
     }
 }
+/**
+ *  SRW 잠금을 기다리지 않고 잡아 보기
+ *
+ *  입력   : lock (volatile QWORD*) - SRW 잠금 변수
+ *  반환   : W32_BOOL - 잡았으면 1
+ *  콜스택 : Win32 앱 → [gs_vWin32Exports] w32_TryAcquireSRWLockExclusive()
+ *  등록된 표 : gs_vWin32Exports
+ */
 static W32_BOOL WIN32_ABI w32_TryAcquireSRWLockExclusive(volatile QWORD* lock)
 {
     if (!lock) return 0;
     return (__sync_lock_test_and_set(lock, 1ULL) == 0ULL) ? 1 : 0;
 }
+/**
+ *  SRW 잠금 놓기
+ *
+ *  입력   : lock (volatile QWORD*) - SRW 잠금 변수
+ *  반환   : 없음
+ *  콜스택 : Win32 앱 → [gs_vWin32Exports] w32_ReleaseSRWLockExclusive()
+ *  등록된 표 : gs_vWin32Exports
+ *  호출하는 곳 : w32_ReleaseSRWLockShared(), w32_SleepConditionVariableSRW()
+ */
 static void WIN32_ABI w32_ReleaseSRWLockExclusive(volatile QWORD* lock)
 {
     if (lock) __sync_lock_release(lock);
 }
+/**
+ *  SRW 잠금을 함께 읽도록 잡기. 여기서는 혼자 쓰는 것과 같다
+ *
+ *  입력   : lock (volatile QWORD*) - SRW 잠금 변수
+ *  반환   : 없음
+ *  콜스택 : Win32 앱 → [gs_vWin32Exports] w32_AcquireSRWLockShared()
+ *  등록된 표 : gs_vWin32Exports
+ *  호출하는 함수 : w32_AcquireSRWLockExclusive()
+ */
 static void WIN32_ABI w32_AcquireSRWLockShared(volatile QWORD* lock)
 { w32_AcquireSRWLockExclusive(lock); }
+/**
+ *  함께 읽는 잠금 놓기
+ *
+ *  입력   : lock (volatile QWORD*) - SRW 잠금 변수
+ *  반환   : 없음
+ *  콜스택 : Win32 앱 → [gs_vWin32Exports] w32_ReleaseSRWLockShared()
+ *  등록된 표 : gs_vWin32Exports
+ *  호출하는 함수 : w32_ReleaseSRWLockExclusive()
+ */
 static void WIN32_ABI w32_ReleaseSRWLockShared(volatile QWORD* lock)
 { w32_ReleaseSRWLockExclusive(lock); }
 
+/**
+ *  조건 변수 준비
+ *
+ *  입력   : cv (volatile QWORD*) - 조건 변수
+ *  반환   : 없음
+ *  콜스택 : Win32 앱 → [gs_vWin32Exports] w32_InitializeConditionVariable()
+ *  등록된 표 : gs_vWin32Exports
+ */
 static void WIN32_ABI w32_InitializeConditionVariable(volatile QWORD* cv)
 {
     if (cv) *cv = 0ULL;
 }
+/**
+ *  조건 변수에서 기다리는 스레드 깨우기
+ *
+ *  기능   : 변수의 값을 하나 늘린다. 기다리는 쪽은 값이 바뀐 것을 보고 깨어나므로, 하나만 깨우라는 호출도 모두 깨운다.
+ *  입력   : cv (volatile QWORD*) - 조건 변수
+ *  반환   : 없음
+ *  콜스택 : Win32 앱 → [gs_vWin32Exports] w32_WakeConditionVariable()
+ *  등록된 표 : gs_vWin32Exports
+ */
 static void WIN32_ABI w32_WakeConditionVariable(volatile QWORD* cv)
 {
     if (cv) __atomic_add_fetch(cv, 1ULL, __ATOMIC_SEQ_CST);
 }
+/**
+ *  조건 변수에서 기다리는 모든 스레드 깨우기
+ *
+ *  입력   : cv (volatile QWORD*) - 조건 변수
+ *  반환   : 없음
+ *  콜스택 : Win32 앱 → [gs_vWin32Exports] w32_WakeAllConditionVariable()
+ *  등록된 표 : gs_vWin32Exports
+ */
 static void WIN32_ABI w32_WakeAllConditionVariable(volatile QWORD* cv)
 {
     if (cv) __atomic_add_fetch(cv, 1ULL, __ATOMIC_SEQ_CST);
 }
+/**
+ *  잠금을 놓고 조건 변수의 신호를 기다린 뒤 다시 잡기
+ *
+ *  입력   : cv (volatile QWORD*) - 조건 변수
+ *           lock (volatile QWORD*) - SRW 잠금 변수
+ *           ms (DWORD) - 기다릴 시간(밀리초). 0xFFFFFFFF이면 끝없이 기다린다
+ *           flags (DWORD) - 옵션 비트 (받기만 하고 쓰지 않는다)
+ *  반환   : W32_BOOL - 신호를 받았으면 1, 시간이 지났으면 0
+ *  콜스택 : Win32 앱 → [gs_vWin32Exports] w32_SleepConditionVariableSRW()
+ *  등록된 표 : gs_vWin32Exports
+ *  호출하는 함수 : w32_ReleaseSRWLockExclusive(), GetTickCount(), Sleep(), w32_AcquireSRWLockExclusive()
+ */
 static W32_BOOL WIN32_ABI w32_SleepConditionVariableSRW(volatile QWORD* cv, volatile QWORD* lock,
                                                       DWORD ms, DWORD flags)
 {
@@ -4284,6 +7994,20 @@ static W32_BOOL WIN32_ABI w32_SleepConditionVariableSRW(volatile QWORD* cv, vola
     w32_AcquireSRWLockExclusive(lock);
     return ok;
 }
+/**
+ *  한 번만 할 준비를 시작해도 되는지 묻기
+ *
+ *  기능   : 변수의 값 : 0 아직, 1 누가 하는 중(기다린다), 비트 1이 켜짐 = 끝남(나머지 비트는 저장한 주소).
+ *  입력   : once (volatile QWORD*) - 한 번만 실행 변수
+ *           flags (DWORD) - 옵션 비트 (받기만 하고 쓰지 않는다)
+ *  출력   : once (volatile QWORD*) - 한 번만 실행 변수
+ *           pending (W32_BOOL*) - 1이면 부른 쪽이 준비를 해야 하고, 0이면 이미 끝났다
+ *           ctx (void**) - 끝났을 때 저장된 주소(NULL 가능)
+ *  반환   : W32_BOOL - 성공하면 1, 실패하면 0
+ *  콜스택 : Win32 앱 → [gs_vWin32Exports] w32_InitOnceBeginInitialize()
+ *  등록된 표 : gs_vWin32Exports
+ *  호출하는 함수 : Sleep()
+ */
 static W32_BOOL WIN32_ABI w32_InitOnceBeginInitialize(volatile QWORD* once, DWORD flags, W32_BOOL* pending, void** ctx)
 {
     (void)flags;
@@ -4291,19 +8015,40 @@ static W32_BOOL WIN32_ABI w32_InitOnceBeginInitialize(volatile QWORD* once, DWOR
     while (1)
     {
         QWORD v = __atomic_load_n(once, __ATOMIC_ACQUIRE);
+        // [비트] 비트 1이 켜져 있으면 준비가 끝난 것이다. 아래 2비트를 지우면 저장한 주소가 나온다
         if (v & 2ULL) { *pending = 0; if (ctx) *ctx = (void*)(v & ~3ULL); return 1; }
         if (__sync_bool_compare_and_swap(once, 0ULL, 1ULL)) { *pending = 1; return 1; }
         Sleep(1);
     }
 }
+/**
+ *  한 번만 할 준비가 끝났다고 알리기
+ *
+ *  입력   : once (volatile QWORD*) - 한 번만 실행 변수
+ *           flags (DWORD) - 옵션 비트 (받기만 하고 쓰지 않는다)
+ *           ctx (void*) - 함께 저장할 주소
+ *  출력   : once (volatile QWORD*) - 한 번만 실행 변수
+ *  반환   : W32_BOOL - 성공하면 1, 실패하면 0
+ *  콜스택 : Win32 앱 → [gs_vWin32Exports] w32_InitOnceComplete()
+ *  등록된 표 : gs_vWin32Exports
+ */
 static W32_BOOL WIN32_ABI w32_InitOnceComplete(volatile QWORD* once, DWORD flags, void* ctx)
 {
     (void)flags;
     if (!once) return 0;
+    // [비트] 주소의 아래 2비트를 지우고 비트 1(끝남)을 켜서 저장한다
     __atomic_store_n(once, ((QWORD)ctx & ~3ULL) | 2ULL, __ATOMIC_RELEASE);
     return 1;
 }
 
+/**
+ *  CPU 기능이 있는지 묻기
+ *
+ *  입력   : feat (DWORD) - 기능 번호(예: 10 = SSE2)
+ *  반환   : W32_BOOL - x86-64에 늘 있는 기능이면 1, 아니면 0
+ *  콜스택 : Win32 앱 → [gs_vWin32Exports] w32_IsProcessorFeaturePresent()
+ *  등록된 표 : gs_vWin32Exports
+ */
 static W32_BOOL WIN32_ABI w32_IsProcessorFeaturePresent(DWORD feat)
 {
     if (feat == 2 || feat == 6 || feat == 8 || feat == 10 || feat == 12 ||
@@ -4311,6 +8056,16 @@ static W32_BOOL WIN32_ABI w32_IsProcessorFeaturePresent(DWORD feat)
         return 1;
     return 0;
 }
+/**
+ *  시작 정보 얻기(UTF-16). 표준 핸들 3개만 채운다
+ *
+ *  입력   : 없음
+ *  출력   : si (W32_STARTUPINFOW*) - 시작 정보
+ *  반환   : 없음
+ *  콜스택 : Win32 앱 → [gs_vWin32Exports] w32_GetStartupInfoW()
+ *  등록된 표 : gs_vWin32Exports
+ *  호출하는 함수 : memset()
+ */
 static void WIN32_ABI w32_GetStartupInfoW(W32_STARTUPINFOW* si)
 {
     if (!si) return;
@@ -4320,15 +8075,68 @@ static void WIN32_ABI w32_GetStartupInfoW(W32_STARTUPINFOW* si)
     si->hStdOutput = (W32_HANDLE)2;
     si->hStdError = (W32_HANDLE)3;
 }
+/**
+ *  자기 프로그램을 뜻하는 가짜 핸들 얻기
+ *
+ *  입력   : 없음
+ *  반환   : W32_HANDLE - 항상 -1
+ *  콜스택 : Win32 앱 → [gs_vWin32Exports] w32_GetCurrentProcess()
+ *  등록된 표 : gs_vWin32Exports
+ */
 static W32_HANDLE WIN32_ABI w32_GetCurrentProcess(void) { return (W32_HANDLE)(long long)-1; }
+/**
+ *  자기 스레드를 뜻하는 가짜 핸들 얻기
+ *
+ *  입력   : 없음
+ *  반환   : W32_HANDLE - 항상 -2
+ *  콜스택 : Win32 앱 → [gs_vWin32Exports] w32_GetCurrentThread()
+ *  등록된 표 : gs_vWin32Exports
+ */
 static W32_HANDLE WIN32_ABI w32_GetCurrentThread(void) { return (W32_HANDLE)(long long)-2; }
+/**
+ *  프로그램 끝내기. 자기 자신(-1)만 끝낼 수 있다
+ *
+ *  입력   : h (W32_HANDLE) - 핸들
+ *           code (W32_UINT) - 종료 코드
+ *  반환   : W32_BOOL - 항상 1 (늘 성공했다고 답한다)
+ *  콜스택 : Win32 앱 → [gs_vWin32Exports] w32_TerminateProcess()
+ *  등록된 표 : gs_vWin32Exports
+ *  호출하는 함수 : w32_ExitProcess()
+ */
 static W32_BOOL WIN32_ABI w32_TerminateProcess(W32_HANDLE h, W32_UINT code)
 {
     if (h == (W32_HANDLE)(long long)-1) w32_ExitProcess(code);
     return 1;
 }
+/**
+ *  프로그램의 종료 코드 얻기. 항상 0을 준다
+ *
+ *  입력   : h (W32_HANDLE) - 핸들 (받기만 하고 쓰지 않는다)
+ *  출력   : pCode (DWORD*) - 종료 코드
+ *  반환   : W32_BOOL - 항상 1 (늘 성공했다고 답한다)
+ *  콜스택 : Win32 앱 → [gs_vWin32Exports] w32_GetExitCodeProcess()
+ *  등록된 표 : gs_vWin32Exports
+ */
 static W32_BOOL WIN32_ABI w32_GetExitCodeProcess(W32_HANDLE h, DWORD* pCode)
 { (void)h; if (pCode) *pCode = 0; return 1; }
+/**
+ *  새 프로그램 실행하기. 지금은 항상 실패한다(오류 번호 2)
+ *
+ *  입력   : a (const W32_WCHAR*) - 실행 파일 (받기만 하고 쓰지 않는다)
+ *           c (W32_WCHAR*) - 명령줄 (받기만 하고 쓰지 않는다)
+ *           pa (void*) - 프로그램 보안 설정 (받기만 하고 쓰지 않는다)
+ *           ta (void*) - 스레드 보안 설정 (받기만 하고 쓰지 않는다)
+ *           inh (W32_BOOL) - 핸들을 물려줄지 (받기만 하고 쓰지 않는다)
+ *           fl (DWORD) - 옵션 비트 (받기만 하고 쓰지 않는다)
+ *           env (void*) - 환경 변수 (받기만 하고 쓰지 않는다)
+ *           cd (const W32_WCHAR*) - 시작 폴더 (받기만 하고 쓰지 않는다)
+ *           si (void*) - 시작 정보 (받기만 하고 쓰지 않는다)
+ *           pi (void*) - 결과(프로그램과 스레드의 핸들) (받기만 하고 쓰지 않는다)
+ *  반환   : W32_BOOL - 항상 0 (늘 실패 또는 아니라고 답한다)
+ *  콜스택 : Win32 앱 → [gs_vWin32Exports] w32_CreateProcessW()
+ *  등록된 표 : gs_vWin32Exports
+ *  호출하는 함수 : Win32_GetCurrentProcess()
+ */
 static W32_BOOL WIN32_ABI w32_CreateProcessW(const W32_WCHAR* a, W32_WCHAR* c, void* pa, void* ta,
                                              W32_BOOL inh, DWORD fl, void* env, const W32_WCHAR* cd,
                                              void* si, void* pi)
@@ -4338,6 +8146,17 @@ static W32_BOOL WIN32_ABI w32_CreateProcessW(const W32_WCHAR* a, W32_WCHAR* c, v
     if (p) p->dwLastError = 2;
     return 0;
 }
+/**
+ *  올라와 있는 모듈의 핸들 얻기(확장)
+ *
+ *  입력   : fl (DWORD) - 옵션 비트 (받기만 하고 쓰지 않는다)
+ *           nameW (const W32_WCHAR*) - 모듈 이름. NULL이면 프로그램 자신
+ *  출력   : outMod (W32_HMODULE*) - 모듈 핸들
+ *  반환   : W32_BOOL - 있으면 1
+ *  콜스택 : Win32 앱 → [gs_vWin32Exports] w32_GetModuleHandleExW()
+ *  등록된 표 : gs_vWin32Exports
+ *  호출하는 함수 : w32_GetModuleHandleW()
+ */
 static W32_BOOL WIN32_ABI w32_GetModuleHandleExW(DWORD fl, const W32_WCHAR* nameW, W32_HMODULE* outMod)
 {
     (void)fl;
@@ -4345,6 +8164,17 @@ static W32_BOOL WIN32_ABI w32_GetModuleHandleExW(DWORD fl, const W32_WCHAR* name
     *outMod = w32_GetModuleHandleW(nameW);
     return (*outMod != NULL) ? 1 : 0;
 }
+/**
+ *  실행 파일의 경로 얻기(UTF-16)
+ *
+ *  입력   : hMod (W32_HMODULE) - 모듈(DLL 또는 프로그램) 핸들
+ *           nSize (DWORD) - 버퍼 크기(글자 수)
+ *  출력   : bufW (W32_WCHAR*) - 경로
+ *  반환   : DWORD - 경로의 길이
+ *  콜스택 : Win32 앱 → [gs_vWin32Exports] w32_GetModuleFileNameW()
+ *  등록된 표 : gs_vWin32Exports
+ *  호출하는 함수 : w32_GetModuleFileNameA(), Win32_AsciiToWide()
+ */
 static DWORD WIN32_ABI w32_GetModuleFileNameW(W32_HMODULE hMod, W32_WCHAR* bufW, DWORD nSize)
 {
     char tmp[256];
@@ -4352,20 +8182,85 @@ static DWORD WIN32_ABI w32_GetModuleFileNameW(W32_HMODULE hMod, W32_WCHAR* bufW,
     if (bufW && nSize > 0) Win32_AsciiToWide(tmp, bufW, (int)nSize);
     return len;
 }
+/**
+ *  DLL 올리기(확장)
+ *
+ *  입력   : lib (const char*) - DLL 이름이나 경로
+ *           h (W32_HANDLE) - 핸들 (받기만 하고 쓰지 않는다)
+ *           fl (DWORD) - 옵션 비트 (받기만 하고 쓰지 않는다)
+ *  반환   : W32_HMODULE - 모듈 핸들. 못 올렸으면 NULL
+ *  콜스택 : Win32 앱 → [gs_vWin32Exports] w32_LoadLibraryExA()
+ *  등록된 표 : gs_vWin32Exports
+ *  호출하는 함수 : w32_LoadLibraryA()
+ */
 static W32_HMODULE WIN32_ABI w32_LoadLibraryExA(const char* lib, W32_HANDLE h, DWORD fl)
 { (void)h;(void)fl; return w32_LoadLibraryA(lib); }
+/**
+ *  DLL 올리기(확장, UTF-16)
+ *
+ *  입력   : libW (const W32_WCHAR*) - DLL 이름이나 경로
+ *           h (W32_HANDLE) - 핸들 (받기만 하고 쓰지 않는다)
+ *           fl (DWORD) - 옵션 비트 (받기만 하고 쓰지 않는다)
+ *  반환   : W32_HMODULE - 모듈 핸들. 못 올렸으면 NULL
+ *  콜스택 : Win32 앱 → [gs_vWin32Exports] w32_LoadLibraryExW()
+ *  등록된 표 : gs_vWin32Exports
+ *  호출하는 함수 : w32_LoadLibraryW()
+ */
 static W32_HMODULE WIN32_ABI w32_LoadLibraryExW(const W32_WCHAR* libW, W32_HANDLE h, DWORD fl)
 { (void)h;(void)fl; return w32_LoadLibraryW(libW); }
+/**
+ *  DLL을 내리고 지금 스레드 끝내기
+ *
+ *  입력   : hMod (W32_HMODULE) - 모듈(DLL 또는 프로그램) 핸들 (받기만 하고 쓰지 않는다)
+ *           code (DWORD) - 종료 코드
+ *  반환   : 없음
+ *  콜스택 : Win32 앱 → [gs_vWin32Exports] w32_FreeLibraryAndExitThread()
+ *  등록된 표 : gs_vWin32Exports
+ *  호출하는 함수 : w32_ExitThread()
+ */
 static void WIN32_ABI w32_FreeLibraryAndExitThread(W32_HMODULE hMod, DWORD code)
 { (void)hMod; w32_ExitThread(code); }
+/**
+ *  CPU를 다른 태스크에 넘기기
+ *
+ *  입력   : 없음
+ *  반환   : W32_BOOL - 항상 1 (늘 성공했다고 답한다)
+ *  콜스택 : Win32 앱 → [gs_vWin32Exports] w32_SwitchToThread()
+ *  등록된 표 : gs_vWin32Exports
+ *  호출하는 함수 : Schedule()
+ */
 static W32_BOOL WIN32_ABI w32_SwitchToThread(void) { Schedule(); return 1; }
+/**
+ *  대상 하나를 기다리기(확장)
+ *
+ *  입력   : h (W32_HANDLE) - 핸들
+ *           ms (DWORD) - 기다릴 시간(밀리초). 0xFFFFFFFF이면 끝없이 기다린다
+ *           alert (W32_BOOL) - 비동기 콜백을 받을지 (받기만 하고 쓰지 않는다)
+ *  반환   : DWORD - 0 준비됨, 0x102 시간 초과, 0xFFFFFFFF 실패
+ *  콜스택 : Win32 앱 → [gs_vWin32Exports] w32_WaitForSingleObjectEx()
+ *  등록된 표 : gs_vWin32Exports
+ *  호출하는 함수 : w32_WaitForSingleObject()
+ */
 static DWORD WIN32_ABI w32_WaitForSingleObjectEx(W32_HANDLE h, DWORD ms, W32_BOOL alert)
 { (void)alert; return w32_WaitForSingleObject(h, ms); }
 
+/**
+ *  메모리 주소의 정보 얻기
+ *
+ *  기능   : 실제로 살피지 않고 "16MB 크기의 읽기/쓰기/실행 메모리"라고 답한다.
+ *  입력   : addr (const void*) - 주소
+ *           len (QWORD) - mbi의 크기
+ *  출력   : mbi (W32_MEM_BASIC_INFO*) - 메모리 정보
+ *  반환   : QWORD - 채운 바이트 수. 버퍼가 작으면 0
+ *  콜스택 : Win32 앱 → [gs_vWin32Exports] w32_VirtualQuery()
+ *  등록된 표 : gs_vWin32Exports
+ *  호출하는 함수 : memset()
+ */
 static QWORD WIN32_ABI w32_VirtualQuery(const void* addr, W32_MEM_BASIC_INFO* mbi, QWORD len)
 {
     if (!mbi || len < sizeof(W32_MEM_BASIC_INFO)) return 0;
     memset(mbi, 0, sizeof(W32_MEM_BASIC_INFO));
+    // [비트] 아래 12비트를 지워 4KB 쪽의 시작 주소로 내린다
     mbi->BaseAddress = (void*)((QWORD)addr & ~0xFFFULL);
     mbi->AllocationBase = mbi->BaseAddress;
     mbi->AllocationProtect = 0x40;
@@ -4375,33 +8270,214 @@ static QWORD WIN32_ABI w32_VirtualQuery(const void* addr, W32_MEM_BASIC_INFO* mb
     mbi->Type = 0x20000;
     return sizeof(W32_MEM_BASIC_INFO);
 }
+/**
+ *  매핑의 내용을 바라는 주소에서 보기
+ *
+ *  입력   : hMap (W32_HANDLE) - 파일 매핑 핸들
+ *           acc (DWORD) - 열 때 바라는 권한 비트
+ *           hi (DWORD) - 시작 위치의 위 32비트
+ *           lo (DWORD) - 시작 위치의 아래 32비트
+ *           bytes (QWORD) - 크기
+ *           base (void*) - 바라는 주소. 있으면 그 값을 그대로 돌려준다
+ *  반환   : void* - 내용의 주소
+ *  콜스택 : Win32 앱 → [gs_vWin32Exports] w32_MapViewOfFileEx()
+ *  등록된 표 : gs_vWin32Exports
+ *  호출하는 함수 : w32_MapViewOfFile()
+ */
 static void* WIN32_ABI w32_MapViewOfFileEx(W32_HANDLE hMap, DWORD acc, DWORD hi, DWORD lo, QWORD bytes, void* base)
 {
     if (base != NULL) return base;
     return w32_MapViewOfFile(hMap, acc, hi, lo, bytes);
 }
 
+/**
+ *  처리하지 못한 예외를 받을 함수 등록. 기억하지 않는다
+ *
+ *  입력   : fn (void*) - 함수 (받기만 하고 쓰지 않는다)
+ *  반환   : void* - 항상 NULL
+ *  콜스택 : Win32 앱 → [gs_vWin32Exports] w32_SetUnhandledExceptionFilter()
+ *  등록된 표 : gs_vWin32Exports
+ */
 static void* WIN32_ABI w32_SetUnhandledExceptionFilter(void* fn) { (void)fn; return NULL; }
+/**
+ *  처리하지 못한 예외 처리. 아무 일도 하지 않는다
+ *
+ *  입력   : ep (void*) - 예외 정보 (받기만 하고 쓰지 않는다)
+ *  반환   : long - 항상 0
+ *  콜스택 : Win32 앱 → [gs_vWin32Exports] w32_UnhandledExceptionFilter()
+ *  등록된 표 : gs_vWin32Exports
+ */
 static long WIN32_ABI w32_UnhandledExceptionFilter(void* ep) { (void)ep; return 0; }
+/**
+ *  예외 일으키기. 아무 일도 하지 않는다
+ *
+ *  기능   : jgrt.dll을 쓰는 프로그램과 32비트 프로그램은 실제로 예외를 일으키는 쪽을 쓴다.
+ *  입력   : code (DWORD) - 예외 번호 (받기만 하고 쓰지 않는다)
+ *           flags (DWORD) - 옵션 비트 (받기만 하고 쓰지 않는다)
+ *           nArgs (DWORD) - 인자 수 (받기만 하고 쓰지 않는다)
+ *           args (const QWORD*) - 인자 배열 (받기만 하고 쓰지 않는다)
+ *  반환   : 없음
+ *  콜스택 : Win32 앱 → [gs_vWin32Exports] w32_RaiseException()
+ *  등록된 표 : gs_vWin32Exports
+ */
 static void WIN32_ABI w32_RaiseException(DWORD code, DWORD flags, DWORD nArgs, const QWORD* args)
 { (void)code;(void)flags;(void)nArgs;(void)args; }
+/**
+ *  디버거에서 멈추기. 아무 일도 하지 않는다
+ *
+ *  입력   : 없음
+ *  반환   : 없음
+ *  콜스택 : Win32 앱 → [gs_vWin32Exports] w32_DebugBreak()
+ *  등록된 표 : gs_vWin32Exports
+ */
 static void WIN32_ABI w32_DebugBreak(void) {}
+/**
+ *  오류 창을 띄우는 방식 정하기. 기억하지 않는다
+ *
+ *  입력   : m (DWORD) - 방식 (받기만 하고 쓰지 않는다)
+ *  반환   : DWORD - 항상 0
+ *  콜스택 : Win32 앱 → [gs_vWin32Exports] w32_SetErrorMode()
+ *  등록된 표 : gs_vWin32Exports
+ */
 static DWORD WIN32_ABI w32_SetErrorMode(DWORD m) { (void)m; return 0; }
+/**
+ *  예외 처리 함수 등록. 흉내만 낸다
+ *
+ *  입력   : first (DWORD) - 맨 앞에 넣을지 (받기만 하고 쓰지 않는다)
+ *           h (void*) - 함수 (받기만 하고 쓰지 않는다)
+ *  반환   : void* - 항상 1(등록된 것처럼 보이는 핸들)
+ *  콜스택 : Win32 앱 → [gs_vWin32Exports] w32_AddVectoredExceptionHandler()
+ *  등록된 표 : gs_vWin32Exports
+ */
 static void* WIN32_ABI w32_AddVectoredExceptionHandler(DWORD first, void* h) { (void)first;(void)h; return (void*)1ULL; }
+/**
+ *  예외 처리 함수 빼기. 흉내만 낸다
+ *
+ *  입력   : h (void*) - 등록 핸들 (받기만 하고 쓰지 않는다)
+ *  반환   : DWORD - 항상 1
+ *  콜스택 : Win32 앱 → [gs_vWin32Exports] w32_RemoveVectoredExceptionHandler()
+ *  등록된 표 : gs_vWin32Exports
+ */
 static DWORD WIN32_ABI w32_RemoveVectoredExceptionHandler(void* h) { (void)h; return 1; }
+/**
+ *  스택 풀기 정보 등록. 흉내만 낸다
+ *
+ *  입력   : ft (void*) - 정보 표 (받기만 하고 쓰지 않는다)
+ *           cnt (DWORD) - 항목 수 (받기만 하고 쓰지 않는다)
+ *           base (QWORD) - 기준 주소 (받기만 하고 쓰지 않는다)
+ *  반환   : W32_BOOL - 항상 1 (늘 성공했다고 답한다)
+ *  콜스택 : Win32 앱 → [gs_vWin32Exports] w32_RtlAddFunctionTable()
+ *  등록된 표 : gs_vWin32Exports
+ */
 static W32_BOOL WIN32_ABI w32_RtlAddFunctionTable(void* ft, DWORD cnt, QWORD base) { (void)ft;(void)cnt;(void)base; return 1; }
+/**
+ *  스택 풀기 정보 빼기. 흉내만 낸다
+ *
+ *  입력   : ft (void*) - 정보 표 (받기만 하고 쓰지 않는다)
+ *  반환   : W32_BOOL - 항상 1 (늘 성공했다고 답한다)
+ *  콜스택 : Win32 앱 → [gs_vWin32Exports] w32_RtlDeleteFunctionTable()
+ *  등록된 표 : gs_vWin32Exports
+ */
 static W32_BOOL WIN32_ABI w32_RtlDeleteFunctionTable(void* ft) { (void)ft; return 1; }
+/**
+ *  지금 레지스터 값 얻기. 0으로만 채운다
+ *
+ *  입력   : 없음
+ *  출력   : ctx (void*) - CONTEXT 구조체(1232바이트)
+ *  반환   : 없음
+ *  콜스택 : Win32 앱 → [gs_vWin32Exports] w32_RtlCaptureContext()
+ *  등록된 표 : gs_vWin32Exports
+ *  호출하는 함수 : memset()
+ */
 static void WIN32_ABI w32_RtlCaptureContext(void* ctx) { if (ctx) memset(ctx, 0, 1232); }
+/**
+ *  코드 주소가 속한 모듈 찾기. 항상 없다고 답한다
+ *
+ *  입력   : pc (void*) - 코드 주소 (받기만 하고 쓰지 않는다)
+ *  출력   : base (void**) - 모듈의 시작 주소(NULL)
+ *  반환   : void* - 항상 NULL
+ *  콜스택 : Win32 앱 → [gs_vWin32Exports] w32_RtlPcToFileHeader()
+ *  등록된 표 : gs_vWin32Exports
+ */
 static void* WIN32_ABI w32_RtlPcToFileHeader(void* pc, void** base) { (void)pc; if (base) *base = NULL; return NULL; }
+/**
+ *  코드 주소의 스택 풀기 정보 찾기. 항상 없다고 답한다
+ *
+ *  입력   : pc (QWORD) - 코드 주소 (받기만 하고 쓰지 않는다)
+ *           hist (void*) - 찾은 기록 (받기만 하고 쓰지 않는다)
+ *  출력   : base (QWORD*) - 모듈의 시작 주소(0)
+ *  반환   : void* - 항상 NULL
+ *  콜스택 : Win32 앱 → [gs_vWin32Exports] w32_RtlLookupFunctionEntry()
+ *  등록된 표 : gs_vWin32Exports
+ */
 static void* WIN32_ABI w32_RtlLookupFunctionEntry(QWORD pc, QWORD* base, void* hist) { (void)pc;(void)hist; if (base) *base = 0; return NULL; }
+/**
+ *  스택을 한 단계 풀기. 흉내만 낸다
+ *
+ *  입력   : t (DWORD) - 처리 종류 (받기만 하고 쓰지 않는다)
+ *           b (QWORD) - 모듈의 시작 주소 (받기만 하고 쓰지 않는다)
+ *           pc (QWORD) - 코드 주소 (받기만 하고 쓰지 않는다)
+ *           rf (void*) - 스택 풀기 정보 (받기만 하고 쓰지 않는다)
+ *           ctx (void*) - 레지스터 값 (받기만 하고 쓰지 않는다)
+ *           ed (QWORD*) - 함수의 스택 위치 (받기만 하고 쓰지 않는다)
+ *           kp (void*) - 저장된 레지스터의 위치 (받기만 하고 쓰지 않는다)
+ *  출력   : hd (void**) - 처리기의 자료(NULL)
+ *  반환   : void* - 항상 NULL
+ *  콜스택 : Win32 앱 → [gs_vWin32Exports] w32_RtlVirtualUnwind()
+ *  등록된 표 : gs_vWin32Exports
+ */
 static void* WIN32_ABI w32_RtlVirtualUnwind(DWORD t, QWORD b, QWORD pc, void* rf, void* ctx, void** hd, QWORD* ed, void* kp)
 { (void)t;(void)b;(void)pc;(void)rf;(void)ctx;(void)ed;(void)kp; if (hd) *hd = NULL; return NULL; }
+/**
+ *  예외 처리 중 스택 풀기. 아무 일도 하지 않는다
+ *
+ *  입력   : tf (void*) - 멈출 스택 위치 (받기만 하고 쓰지 않는다)
+ *           ti (void*) - 돌아갈 주소 (받기만 하고 쓰지 않는다)
+ *           er (void*) - 예외 정보 (받기만 하고 쓰지 않는다)
+ *           rv (void*) - 돌려줄 값 (받기만 하고 쓰지 않는다)
+ *  반환   : 없음
+ *  콜스택 : Win32 앱 → [gs_vWin32Exports] w32_RtlUnwind()
+ *  등록된 표 : gs_vWin32Exports
+ */
 static void WIN32_ABI w32_RtlUnwind(void* tf, void* ti, void* er, void* rv) { (void)tf;(void)ti;(void)er;(void)rv; }
+/**
+ *  예외 처리 중 스택 풀기(확장). 아무 일도 하지 않는다
+ *
+ *  입력   : tf (void*) - 멈출 스택 위치 (받기만 하고 쓰지 않는다)
+ *           ti (void*) - 돌아갈 주소 (받기만 하고 쓰지 않는다)
+ *           er (void*) - 예외 정보 (받기만 하고 쓰지 않는다)
+ *           rv (void*) - 돌려줄 값 (받기만 하고 쓰지 않는다)
+ *           ctx (void*) - 레지스터 값 (받기만 하고 쓰지 않는다)
+ *           hist (void*) - 찾은 기록 (받기만 하고 쓰지 않는다)
+ *  반환   : 없음
+ *  콜스택 : Win32 앱 → [gs_vWin32Exports] w32_RtlUnwindEx()
+ *  등록된 표 : gs_vWin32Exports
+ */
 static void WIN32_ABI w32_RtlUnwindEx(void* tf, void* ti, void* er, void* rv, void* ctx, void* hist)
 { (void)tf;(void)ti;(void)er;(void)rv;(void)ctx;(void)hist; }
+/**
+ *  호출 기록 얻기. 항상 0개라고 답한다
+ *
+ *  입력   : skip (DWORD) - 건너뛸 단계 수 (받기만 하고 쓰지 않는다)
+ *           frames (DWORD) - 최대 개수 (받기만 하고 쓰지 않는다)
+ *           bt (void**) - 주소 배열 (받기만 하고 쓰지 않는다)
+ *  출력   : hash (DWORD*) - 기록의 해시(0)
+ *  반환   : WORD - 항상 0
+ *  콜스택 : Win32 앱 → [gs_vWin32Exports] w32_RtlCaptureStackBackTrace()
+ *  등록된 표 : gs_vWin32Exports
+ */
 static WORD WIN32_ABI w32_RtlCaptureStackBackTrace(DWORD skip, DWORD frames, void** bt, DWORD* hash)
 { (void)skip;(void)frames;(void)bt; if (hash) *hash = 0; return 0; }
 
+/**
+ *  핸들의 종류 묻기
+ *
+ *  입력   : h (W32_HANDLE) - 핸들
+ *  반환   : DWORD - 2 콘솔, 1 디스크 파일, 0 모름
+ *  콜스택 : Win32 앱 → [gs_vWin32Exports] w32_GetFileType()
+ *  등록된 표 : gs_vWin32Exports
+ *  호출하는 함수 : Win32_GetCurrentProcess(), file_to_idx()
+ */
 static DWORD WIN32_ABI w32_GetFileType(W32_HANDLE h)
 {
     if (h == (W32_HANDLE)1 || h == (W32_HANDLE)2 || h == (W32_HANDLE)3) return 2; // FILE_TYPE_CHAR
@@ -4410,6 +8486,17 @@ static DWORD WIN32_ABI w32_GetFileType(W32_HANDLE h)
     if (p && idx >= 0 && p->files[idx].used) return 1; // FILE_TYPE_DISK
     return 0;
 }
+/**
+ *  파일의 속성과 크기 얻기(UTF-16 이름)
+ *
+ *  입력   : pathW (const W32_WCHAR*) - 이름 또는 경로(UTF-16)
+ *           infoLevel (int) - 정보 종류 (받기만 하고 쓰지 않는다)
+ *  출력   : lpInfo (void*) - 속성, 크기
+ *  반환   : W32_BOOL - 있으면 1, 없으면 0
+ *  콜스택 : Win32 앱 → [gs_vWin32Exports] w32_GetFileAttributesExW()
+ *  등록된 표 : gs_vWin32Exports
+ *  호출하는 함수 : Win32_WideToAscii(), Win32_NormalizePath(), memset(), VFS_IsDirectory(), VFS_GetFileSize(), VFS_ReadFileAt()
+ */
 static W32_BOOL WIN32_ABI w32_GetFileAttributesExW(const W32_WCHAR* pathW, int infoLevel, void* lpInfo)
 {
     (void)infoLevel;
@@ -4429,15 +8516,53 @@ static W32_BOOL WIN32_ABI w32_GetFileAttributesExW(const W32_WCHAR* pathW, int i
     if (sz == 0 && !VFS_ReadFileAt(norm, 0, &probe, 1, &got))
         return 0;
     d->dwFileAttributes = W32_FILE_ATTRIBUTE_NORMAL;
+    // [비트] 아래 32비트만 쓴다
     d->nFileSizeLow = (DWORD)(sz & 0xFFFFFFFFULL);
+    // [비트] 비트 32 위쪽만 꺼낸다
     d->nFileSizeHigh = (DWORD)(sz >> 32);
     return 1;
 }
+/**
+ *  첫 파일 찾기(확장)
+ *
+ *  입력   : patW (const W32_WCHAR*) - 찾을 모양
+ *           infoLevel (int) - 정보 종류 (받기만 하고 쓰지 않는다)
+ *           searchOp (int) - 찾는 방식 (받기만 하고 쓰지 않는다)
+ *           filter (void*) - 거르는 조건 (받기만 하고 쓰지 않는다)
+ *           flags (DWORD) - 옵션 비트 (받기만 하고 쓰지 않는다)
+ *  출력   : lpData (void*) - 찾은 파일의 정보
+ *  반환   : W32_HANDLE - 찾기 핸들. 없으면 INVALID_HANDLE_VALUE
+ *  콜스택 : Win32 앱 → [gs_vWin32Exports] w32_FindFirstFileExW()
+ *  등록된 표 : gs_vWin32Exports
+ *  호출하는 함수 : w32_FindFirstFileW()
+ */
 static W32_HANDLE WIN32_ABI w32_FindFirstFileExW(const W32_WCHAR* patW, int infoLevel, void* lpData,
                                                  int searchOp, void* filter, DWORD flags)
 { (void)infoLevel;(void)searchOp;(void)filter;(void)flags; return w32_FindFirstFileW(patW, (W32_FIND_DATAW*)lpData); }
+/**
+ *  임시 폴더의 경로 얻기(UTF-16)
+ *
+ *  입력   : nLen (DWORD) - 버퍼 크기(글자 수)
+ *  출력   : bufW (W32_WCHAR*) - 경로
+ *  반환   : DWORD - 항상 3
+ *  콜스택 : Win32 앱 → [gs_vWin32Exports] w32_GetTempPathW()
+ *  등록된 표 : gs_vWin32Exports
+ *  호출하는 함수 : Win32_AsciiToWide()
+ */
 static DWORD WIN32_ABI w32_GetTempPathW(DWORD nLen, W32_WCHAR* bufW)
 { if (bufW && nLen > 0) Win32_AsciiToWide("C:/", bufW, (int)nLen); return 3; }
+/**
+ *  상대 경로를 전체 경로로 바꾸기
+ *
+ *  입력   : fnW (const W32_WCHAR*) - 파일 이름
+ *           nLen (DWORD) - 버퍼 크기(글자 수)
+ *  출력   : bufW (W32_WCHAR*) - 전체 경로
+ *           filePart (W32_WCHAR**) - 파일 이름이 시작하는 곳(항상 NULL)
+ *  반환   : DWORD - 경로의 길이
+ *  콜스택 : Win32 앱 → [gs_vWin32Exports] w32_GetFullPathNameW()
+ *  등록된 표 : gs_vWin32Exports
+ *  호출하는 함수 : Win32_WideToAscii(), Win32_NormalizePath(), strlen(), Win32_AsciiToWide()
+ */
 static DWORD WIN32_ABI w32_GetFullPathNameW(const W32_WCHAR* fnW, DWORD nLen, W32_WCHAR* bufW, W32_WCHAR** filePart)
 {
     if (filePart) *filePart = NULL;
@@ -4449,6 +8574,17 @@ static DWORD WIN32_ABI w32_GetFullPathNameW(const W32_WCHAR* fnW, DWORD nLen, W3
     if (bufW && nLen > 0) Win32_AsciiToWide(norm, bufW, (int)nLen);
     return (DWORD)len;
 }
+/**
+ *  짧은 이름을 긴 이름으로 바꾸기. 그대로 복사한다
+ *
+ *  입력   : sW (const W32_WCHAR*) - 원본 경로나 글자(UTF-16)
+ *           nLen (DWORD) - 버퍼 크기(글자 수)
+ *  출력   : dW (W32_WCHAR*) - 결과 글자(UTF-16)
+ *  반환   : DWORD - 길이
+ *  콜스택 : Win32 앱 → [gs_vWin32Exports] w32_GetLongPathNameW()
+ *  등록된 표 : gs_vWin32Exports
+ *  호출하는 함수 : w32_lstrlenW()
+ */
 static DWORD WIN32_ABI w32_GetLongPathNameW(const W32_WCHAR* sW, W32_WCHAR* dW, DWORD nLen)
 {
     int len = w32_lstrlenW(sW);
@@ -4460,9 +8596,40 @@ static DWORD WIN32_ABI w32_GetLongPathNameW(const W32_WCHAR* sW, W32_WCHAR* dW, 
     }
     return (DWORD)len;
 }
+/**
+ *  파일 옮기기(확장)
+ *
+ *  입력   : sW (const W32_WCHAR*) - 원본 경로나 글자(UTF-16)
+ *           dW (const W32_WCHAR*) - 대상 경로(UTF-16)
+ *           fl (DWORD) - 옵션 비트 (받기만 하고 쓰지 않는다)
+ *  반환   : W32_BOOL - 성공하면 1, 실패하면 0
+ *  콜스택 : Win32 앱 → [gs_vWin32Exports] w32_MoveFileExW()
+ *  등록된 표 : gs_vWin32Exports
+ *  호출하는 함수 : w32_MoveFileW()
+ */
 static W32_BOOL WIN32_ABI w32_MoveFileExW(const W32_WCHAR* sW, const W32_WCHAR* dW, DWORD fl)
 { (void)fl; return w32_MoveFileW(sW, dW); }
+/**
+ *  파일 속성 바꾸기. 흉내만 낸다
+ *
+ *  입력   : pW (const W32_WCHAR*) - 파일 경로 (받기만 하고 쓰지 않는다)
+ *           a (DWORD) - 속성 (받기만 하고 쓰지 않는다)
+ *  반환   : W32_BOOL - 항상 1 (늘 성공했다고 답한다)
+ *  콜스택 : Win32 앱 → [gs_vWin32Exports] w32_SetFileAttributesW()
+ *  등록된 표 : gs_vWin32Exports
+ */
 static W32_BOOL WIN32_ABI w32_SetFileAttributesW(const W32_WCHAR* pW, DWORD a) { (void)pW;(void)a; return 1; }
+/**
+ *  열린 파일의 시각 얻기. 정해진 값을 준다
+ *
+ *  입력   : h (W32_HANDLE) - 핸들 (받기만 하고 쓰지 않는다)
+ *  출력   : c (W32_FILETIME*) - 만든 시각
+ *           a (W32_FILETIME*) - 읽은 시각
+ *           w (W32_FILETIME*) - 바꾼 시각
+ *  반환   : W32_BOOL - 항상 1 (늘 성공했다고 답한다)
+ *  콜스택 : Win32 앱 → [gs_vWin32Exports] w32_GetFileTime()
+ *  등록된 표 : gs_vWin32Exports
+ */
 static W32_BOOL WIN32_ABI w32_GetFileTime(W32_HANDLE h, W32_FILETIME* c, W32_FILETIME* a, W32_FILETIME* w)
 {
     (void)h;
@@ -4471,8 +8638,27 @@ static W32_BOOL WIN32_ABI w32_GetFileTime(W32_HANDLE h, W32_FILETIME* c, W32_FIL
     if (w) { w->dwLowDateTime = 0; w->dwHighDateTime = 0x01DB0000; }
     return 1;
 }
+/**
+ *  날짜와 시각을 100나노초 수로 바꾸기. 정해진 값을 준다
+ *
+ *  입력   : st (const W32_SYSTEMTIME*) - 날짜와 시각 (받기만 하고 쓰지 않는다)
+ *  출력   : ft (W32_FILETIME*) - 결과
+ *  반환   : W32_BOOL - 항상 1 (늘 성공했다고 답한다)
+ *  콜스택 : Win32 앱 → [gs_vWin32Exports] w32_SystemTimeToFileTime()
+ *  등록된 표 : gs_vWin32Exports
+ */
 static W32_BOOL WIN32_ABI w32_SystemTimeToFileTime(const W32_SYSTEMTIME* st, W32_FILETIME* ft)
 { (void)st; if (ft) { ft->dwLowDateTime = 0; ft->dwHighDateTime = 0x01DB0000; } return 1; }
+/**
+ *  열린 파일의 정보 얻기
+ *
+ *  입력   : h (W32_HANDLE) - 핸들
+ *  출력   : info (void*) - 속성, 크기, 링크 수(1). 나머지는 0
+ *  반환   : W32_BOOL - 성공하면 1, 실패하면 0
+ *  콜스택 : Win32 앱 → [gs_vWin32Exports] w32_GetFileInformationByHandle()
+ *  등록된 표 : gs_vWin32Exports
+ *  호출하는 함수 : Win32_GetCurrentProcess(), file_to_idx(), memset()
+ */
 static W32_BOOL WIN32_ABI w32_GetFileInformationByHandle(W32_HANDLE h, void* info)
 {
     WIN32_PROCESS* p = Win32_GetCurrentProcess();
@@ -4481,25 +8667,84 @@ static W32_BOOL WIN32_ABI w32_GetFileInformationByHandle(W32_HANDLE h, void* inf
     DWORD* dw = (DWORD*)info;
     memset(info, 0, 52);
     dw[0] = W32_FILE_ATTRIBUTE_NORMAL;
+    // [비트] 비트 32 위쪽만 꺼낸다
     dw[8] = (DWORD)(p->files[idx].size >> 32);
+    // [비트] 아래 32비트만 쓴다
     dw[9] = (DWORD)(p->files[idx].size & 0xFFFFFFFFULL);
     dw[10] = 1;
     return 1;
 }
+/**
+ *  열린 파일의 확장 정보 얻기. 지금은 지원하지 않는다
+ *
+ *  입력   : h (W32_HANDLE) - 핸들 (받기만 하고 쓰지 않는다)
+ *           cls (int) - 정보 종류 (받기만 하고 쓰지 않는다)
+ *           buf (void*) - 버퍼 (받기만 하고 쓰지 않는다)
+ *           sz (DWORD) - 크기 (받기만 하고 쓰지 않는다)
+ *  반환   : W32_BOOL - 항상 0 (늘 실패 또는 아니라고 답한다)
+ *  콜스택 : Win32 앱 → [gs_vWin32Exports] w32_GetFileInformationByHandleEx()
+ *  등록된 표 : gs_vWin32Exports
+ */
 static W32_BOOL WIN32_ABI w32_GetFileInformationByHandleEx(W32_HANDLE h, int cls, void* buf, DWORD sz)
 { (void)h;(void)cls;(void)buf;(void)sz; return 0; }
+/**
+ *  열린 파일의 정보 바꾸기. 흉내만 낸다
+ *
+ *  입력   : h (W32_HANDLE) - 핸들 (받기만 하고 쓰지 않는다)
+ *           cls (int) - 정보 종류 (받기만 하고 쓰지 않는다)
+ *           buf (void*) - 버퍼 (받기만 하고 쓰지 않는다)
+ *           sz (DWORD) - 크기 (받기만 하고 쓰지 않는다)
+ *  반환   : W32_BOOL - 항상 1 (늘 성공했다고 답한다)
+ *  콜스택 : Win32 앱 → [gs_vWin32Exports] w32_SetFileInformationByHandle()
+ *  등록된 표 : gs_vWin32Exports
+ */
 static W32_BOOL WIN32_ABI w32_SetFileInformationByHandle(W32_HANDLE h, int cls, void* buf, DWORD sz)
 { (void)h;(void)cls;(void)buf;(void)sz; return 1; }
+/**
+ *  파일 열기(새 방식)
+ *
+ *  입력   : nameW (const W32_WCHAR*) - 이름 또는 경로(UTF-16)
+ *           acc (DWORD) - 열 때 바라는 권한 비트
+ *           sh (DWORD) - 공유 방식
+ *           disp (DWORD) - 만들기 방식(새로 만들기, 있는 것 열기 등)
+ *           ext (void*) - 확장 인자 (받기만 하고 쓰지 않는다)
+ *  반환   : W32_HANDLE - 파일 핸들. 실패하면 INVALID_HANDLE_VALUE
+ *  콜스택 : Win32 앱 → [gs_vWin32Exports] w32_CreateFile2()
+ *  등록된 표 : gs_vWin32Exports
+ *  호출하는 함수 : w32_CreateFileW()
+ */
 static W32_HANDLE WIN32_ABI w32_CreateFile2(const W32_WCHAR* nameW, DWORD acc, DWORD sh, DWORD disp, void* ext)
 { (void)ext; return w32_CreateFileW(nameW, acc, sh, NULL, disp, 0, NULL); }
+/**
+ *  파일 복사(새 방식)
+ *
+ *  입력   : sW (const W32_WCHAR*) - 원본 경로나 글자(UTF-16)
+ *           dW (const W32_WCHAR*) - 대상 경로(UTF-16)
+ *           ext (void*) - 확장 인자 (받기만 하고 쓰지 않는다)
+ *  반환   : int - 성공하면 0, 실패하면 E_FAIL
+ *  콜스택 : Win32 앱 → [gs_vWin32Exports] w32_CopyFile2()
+ *  등록된 표 : gs_vWin32Exports
+ *  호출하는 함수 : w32_CopyFileW()
+ */
 static int WIN32_ABI w32_CopyFile2(const W32_WCHAR* sW, const W32_WCHAR* dW, void* ext)
 { (void)ext; return w32_CopyFileW(sW, dW, 0) ? 0 : -2147467259; }
+/**
+ *  드라이브 이름을 이어서 얻기("C:\" 0 "D:\" 0 0)
+ *
+ *  입력   : nLen (DWORD) - 버퍼 크기(글자 수)
+ *  출력   : bufW (W32_WCHAR*) - 이름 목록
+ *  반환   : DWORD - 필요한 글자 수
+ *  콜스택 : Win32 앱 → [gs_vWin32Exports] w32_GetLogicalDriveStringsW()
+ *  등록된 표 : gs_vWin32Exports
+ *  호출하는 함수 : w32_GetLogicalDrives()
+ */
 static DWORD WIN32_ABI w32_GetLogicalDriveStringsW(DWORD nLen, W32_WCHAR* bufW)
 {
     DWORD mask = w32_GetLogicalDrives();
     int pos = 0;
     for (int i = 0; i < 26; i++)
     {
+        // [비트] 비트 i가 켜져 있으면 'A' + i 드라이브가 있다
         if (mask & (1U << i))
         {
             if (bufW && (DWORD)(pos + 4) < nLen)
@@ -4513,6 +8758,18 @@ static DWORD WIN32_ABI w32_GetLogicalDriveStringsW(DWORD nLen, W32_WCHAR* bufW)
     if (bufW && (DWORD)pos < nLen) bufW[pos] = 0;
     return (DWORD)pos;
 }
+/**
+ *  드라이브의 남은 공간 얻기(UTF-16)
+ *
+ *  입력   : rootW (const W32_WCHAR*) - 드라이브 경로
+ *  출력   : avail (QWORD*) - 프로그램이 쓸 수 있는 남은 바이트 수
+ *           tot (QWORD*) - 전체 바이트 수
+ *           freeB (QWORD*) - 남은 바이트 수
+ *  반환   : W32_BOOL - 성공하면 1, 실패하면 0
+ *  콜스택 : Win32 앱 → [gs_vWin32Exports] w32_GetDiskFreeSpaceExW()
+ *  등록된 표 : gs_vWin32Exports
+ *  호출하는 함수 : Win32_WideToAscii(), w32_GetDiskFreeSpaceExA()
+ */
 static W32_BOOL WIN32_ABI w32_GetDiskFreeSpaceExW(const W32_WCHAR* rootW, QWORD* avail, QWORD* tot, QWORD* freeB)
 {
     char root[VFS_MAX_PATH];
@@ -4521,10 +8778,52 @@ static W32_BOOL WIN32_ABI w32_GetDiskFreeSpaceExW(const W32_WCHAR* rootW, QWORD*
     return w32_GetDiskFreeSpaceExA(root, avail, tot, freeB);
 }
 
+/**
+ *  쓸 수 있는 코드 페이지인지 묻기
+ *
+ *  입력   : cp (W32_UINT) - 코드 페이지 번호 (받기만 하고 쓰지 않는다)
+ *  반환   : W32_BOOL - 항상 1 (늘 성공했다고 답한다)
+ *  콜스택 : Win32 앱 → [gs_vWin32Exports] w32_IsValidCodePage()
+ *  등록된 표 : gs_vWin32Exports
+ */
 static W32_BOOL WIN32_ABI w32_IsValidCodePage(W32_UINT cp) { (void)cp; return 1; }
+/**
+ *  기본 코드 페이지 얻기
+ *
+ *  입력   : 없음
+ *  반환   : W32_UINT - 항상 65001(UTF-8)
+ *  콜스택 : Win32 앱 → [gs_vWin32Exports] w32_GetACP()
+ *  등록된 표 : gs_vWin32Exports
+ */
 static W32_UINT WIN32_ABI w32_GetACP(void) { return 65001; }
+/**
+ *  콘솔 코드 페이지 얻기
+ *
+ *  입력   : 없음
+ *  반환   : W32_UINT - 항상 437
+ *  콜스택 : Win32 앱 → [gs_vWin32Exports] w32_GetOEMCP()
+ *  등록된 표 : gs_vWin32Exports
+ */
 static W32_UINT WIN32_ABI w32_GetOEMCP(void) { return 437; }
+/**
+ *  파일 함수가 ANSI를 쓰는지 묻기
+ *
+ *  입력   : 없음
+ *  반환   : W32_BOOL - 항상 1 (늘 성공했다고 답한다)
+ *  콜스택 : Win32 앱 → [gs_vWin32Exports] w32_AreFileApisANSI()
+ *  등록된 표 : gs_vWin32Exports
+ */
 static W32_BOOL WIN32_ABI w32_AreFileApisANSI(void) { return 1; }
+/**
+ *  코드 페이지의 정보 얻기
+ *
+ *  입력   : cp (W32_UINT) - 코드 페이지 번호 (받기만 하고 쓰지 않는다)
+ *  출력   : cpInfo (BYTE*) - 글자 하나의 최대 바이트 수(4)와 대신 쓸 글자('?')
+ *  반환   : W32_BOOL - 성공하면 1, 실패하면 0
+ *  콜스택 : Win32 앱 → [gs_vWin32Exports] w32_GetCPInfo()
+ *  등록된 표 : gs_vWin32Exports
+ *  호출하는 함수 : memset()
+ */
 static W32_BOOL WIN32_ABI w32_GetCPInfo(W32_UINT cp, BYTE* cpInfo)
 {
     (void)cp;
@@ -4534,6 +8833,21 @@ static W32_BOOL WIN32_ABI w32_GetCPInfo(W32_UINT cp, BYTE* cpInfo)
     cpInfo[4] = '?';
     return 1;
 }
+/**
+ *  두 UTF-16 글자의 순서 비교
+ *
+ *  입력   : loc (DWORD) - 언어 설정(로캘) (받기만 하고 쓰지 않는다)
+ *           fl (DWORD) - 비트 0이면 영문 대소문자를 가리지 않는다
+ *           s1 (const W32_WCHAR*) - 첫 번째 글자
+ *           n1 (int) - 글자 수. 음수이면 끝까지
+ *           s2 (const W32_WCHAR*) - 두 번째 글자
+ *           n2 (int) - 글자 수. 음수이면 끝까지
+ *  반환   : int - 1 앞, 2 같음, 3 뒤
+ *  콜스택 : Win32 앱 → [gs_vWin32Exports] w32_CompareStringW()
+ *  등록된 표 : gs_vWin32Exports
+ *  호출하는 곳 : w32_CompareStringEx()
+ *  호출하는 함수 : w32_lstrlenW()
+ */
 static int WIN32_ABI w32_CompareStringW(DWORD loc, DWORD fl, const W32_WCHAR* s1, int n1, const W32_WCHAR* s2, int n2)
 {
     (void)loc;(void)fl;
@@ -4544,6 +8858,7 @@ static int WIN32_ABI w32_CompareStringW(DWORD loc, DWORD fl, const W32_WCHAR* s1
     for (int i = 0; i < m; i++)
     {
         W32_WCHAR a = s1[i], b = s2[i];
+        // [비트] 비트 0(NORM_IGNORECASE)이 켜져 있으면 대문자를 소문자로 바꿔 비교한다
         if (fl & 1) { if (a >= 'A' && a <= 'Z') a += 32; if (b >= 'A' && b <= 'Z') b += 32; }
         if (a < b) return 1;
         if (a > b) return 3;
@@ -4552,9 +8867,41 @@ static int WIN32_ABI w32_CompareStringW(DWORD loc, DWORD fl, const W32_WCHAR* s1
     if (l1 > l2) return 3;
     return 2;
 }
+/**
+ *  두 UTF-16 글자의 순서 비교(확장)
+ *
+ *  입력   : loc (const W32_WCHAR*) - 언어 설정(로캘) (받기만 하고 쓰지 않는다)
+ *           fl (DWORD) - 옵션 비트
+ *           s1 (const W32_WCHAR*) - 첫 번째 글자
+ *           n1 (int) - 글자 수
+ *           s2 (const W32_WCHAR*) - 두 번째 글자
+ *           n2 (int) - 글자 수
+ *           vi (void*) - 버전 정보 (받기만 하고 쓰지 않는다)
+ *           res (void*) - 예약된 인자 (받기만 하고 쓰지 않는다)
+ *           p (QWORD) - 예약된 인자 (받기만 하고 쓰지 않는다)
+ *  반환   : int - 1 앞, 2 같음, 3 뒤
+ *  콜스택 : Win32 앱 → [gs_vWin32Exports] w32_CompareStringEx()
+ *  등록된 표 : gs_vWin32Exports
+ *  호출하는 함수 : w32_CompareStringW()
+ */
 static int WIN32_ABI w32_CompareStringEx(const W32_WCHAR* loc, DWORD fl, const W32_WCHAR* s1, int n1,
                                          const W32_WCHAR* s2, int n2, void* vi, void* res, QWORD p)
 { (void)loc;(void)vi;(void)res;(void)p; return w32_CompareStringW(0, fl, s1, n1, s2, n2); }
+/**
+ *  대문자나 소문자로 바꾸기
+ *
+ *  입력   : loc (DWORD) - 언어 설정(로캘) (받기만 하고 쓰지 않는다)
+ *           fl (DWORD) - 0x100 소문자로, 0x200 대문자로
+ *           src (const W32_WCHAR*) - 원본 글자(UTF-16)
+ *           cchSrc (int) - 원본 글자 수. 음수이면 0으로 끝나는 글자
+ *           cchDst (int) - 결과 버퍼의 글자 수. 0이면 필요한 크기만 알려 준다
+ *  출력   : dst (W32_WCHAR*) - 결과 버퍼(UTF-16)
+ *  반환   : int - 글자 수
+ *  콜스택 : Win32 앱 → [gs_vWin32Exports] w32_LCMapStringW()
+ *  등록된 표 : gs_vWin32Exports
+ *  호출하는 곳 : w32_LCMapStringEx()
+ *  호출하는 함수 : w32_lstrlenW()
+ */
 static int WIN32_ABI w32_LCMapStringW(DWORD loc, DWORD fl, const W32_WCHAR* src, int cchSrc, W32_WCHAR* dst, int cchDst)
 {
     (void)loc;
@@ -4565,15 +8912,45 @@ static int WIN32_ABI w32_LCMapStringW(DWORD loc, DWORD fl, const W32_WCHAR* src,
     for (int i = 0; i < n; i++)
     {
         W32_WCHAR c = src[i];
+        // [비트] 비트 8(LCMAP_LOWERCASE)은 소문자로, 비트 9(LCMAP_UPPERCASE)는 대문자로 바꾸라는 뜻이다
         if ((fl & 0x100) && c >= 'A' && c <= 'Z') c += 32;
         else if ((fl & 0x200) && c >= 'a' && c <= 'z') c -= 32;
         dst[i] = c;
     }
     return n;
 }
+/**
+ *  대문자나 소문자로 바꾸기(확장)
+ *
+ *  입력   : loc (const W32_WCHAR*) - 언어 설정(로캘) (받기만 하고 쓰지 않는다)
+ *           fl (DWORD) - 옵션 비트
+ *           s (const W32_WCHAR*) - 글자(UTF-16)
+ *           cs (int) - 원본 글자 수
+ *           cd (int) - 버퍼의 글자 수
+ *           vi (void*) - 버전 정보 (받기만 하고 쓰지 않는다)
+ *           res (void*) - 예약된 인자 (받기만 하고 쓰지 않는다)
+ *           p (QWORD) - 예약된 인자 (받기만 하고 쓰지 않는다)
+ *  출력   : d (W32_WCHAR*) - 결과 버퍼
+ *  반환   : int - 글자 수
+ *  콜스택 : Win32 앱 → [gs_vWin32Exports] w32_LCMapStringEx()
+ *  등록된 표 : gs_vWin32Exports
+ *  호출하는 함수 : w32_LCMapStringW()
+ */
 static int WIN32_ABI w32_LCMapStringEx(const W32_WCHAR* loc, DWORD fl, const W32_WCHAR* s, int cs,
                                        W32_WCHAR* d, int cd, void* vi, void* res, QWORD p)
 { (void)loc;(void)vi;(void)res;(void)p; return w32_LCMapStringW(0, fl, s, cs, d, cd); }
+/**
+ *  글자마다 종류(대문자, 숫자, 빈칸 등) 얻기
+ *
+ *  입력   : infoType (DWORD) - 정보 종류 (받기만 하고 쓰지 않는다)
+ *           src (const W32_WCHAR*) - 원본 글자(UTF-16)
+ *           cch (int) - 글자 수. 음수이면 0으로 끝나는 글자
+ *  출력   : charType (WORD*) - 글자마다 한 칸씩의 종류 비트
+ *  반환   : W32_BOOL - 성공하면 1, 실패하면 0
+ *  콜스택 : Win32 앱 → [gs_vWin32Exports] w32_GetStringTypeW()
+ *  등록된 표 : gs_vWin32Exports
+ *  호출하는 함수 : w32_lstrlenW()
+ */
 static W32_BOOL WIN32_ABI w32_GetStringTypeW(DWORD infoType, const W32_WCHAR* src, int cch, WORD* charType)
 {
     (void)infoType;
@@ -4582,6 +8959,7 @@ static W32_BOOL WIN32_ABI w32_GetStringTypeW(DWORD infoType, const W32_WCHAR* sr
     for (int i = 0; i < len; i++)
     {
         W32_WCHAR c = src[i]; WORD t = 0;
+        // [비트] 글자 종류 비트 : 0 대문자, 1 소문자, 2 숫자, 3 빈칸, 7 16진수 숫자, 8 영문자
         if (c >= 'A' && c <= 'Z') t = 0x0001 | 0x0100;
         else if (c >= 'a' && c <= 'z') t = 0x0002 | 0x0100;
         else if (c >= '0' && c <= '9') t = 0x0004 | 0x0080;
@@ -4592,29 +8970,178 @@ static W32_BOOL WIN32_ABI w32_GetStringTypeW(DWORD infoType, const W32_WCHAR* sr
     }
     return 1;
 }
+/**
+ *  언어 설정 얻기. 빈 글자를 준다
+ *
+ *  입력   : loc (DWORD) - 언어 설정(로캘) (받기만 하고 쓰지 않는다)
+ *           lct (DWORD) - 항목 번호 (받기만 하고 쓰지 않는다)
+ *           cch (int) - 글자 수. 음수이면 0으로 끝나는 글자
+ *  출력   : buf (W32_WCHAR*) - 결과 글자를 받을 버퍼
+ *  반환   : int - 항상 1
+ *  콜스택 : Win32 앱 → [gs_vWin32Exports] w32_GetLocaleInfoW()
+ *  등록된 표 : gs_vWin32Exports
+ */
 static int WIN32_ABI w32_GetLocaleInfoW(DWORD loc, DWORD lct, W32_WCHAR* buf, int cch)
 { (void)loc;(void)lct; if (buf && cch > 0) buf[0] = 0; return 1; }
+/**
+ *  언어 설정 얻기(확장). 빈 글자를 준다
+ *
+ *  입력   : loc (const W32_WCHAR*) - 언어 설정(로캘) (받기만 하고 쓰지 않는다)
+ *           lct (DWORD) - 항목 번호 (받기만 하고 쓰지 않는다)
+ *           cch (int) - 글자 수. 음수이면 0으로 끝나는 글자
+ *  출력   : buf (W32_WCHAR*) - 결과 글자를 받을 버퍼
+ *  반환   : int - 항상 1
+ *  콜스택 : Win32 앱 → [gs_vWin32Exports] w32_GetLocaleInfoEx()
+ *  등록된 표 : gs_vWin32Exports
+ */
 static int WIN32_ABI w32_GetLocaleInfoEx(const W32_WCHAR* loc, DWORD lct, W32_WCHAR* buf, int cch)
 { (void)loc;(void)lct; if (buf && cch > 0) buf[0] = 0; return 1; }
+/**
+ *  있는 언어 설정인지 묻기
+ *
+ *  입력   : loc (DWORD) - 언어 설정(로캘) (받기만 하고 쓰지 않는다)
+ *           fl (DWORD) - 옵션 비트 (받기만 하고 쓰지 않는다)
+ *  반환   : W32_BOOL - 항상 1 (늘 성공했다고 답한다)
+ *  콜스택 : Win32 앱 → [gs_vWin32Exports] w32_IsValidLocale()
+ *  등록된 표 : gs_vWin32Exports
+ */
 static W32_BOOL WIN32_ABI w32_IsValidLocale(DWORD loc, DWORD fl) { (void)loc;(void)fl; return 1; }
+/**
+ *  사용자의 언어 설정 번호 얻기
+ *
+ *  입력   : 없음
+ *  반환   : DWORD - 항상 0x0409(미국 영어)
+ *  콜스택 : Win32 앱 → [gs_vWin32Exports] w32_GetUserDefaultLCID()
+ *  등록된 표 : gs_vWin32Exports
+ */
 static DWORD WIN32_ABI w32_GetUserDefaultLCID(void) { return 0x0409; }
+/**
+ *  언어 설정 목록 얻기. 콜백을 부르지 않는다
+ *
+ *  입력   : cb (void*) - 하나마다 부를 함수 (받기만 하고 쓰지 않는다)
+ *           fl (DWORD) - 옵션 비트 (받기만 하고 쓰지 않는다)
+ *  반환   : W32_BOOL - 항상 1 (늘 성공했다고 답한다)
+ *  콜스택 : Win32 앱 → [gs_vWin32Exports] w32_EnumSystemLocalesW()
+ *  등록된 표 : gs_vWin32Exports
+ */
 static W32_BOOL WIN32_ABI w32_EnumSystemLocalesW(void* cb, DWORD fl) { (void)cb;(void)fl; return 1; }
+/**
+ *  날짜를 글자로 만들기. 정해진 글자를 준다
+ *
+ *  입력   : a (DWORD) - 언어 설정 (받기만 하고 쓰지 않는다)
+ *           b (DWORD) - 옵션 (받기만 하고 쓰지 않는다)
+ *           c (const void*) - 날짜 (받기만 하고 쓰지 않는다)
+ *           d (const void*) - 서식 (받기만 하고 쓰지 않는다)
+ *           n (int) - 버퍼 크기
+ *  출력   : buf (W32_WCHAR*) - 결과 글자를 받을 버퍼
+ *  반환   : int - 항상 11
+ *  콜스택 : Win32 앱 → [gs_vWin32Exports] w32_GetDateFormatW()
+ *  등록된 표 : gs_vWin32Exports
+ *  호출하는 함수 : Win32_AsciiToWide()
+ */
 static int WIN32_ABI w32_GetDateFormatW(DWORD a, DWORD b, const void* c, const void* d, W32_WCHAR* buf, int n)
 { (void)a;(void)b;(void)c;(void)d; if (buf && n > 0) Win32_AsciiToWide("2026-12-22", buf, n); return 11; }
+/**
+ *  시각을 글자로 만들기. 정해진 글자를 준다
+ *
+ *  입력   : a (DWORD) - 언어 설정 (받기만 하고 쓰지 않는다)
+ *           b (DWORD) - 옵션 (받기만 하고 쓰지 않는다)
+ *           c (const void*) - 시각 (받기만 하고 쓰지 않는다)
+ *           d (const void*) - 서식 (받기만 하고 쓰지 않는다)
+ *           n (int) - 버퍼 크기
+ *  출력   : buf (W32_WCHAR*) - 결과 글자를 받을 버퍼
+ *  반환   : int - 항상 9
+ *  콜스택 : Win32 앱 → [gs_vWin32Exports] w32_GetTimeFormatW()
+ *  등록된 표 : gs_vWin32Exports
+ *  호출하는 함수 : Win32_AsciiToWide()
+ */
 static int WIN32_ABI w32_GetTimeFormatW(DWORD a, DWORD b, const void* c, const void* d, W32_WCHAR* buf, int n)
 { (void)a;(void)b;(void)c;(void)d; if (buf && n > 0) Win32_AsciiToWide("12:00:00", buf, n); return 9; }
+/**
+ *  시간대 정보 얻기. 0으로 채운다(협정 세계시)
+ *
+ *  입력   : 없음
+ *  출력   : tzi (void*) - 시간대 정보
+ *  반환   : DWORD - 항상 0
+ *  콜스택 : Win32 앱 → [gs_vWin32Exports] w32_GetTimeZoneInformation()
+ *  등록된 표 : gs_vWin32Exports
+ *  호출하는 함수 : memset()
+ */
 static DWORD WIN32_ABI w32_GetTimeZoneInformation(void* tzi) { if (tzi) memset(tzi, 0, 172); return 0; }
+/**
+ *  환경 변수 전체 얻기. 빈 목록을 준다
+ *
+ *  입력   : 없음
+ *  반환   : W32_WCHAR* - 목록의 주소
+ *  콜스택 : Win32 앱 → [gs_vWin32Exports] w32_GetEnvironmentStringsW()
+ *  등록된 표 : gs_vWin32Exports
+ *  호출하는 함수 : AllocateMemory(), memset()
+ */
 static W32_WCHAR* WIN32_ABI w32_GetEnvironmentStringsW(void)
 {
     W32_WCHAR* env = (W32_WCHAR*)AllocateMemory(64);
     if (env) { memset(env, 0, 64); }
     return env;
 }
+/**
+ *  환경 변수 목록 돌려주기
+ *
+ *  입력   : env (W32_WCHAR*) - 목록의 주소
+ *  반환   : W32_BOOL - 항상 1 (늘 성공했다고 답한다)
+ *  콜스택 : Win32 앱 → [gs_vWin32Exports] w32_FreeEnvironmentStringsW()
+ *  등록된 표 : gs_vWin32Exports
+ *  호출하는 함수 : FreeMemory()
+ */
 static W32_BOOL WIN32_ABI w32_FreeEnvironmentStringsW(W32_WCHAR* env) { if (env) FreeMemory(env); return 1; }
+/**
+ *  환경 변수 바꾸기. 흉내만 낸다
+ *
+ *  입력   : n (const W32_WCHAR*) - 이름 (받기만 하고 쓰지 않는다)
+ *           v (const W32_WCHAR*) - 값 (받기만 하고 쓰지 않는다)
+ *  반환   : W32_BOOL - 항상 1 (늘 성공했다고 답한다)
+ *  콜스택 : Win32 앱 → [gs_vWin32Exports] w32_SetEnvironmentVariableW()
+ *  등록된 표 : gs_vWin32Exports
+ */
 static W32_BOOL WIN32_ABI w32_SetEnvironmentVariableW(const W32_WCHAR* n, const W32_WCHAR* v) { (void)n;(void)v; return 1; }
+/**
+ *  표준 핸들 바꾸기. 흉내만 낸다
+ *
+ *  입력   : id (DWORD) - 어느 표준 핸들인지 (받기만 하고 쓰지 않는다)
+ *           h (W32_HANDLE) - 핸들 (받기만 하고 쓰지 않는다)
+ *  반환   : W32_BOOL - 항상 1 (늘 성공했다고 답한다)
+ *  콜스택 : Win32 앱 → [gs_vWin32Exports] w32_SetStdHandle()
+ *  등록된 표 : gs_vWin32Exports
+ */
 static W32_BOOL WIN32_ABI w32_SetStdHandle(DWORD id, W32_HANDLE h) { (void)id;(void)h; return 1; }
+/**
+ *  콘솔의 코드 페이지 얻기
+ *
+ *  입력   : 없음
+ *  반환   : W32_UINT - 항상 65001(UTF-8)
+ *  콜스택 : Win32 앱 → [gs_vWin32Exports] w32_GetConsoleOutputCP()
+ *  등록된 표 : gs_vWin32Exports
+ */
 static W32_UINT WIN32_ABI w32_GetConsoleOutputCP(void) { return 65001; }
+/**
+ *  콘솔의 동작 방식 얻기
+ *
+ *  입력   : h (W32_HANDLE) - 핸들 (받기만 하고 쓰지 않는다)
+ *  출력   : m (DWORD*) - 동작 방식 비트(7)
+ *  반환   : W32_BOOL - 항상 1 (늘 성공했다고 답한다)
+ *  콜스택 : Win32 앱 → [gs_vWin32Exports] w32_GetConsoleMode()
+ *  등록된 표 : gs_vWin32Exports
+ */
 static W32_BOOL WIN32_ABI w32_GetConsoleMode(W32_HANDLE h, DWORD* m) { (void)h; if (m) *m = 7; return 1; }
+/**
+ *  콘솔의 크기 얻기. 80칸 25줄이라고 답한다
+ *
+ *  입력   : h (W32_HANDLE) - 핸들 (받기만 하고 쓰지 않는다)
+ *  출력   : info (void*) - 크기와 커서 위치
+ *  반환   : W32_BOOL - 성공하면 1, 실패하면 0
+ *  콜스택 : Win32 앱 → [gs_vWin32Exports] w32_GetConsoleScreenBufferInfo()
+ *  등록된 표 : gs_vWin32Exports
+ *  호출하는 함수 : memset()
+ */
 static W32_BOOL WIN32_ABI w32_GetConsoleScreenBufferInfo(W32_HANDLE h, void* info)
 {
     (void)h;
@@ -4626,17 +9153,39 @@ static W32_BOOL WIN32_ABI w32_GetConsoleScreenBufferInfo(W32_HANDLE h, void* inf
     *(WORD*)(b + 18) = 80; *(WORD*)(b + 20) = 25;
     return 1;
 }
+/**
+ *  프로그램이 쓸 수 있는 코어를 비트로 얻기
+ *
+ *  입력   : h (W32_HANDLE) - 핸들 (받기만 하고 쓰지 않는다)
+ *  출력   : lpProcMask (QWORD*) - 프로그램이 쓸 수 있는 코어
+ *           lpSysMask (QWORD*) - 켜져 있는 코어
+ *  반환   : W32_BOOL - 항상 1 (늘 성공했다고 답한다)
+ *  콜스택 : Win32 앱 → [gs_vWin32Exports] w32_GetProcessAffinityMask()
+ *  등록된 표 : gs_vWin32Exports
+ *  호출하는 함수 : GetOnlineProcessorCount()
+ */
 static W32_BOOL WIN32_ABI w32_GetProcessAffinityMask(W32_HANDLE h, QWORD* lpProcMask, QWORD* lpSysMask)
 {
     (void)h;
     int online = GetOnlineProcessorCount();
     if (online < 1) online = 1;
     if (online > 63) online = 63;
+    // [비트] 켜진 코어 수만큼 아래쪽 비트를 1로 채운다(예: 4개이면 0xF)
     QWORD mask = (1ULL << online) - 1ULL;
     if (lpProcMask) *lpProcMask = mask;
     if (lpSysMask) *lpSysMask = mask;
     return 1;
 }
+/**
+ *  시스템 폴더 이름 얻기(UTF-16)
+ *
+ *  입력   : uSize (W32_UINT) - 버퍼 크기
+ *  출력   : buf (W32_WCHAR*) - 결과 글자를 받을 버퍼
+ *  반환   : W32_UINT - 이름의 길이
+ *  콜스택 : Win32 앱 → [gs_vWin32Exports] w32_GetSystemDirectoryW()
+ *  등록된 표 : gs_vWin32Exports
+ *  호출하는 함수 : strlen(), Win32_AsciiToWide()
+ */
 static W32_UINT WIN32_ABI w32_GetSystemDirectoryW(W32_WCHAR* buf, W32_UINT uSize)
 {
     const char* sysDir = "C:\\Windows\\System32";
@@ -4644,48 +9193,264 @@ static W32_UINT WIN32_ABI w32_GetSystemDirectoryW(W32_WCHAR* buf, W32_UINT uSize
     if (buf && uSize > 0) Win32_AsciiToWide(sysDir, buf, (int)uSize);
     return (W32_UINT)len;
 }
+/**
+ *  콘솔에서 읽기(UTF-16). 지금은 0글자를 읽었다고 답한다
+ *
+ *  입력   : h (W32_HANDLE) - 핸들 (받기만 하고 쓰지 않는다)
+ *           buf (void*) - 버퍼 (받기만 하고 쓰지 않는다)
+ *           n (DWORD) - 버퍼 크기 (받기만 하고 쓰지 않는다)
+ *           ov (void*) - 비동기 입출력 정보(OVERLAPPED) (받기만 하고 쓰지 않는다)
+ *  출력   : rd (DWORD*) - 실제로 읽은 수
+ *  반환   : W32_BOOL - 항상 1 (늘 성공했다고 답한다)
+ *  콜스택 : Win32 앱 → [gs_vWin32Exports] w32_ReadConsoleW()
+ *  등록된 표 : gs_vWin32Exports
+ */
 static W32_BOOL WIN32_ABI w32_ReadConsoleW(W32_HANDLE h, void* buf, DWORD n, DWORD* rd, void* ov)
 { (void)h;(void)buf;(void)n;(void)ov; if (rd) *rd = 0; return 1; }
+/**
+ *  콘솔에서 떨어지기. 흉내만 낸다
+ *
+ *  입력   : 없음
+ *  반환   : W32_BOOL - 항상 1 (늘 성공했다고 답한다)
+ *  콜스택 : Win32 앱 → [gs_vWin32Exports] w32_FreeConsole()
+ *  등록된 표 : gs_vWin32Exports
+ */
 static W32_BOOL WIN32_ABI w32_FreeConsole(void) { return 1; }
+/**
+ *  콘솔 글자 색 바꾸기. 흉내만 낸다
+ *
+ *  입력   : h (W32_HANDLE) - 핸들 (받기만 하고 쓰지 않는다)
+ *           a (WORD) - 색 (받기만 하고 쓰지 않는다)
+ *  반환   : W32_BOOL - 항상 1 (늘 성공했다고 답한다)
+ *  콜스택 : Win32 앱 → [gs_vWin32Exports] w32_SetConsoleTextAttribute()
+ *  등록된 표 : gs_vWin32Exports
+ */
 static W32_BOOL WIN32_ABI w32_SetConsoleTextAttribute(W32_HANDLE h, WORD a) { (void)h;(void)a; return 1; }
+/**
+ *  힙 메모리 블록의 크기 얻기
+ *
+ *  입력   : h (W32_HANDLE) - 핸들 (받기만 하고 쓰지 않는다)
+ *           f (DWORD) - 옵션 비트 (받기만 하고 쓰지 않는다)
+ *           m (const void*) - 메모리 블록
+ *  반환   : QWORD - 할당된 크기(요청한 크기보다 클 수 있다)
+ *  콜스택 : Win32 앱 → [gs_vWin32Exports] w32_HeapSize()
+ *  등록된 표 : gs_vWin32Exports
+ *  호출하는 함수 : GetAllocatedBlockSize()
+ */
 static QWORD WIN32_ABI w32_HeapSize(W32_HANDLE h, DWORD f, const void* m)
 { (void)h;(void)f; return m ? GetAllocatedBlockSize((void*)m) : 0; }
+/**
+ *  힙의 정보 얻기. 빈 정보를 준다
+ *
+ *  입력   : h (W32_HANDLE) - 핸들 (받기만 하고 쓰지 않는다)
+ *           c (int) - 정보 종류 (받기만 하고 쓰지 않는다)
+ *           info (void*) - 결과 버퍼 (받기만 하고 쓰지 않는다)
+ *           len (QWORD) - 버퍼 크기 (받기만 하고 쓰지 않는다)
+ *  출력   : outLen (QWORD*) - 채운 크기(0)
+ *  반환   : W32_BOOL - 항상 1 (늘 성공했다고 답한다)
+ *  콜스택 : Win32 앱 → [gs_vWin32Exports] w32_HeapQueryInformation()
+ *  등록된 표 : gs_vWin32Exports
+ */
 static W32_BOOL WIN32_ABI w32_HeapQueryInformation(W32_HANDLE h, int c, void* info, QWORD len, QWORD* outLen)
 { (void)h;(void)c;(void)info;(void)len; if (outLen) *outLen = 0; return 1; }
+/**
+ *  핸들 복제. 같은 핸들을 준다
+ *
+ *  입력   : sp (W32_HANDLE) - 원본 프로그램 (받기만 하고 쓰지 않는다)
+ *           sh (W32_HANDLE) - 원본 핸들
+ *           tp (W32_HANDLE) - 대상 프로그램 (받기만 하고 쓰지 않는다)
+ *           acc (DWORD) - 열 때 바라는 권한 비트 (받기만 하고 쓰지 않는다)
+ *           inh (W32_BOOL) - 물려줄지 (받기만 하고 쓰지 않는다)
+ *           opt (DWORD) - 옵션 (받기만 하고 쓰지 않는다)
+ *  출력   : th (W32_HANDLE*) - 복제한 핸들
+ *  반환   : W32_BOOL - 항상 1 (늘 성공했다고 답한다)
+ *  콜스택 : Win32 앱 → [gs_vWin32Exports] w32_DuplicateHandle()
+ *  등록된 표 : gs_vWin32Exports
+ */
 static W32_BOOL WIN32_ABI w32_DuplicateHandle(W32_HANDLE sp, W32_HANDLE sh, W32_HANDLE tp, W32_HANDLE* th,
                                               DWORD acc, W32_BOOL inh, DWORD opt)
 { (void)sp;(void)tp;(void)acc;(void)inh;(void)opt; if (th) *th = sh; return 1; }
+/**
+ *  파이프 만들기. 표준 입력과 출력 핸들을 준다
+ *
+ *  입력   : sa (void*) - 보안 설정 (받기만 하고 쓰지 않는다)
+ *           sz (DWORD) - 크기 (받기만 하고 쓰지 않는다)
+ *  출력   : rd (W32_HANDLE*) - 읽는 쪽 핸들
+ *           wr (W32_HANDLE*) - 쓰는 쪽 핸들
+ *  반환   : W32_BOOL - 항상 1 (늘 성공했다고 답한다)
+ *  콜스택 : Win32 앱 → [gs_vWin32Exports] w32_CreatePipe()
+ *  등록된 표 : gs_vWin32Exports
+ */
 static W32_BOOL WIN32_ABI w32_CreatePipe(W32_HANDLE* rd, W32_HANDLE* wr, void* sa, DWORD sz)
 { (void)sa;(void)sz; if (rd) *rd = (W32_HANDLE)1; if (wr) *wr = (W32_HANDLE)2; return 1; }
+/**
+ *  스레드 번호로 핸들 얻기
+ *
+ *  입력   : acc (DWORD) - 열 때 바라는 권한 비트 (받기만 하고 쓰지 않는다)
+ *           inh (W32_BOOL) - 물려줄지 (받기만 하고 쓰지 않는다)
+ *           tid (DWORD) - 스레드 번호
+ *  반환   : W32_HANDLE - 스레드 핸들. 없으면 NULL
+ *  콜스택 : Win32 앱 → [gs_vWin32Exports] w32_OpenThread()
+ *  등록된 표 : gs_vWin32Exports
+ *  호출하는 함수 : Win32_GetCurrentProcess()
+ */
 static W32_HANDLE WIN32_ABI w32_OpenThread(DWORD acc, W32_BOOL inh, DWORD tid)
 {
     (void)acc;(void)inh;
     WIN32_PROCESS* p = Win32_GetCurrentProcess();
     if (!p) return NULL;
     for (int i = 0; i < WIN32_MAX_THREADS; i++)
+        // [비트] 아래 32비트만 쓴다
         if (p->threads[i].used && (DWORD)(p->threads[i].qwTaskID & 0xFFFFFFFFULL) == tid)
             return (W32_HANDLE)(H_THREAD_BASE + (QWORD)i);
     return NULL;
 }
+/**
+ *  다른 스레드의 레지스터 얻기. 0으로만 채운다
+ *
+ *  입력   : h (W32_HANDLE) - 핸들 (받기만 하고 쓰지 않는다)
+ *  출력   : ctx (void*) - CONTEXT 구조체
+ *  반환   : W32_BOOL - 항상 1 (늘 성공했다고 답한다)
+ *  콜스택 : Win32 앱 → [gs_vWin32Exports] w32_GetThreadContext()
+ *  등록된 표 : gs_vWin32Exports
+ *  호출하는 함수 : memset()
+ */
 static W32_BOOL WIN32_ABI w32_GetThreadContext(W32_HANDLE h, void* ctx) { (void)h; if (ctx) memset(ctx, 0, 1232); return 1; }
+/**
+ *  기다릴 수 있는 타이머 만들기. 이미 신호가 켜진 이벤트로 대신한다
+ *
+ *  입력   : sa (void*) - 보안 설정 (받기만 하고 쓰지 않는다)
+ *           nm (const W32_WCHAR*) - 이름 (받기만 하고 쓰지 않는다)
+ *           fl (DWORD) - 옵션 비트 (받기만 하고 쓰지 않는다)
+ *           acc (DWORD) - 열 때 바라는 권한 비트 (받기만 하고 쓰지 않는다)
+ *  반환   : W32_HANDLE - 이벤트 핸들
+ *  콜스택 : Win32 앱 → [gs_vWin32Exports] w32_CreateWaitableTimerExW()
+ *  등록된 표 : gs_vWin32Exports
+ *  호출하는 함수 : w32_CreateEventA()
+ */
 static W32_HANDLE WIN32_ABI w32_CreateWaitableTimerExW(void* sa, const W32_WCHAR* nm, DWORD fl, DWORD acc)
 { (void)sa;(void)nm;(void)fl;(void)acc; return w32_CreateEventA(NULL, 0, 1, NULL); }
+/**
+ *  타이머 맞추기. 시간을 기다리지 않고 바로 신호를 켠다
+ *
+ *  입력   : h (W32_HANDLE) - 핸들
+ *           due (const long long*) - 울릴 시각 (받기만 하고 쓰지 않는다)
+ *           per (long) - 되풀이 간격 (받기만 하고 쓰지 않는다)
+ *           comp (void*) - 울릴 때 부를 함수 (받기만 하고 쓰지 않는다)
+ *           arg (void*) - 그 함수에 넘길 값 (받기만 하고 쓰지 않는다)
+ *           res (W32_BOOL) - 절전에서 깨울지 (받기만 하고 쓰지 않는다)
+ *  반환   : W32_BOOL - 성공하면 1, 실패하면 0
+ *  콜스택 : Win32 앱 → [gs_vWin32Exports] w32_SetWaitableTimer()
+ *  등록된 표 : gs_vWin32Exports
+ *  호출하는 함수 : w32_SetEvent()
+ */
 static W32_BOOL WIN32_ABI w32_SetWaitableTimer(W32_HANDLE h, const long long* due, long per, void* comp, void* arg, W32_BOOL res)
 { (void)due;(void)per;(void)comp;(void)arg;(void)res; return w32_SetEvent(h); }
+/**
+ *  CPU 구성 정보 얻기. 지금은 지원하지 않는다
+ *
+ *  입력   : buf (void*) - 버퍼 (받기만 하고 쓰지 않는다)
+ *  출력   : retLen (DWORD*) - 필요한 크기(0)
+ *  반환   : W32_BOOL - 항상 0 (늘 실패 또는 아니라고 답한다)
+ *  콜스택 : Win32 앱 → [gs_vWin32Exports] w32_GetLogicalProcessorInformation()
+ *  등록된 표 : gs_vWin32Exports
+ */
 static W32_BOOL WIN32_ABI w32_GetLogicalProcessorInformation(void* buf, DWORD* retLen)
 { (void)buf; if (retLen) *retLen = 0; return 0; }
+/**
+ *  버전 비교 조건 만들기. 그대로 돌려준다
+ *
+ *  입력   : mask (QWORD) - 지금까지의 조건
+ *           typeMask (DWORD) - 비교할 항목 (받기만 하고 쓰지 않는다)
+ *           cond (BYTE) - 비교 방법 (받기만 하고 쓰지 않는다)
+ *  반환   : QWORD - mask 그대로
+ *  콜스택 : Win32 앱 → [gs_vWin32Exports] w32_VerSetConditionMask()
+ *  등록된 표 : gs_vWin32Exports
+ */
 static QWORD WIN32_ABI w32_VerSetConditionMask(QWORD mask, DWORD typeMask, BYTE cond) { (void)typeMask;(void)cond; return mask; }
+/**
+ *  Windows 버전이 조건에 맞는지 묻기. 항상 맞다고 답한다
+ *
+ *  입력   : vi (void*) - 바라는 버전 (받기만 하고 쓰지 않는다)
+ *           typeMask (DWORD) - 비교할 항목 (받기만 하고 쓰지 않는다)
+ *           condMask (QWORD) - 조건 (받기만 하고 쓰지 않는다)
+ *  반환   : W32_BOOL - 항상 1 (늘 성공했다고 답한다)
+ *  콜스택 : Win32 앱 → [gs_vWin32Exports] w32_VerifyVersionInfoW()
+ *  등록된 표 : gs_vWin32Exports
+ */
 static W32_BOOL WIN32_ABI w32_VerifyVersionInfoW(void* vi, DWORD typeMask, QWORD condMask) { (void)vi;(void)typeMask;(void)condMask; return 1; }
+/**
+ *  디버그 글자 출력(UTF-16). 콘솔에 쓴다
+ *
+ *  입력   : sW (const W32_WCHAR*) - 원본 경로나 글자(UTF-16)
+ *  반환   : 없음
+ *  콜스택 : Win32 앱 → [gs_vWin32Exports] w32_OutputDebugStringW()
+ *  등록된 표 : gs_vWin32Exports
+ *  호출하는 함수 : Win32_WideToAscii(), w32_OutputDebugStringA()
+ */
 static void WIN32_ABI w32_OutputDebugStringW(const W32_WCHAR* sW)
 { char tmp[256]; if (sW) { Win32_WideToAscii(sW, tmp, sizeof(tmp)); w32_OutputDebugStringA(tmp); } }
+/**
+ *  오류 번호를 글로 바꾸기. "Err 번호" 꼴로 만든다
+ *
+ *  입력   : fl (DWORD) - 옵션 비트 (받기만 하고 쓰지 않는다)
+ *           src (const void*) - 글의 출처 (받기만 하고 쓰지 않는다)
+ *           id (DWORD) - 오류 번호
+ *           lang (DWORD) - 언어 (받기만 하고 쓰지 않는다)
+ *           sz (DWORD) - 크기
+ *           args (void*) - 끼워 넣을 값 (받기만 하고 쓰지 않는다)
+ *  출력   : buf (char*) - 결과 글자를 받을 버퍼
+ *  반환   : DWORD - 글자 수
+ *  콜스택 : Win32 앱 → [gs_vWin32Exports] w32_FormatMessageA()
+ *  등록된 표 : gs_vWin32Exports
+ *  호출하는 곳 : w32_FormatMessageW()
+ *  호출하는 함수 : sprintf(), strlen()
+ */
 static DWORD WIN32_ABI w32_FormatMessageA(DWORD fl, const void* src, DWORD id, DWORD lang, char* buf, DWORD sz, void* args)
 { (void)fl;(void)src;(void)lang;(void)args; if (buf && sz > 0) sprintf(buf, "Err %u", id); return buf ? (DWORD)strlen(buf) : 0; }
+/**
+ *  오류 번호를 글로 바꾸기(UTF-16)
+ *
+ *  입력   : fl (DWORD) - 옵션 비트
+ *           src (const void*) - 글의 출처
+ *           id (DWORD) - 오류 번호
+ *           lang (DWORD) - 언어
+ *           sz (DWORD) - 크기
+ *           args (void*) - 끼워 넣을 값
+ *  출력   : buf (W32_WCHAR*) - 결과 글자를 받을 버퍼
+ *  반환   : DWORD - 글자 수
+ *  콜스택 : Win32 앱 → [gs_vWin32Exports] w32_FormatMessageW()
+ *  등록된 표 : gs_vWin32Exports
+ *  호출하는 함수 : w32_FormatMessageA(), Win32_AsciiToWide()
+ */
 static DWORD WIN32_ABI w32_FormatMessageW(DWORD fl, const void* src, DWORD id, DWORD lang, W32_WCHAR* buf, DWORD sz, void* args)
 { char tmp[64]; DWORD n = w32_FormatMessageA(fl, src, id, lang, tmp, sizeof(tmp), args); if (buf && sz > 0) Win32_AsciiToWide(tmp, buf, (int)sz); return n; }
 
-// Winsock2 extras & ADVAPI32 / VERSION / dbghelp / NETAPI32 / ole32 / SHELL32
+/**
+ *  "1.2.3.4" 글자를 IPv4 주소로 바꾸기. IPv6는 지원하지 않는다
+ *
+ *  입력   : af (int) - 주소 종류(2 = IPv4) (받기만 하고 쓰지 않는다)
+ *           src (const char*) - 원본 글자
+ *  출력   : dst (void*) - 주소(네트워크 순서)
+ *  반환   : int - 맞는 글자이면 1, 아니면 0
+ *  콜스택 : Win32 앱 → [gs_vWin32Exports] w32_inet_pton()
+ *  등록된 표 : gs_vWin32Exports
+ *  호출하는 함수 : parse_ipv4_dotted()
+ */
 static int WIN32_ABI w32_inet_pton(int af, const char* src, void* dst)
 { (void)af; return parse_ipv4_dotted(src, (DWORD*)dst) ? 1 : 0; }
+/**
+ *  IPv4 주소를 글자로 바꾸기
+ *
+ *  입력   : af (int) - 주소 종류(2 = IPv4) (받기만 하고 쓰지 않는다)
+ *           src (const void*) - 주소(네트워크 순서)
+ *           cnt (QWORD) - dst의 크기(16 이상)
+ *  출력   : dst (char*) - 결과 버퍼
+ *  반환   : const char* - dst. 버퍼가 작으면 NULL
+ *  콜스택 : Win32 앱 → [gs_vWin32Exports] w32_inet_ntop()
+ *  등록된 표 : gs_vWin32Exports
+ *  호출하는 함수 : sprintf()
+ */
 static const char* WIN32_ABI w32_inet_ntop(int af, const void* src, char* dst, QWORD cnt)
 {
     (void)af;
@@ -4694,9 +9459,35 @@ static const char* WIN32_ABI w32_inet_ntop(int af, const void* src, char* dst, Q
     sprintf(dst, "%u.%u.%u.%u", (DWORD)b[0], (DWORD)b[1], (DWORD)b[2], (DWORD)b[3]);
     return dst;
 }
+/**
+ *  소켓 주소를 글자로 바꾸기. 항상 "0.0.0.0"을 준다
+ *
+ *  입력   : sa (void*) - 소켓 주소 (받기만 하고 쓰지 않는다)
+ *           slen (DWORD) - 주소의 크기 (받기만 하고 쓰지 않는다)
+ *           pi (void*) - 프로토콜 정보 (받기만 하고 쓰지 않는다)
+ *           strLen (DWORD*) - 들어올 때는 버퍼 크기, 나갈 때는 글자 수
+ *  출력   : str (W32_WCHAR*) - 글자
+ *           strLen (DWORD*) - 들어올 때는 버퍼 크기, 나갈 때는 글자 수
+ *  반환   : int - 성공하면 0, 버퍼가 작으면 -1
+ *  콜스택 : Win32 앱 → [gs_vWin32Exports] w32_WSAAddressToStringW()
+ *  등록된 표 : gs_vWin32Exports
+ *  호출하는 함수 : Win32_AsciiToWide()
+ */
 static int WIN32_ABI w32_WSAAddressToStringW(void* sa, DWORD slen, void* pi, W32_WCHAR* str, DWORD* strLen)
 { (void)sa;(void)slen;(void)pi; if (str && strLen && *strLen > 8) { Win32_AsciiToWide("0.0.0.0", str, (int)*strLen); *strLen = 8; return 0; } return -1; }
 typedef struct { QWORD fd; short events, revents; } W32_POLLFD;
+/**
+ *  여러 소켓이 준비될 때까지 기다리기
+ *
+ *  입력   : fds (W32_POLLFD*) - 소켓과 바라는 일(events). 준비된 일(revents)이 채워진다
+ *           nfds (W32_UINT) - 소켓 수
+ *           timeout (int) - 기다릴 시간(밀리초). 음수이면 끝없이
+ *  출력   : fds (W32_POLLFD*) - 소켓과 바라는 일(events). 준비된 일(revents)이 채워진다
+ *  반환   : int - 준비된 소켓 수. 시간이 지났으면 0
+ *  콜스택 : Win32 앱 → [gs_vWin32Exports] w32_WSAPoll()
+ *  등록된 표 : gs_vWin32Exports
+ *  호출하는 함수 : GetTickCount(), sock_ready(), Sleep()
+ */
 static int WIN32_ABI w32_WSAPoll(W32_POLLFD* fds, W32_UINT nfds, int timeout)
 {
     QWORD start = GetTickCount();
@@ -4709,8 +9500,11 @@ static int WIN32_ABI w32_WSAPoll(W32_POLLFD* fds, W32_UINT nfds, int timeout)
             int r = (int)fds[i].fd < 0 ? 0 : sock_ready((int)fds[i].fd);
             fds[i].revents = 0;
             if (r < 0) continue;                                        // TCP(IPv4)가 아닌 소켓은 알 수 없다
+            // [비트] sock_ready()의 비트 0 = 읽을 것이 있음 → POLLRDNORM(0x100), POLLRDBAND(0x200)
             if (r & 1) fds[i].revents |= fds[i].events & 0x0300;        // POLLRDNORM | POLLRDBAND
+            // [비트] 비트 1 = 연결이 끝났음 → POLLHUP(0x002)
             if (r & 2) fds[i].revents |= 0x0002;                        // POLLHUP
+            // [비트] 비트 2 = 쓸 자리가 있음 → POLLWRNORM(0x010)
             if (r & 4) fds[i].revents |= fds[i].events & 0x0010;        // POLLWRNORM
             if (fds[i].revents) hits++;
         }
@@ -4718,12 +9512,70 @@ static int WIN32_ABI w32_WSAPoll(W32_POLLFD* fds, W32_UINT nfds, int timeout)
         Sleep(1);
     }
 }
+/**
+ *  소켓에 명령 보내기. 흉내만 낸다
+ *
+ *  입력   : s (int) - 소켓 번호 (받기만 하고 쓰지 않는다)
+ *           code (DWORD) - 명령 (받기만 하고 쓰지 않는다)
+ *           inB (void*) - 입력 버퍼 (받기만 하고 쓰지 않는다)
+ *           inL (DWORD) - 입력 크기 (받기만 하고 쓰지 않는다)
+ *           outB (void*) - 출력 버퍼 (받기만 하고 쓰지 않는다)
+ *           outL (DWORD) - 출력 크기 (받기만 하고 쓰지 않는다)
+ *           ov (void*) - 비동기 입출력 정보(OVERLAPPED) (받기만 하고 쓰지 않는다)
+ *           cr (void*) - 끝나면 부를 함수 (받기만 하고 쓰지 않는다)
+ *  출력   : retB (DWORD*) - 출력한 크기(0)
+ *  반환   : int - 항상 0
+ *  콜스택 : Win32 앱 → [gs_vWin32Exports] w32_WSAIoctl()
+ *  등록된 표 : gs_vWin32Exports
+ */
 static int WIN32_ABI w32_WSAIoctl(int s, DWORD code, void* inB, DWORD inL, void* outB, DWORD outL, DWORD* retB, void* ov, void* cr)
 { (void)s;(void)code;(void)inB;(void)inL;(void)outB;(void)outL;(void)ov;(void)cr; if (retB) *retB = 0; return 0; }
+/**
+ *  보낸 쪽을 알면서 받기(확장). 지금은 지원하지 않는다
+ *
+ *  입력   : s (int) - 소켓 번호 (받기만 하고 쓰지 않는다)
+ *           bufs (void*) - 버퍼 목록 (받기만 하고 쓰지 않는다)
+ *           cnt (DWORD) - 버퍼 수 (받기만 하고 쓰지 않는다)
+ *           fl (DWORD*) - 옵션 비트 (받기만 하고 쓰지 않는다)
+ *           from (void*) - 보낸 쪽의 주소 (받기만 하고 쓰지 않는다)
+ *           flen (int*) - 주소의 크기 (받기만 하고 쓰지 않는다)
+ *           ov (void*) - 비동기 입출력 정보(OVERLAPPED) (받기만 하고 쓰지 않는다)
+ *           cr (void*) - 끝나면 부를 함수 (받기만 하고 쓰지 않는다)
+ *  출력   : recvd (DWORD*) - 받은 바이트 수(0)
+ *  반환   : int - 항상 -1
+ *  콜스택 : Win32 앱 → [gs_vWin32Exports] w32_WSARecvFrom()
+ *  등록된 표 : gs_vWin32Exports
+ */
 static int WIN32_ABI w32_WSARecvFrom(int s, void* bufs, DWORD cnt, DWORD* recvd, DWORD* fl, void* from, int* flen, void* ov, void* cr)
 { (void)bufs;(void)cnt;(void)fl;(void)ov;(void)cr; (void)s;(void)from;(void)flen; if (recvd) *recvd = 0; return -1; }
+/**
+ *  상대를 정해 보내기(확장). 지금은 지원하지 않는다
+ *
+ *  입력   : s (int) - 소켓 번호 (받기만 하고 쓰지 않는다)
+ *           bufs (void*) - 버퍼 목록 (받기만 하고 쓰지 않는다)
+ *           cnt (DWORD) - 버퍼 수 (받기만 하고 쓰지 않는다)
+ *           fl (DWORD) - 옵션 비트 (받기만 하고 쓰지 않는다)
+ *           to (const void*) - 상대의 주소 (받기만 하고 쓰지 않는다)
+ *           tlen (int) - 주소의 크기 (받기만 하고 쓰지 않는다)
+ *           ov (void*) - 비동기 입출력 정보(OVERLAPPED) (받기만 하고 쓰지 않는다)
+ *           cr (void*) - 끝나면 부를 함수 (받기만 하고 쓰지 않는다)
+ *  출력   : sent (DWORD*) - 보낸 바이트 수(0)
+ *  반환   : int - 항상 -1
+ *  콜스택 : Win32 앱 → [gs_vWin32Exports] w32_WSASendTo()
+ *  등록된 표 : gs_vWin32Exports
+ */
 static int WIN32_ABI w32_WSASendTo(int s, void* bufs, DWORD cnt, DWORD* sent, DWORD fl, const void* to, int tlen, void* ov, void* cr)
 { (void)bufs;(void)cnt;(void)fl;(void)to;(void)tlen;(void)ov;(void)cr;(void)s; if (sent) *sent = 0; return -1; }
+/**
+ *  select()에 준 소켓 집합에 이 소켓이 있는지 확인
+ *
+ *  입력   : fd (int) - 소켓 번호
+ *           set (void*) - 소켓 집합(첫 칸은 개수)
+ *  반환   : int - 있으면 1
+ *  콜스택 : Win32 앱 → [gs_vWin32Exports] w32_WSAFDIsSet()
+ *  등록된 표 : gs_vWin32Exports
+ *  호출하는 곳 : Win32_ResolveImportEx()(주소를 넘김)
+ */
 static int WIN32_ABI w32_WSAFDIsSet(int fd, void* set)
 {
     if (!set) return 0;
@@ -4735,57 +9587,284 @@ static int WIN32_ABI w32_WSAFDIsSet(int fd, void* set)
 }
 
 static DWORD gs_w32CryptoSeed = 0x9E3779B9U;
+/**
+ *  암호 기능 준비. 정해진 핸들을 준다
+ *
+ *  입력   : c (const void*) - 이름 (받기만 하고 쓰지 않는다)
+ *           p (const void*) - 제공자 (받기만 하고 쓰지 않는다)
+ *           t (DWORD) - 종류 (받기만 하고 쓰지 않는다)
+ *           fl (DWORD) - 옵션 비트 (받기만 하고 쓰지 않는다)
+ *  출력   : h (void*) - 핸들
+ *  반환   : W32_BOOL - 항상 1 (늘 성공했다고 답한다)
+ *  콜스택 : Win32 앱 → [gs_vWin32Exports] w32_CryptAcquireContextW()
+ *  등록된 표 : gs_vWin32Exports
+ */
 static W32_BOOL WIN32_ABI w32_CryptAcquireContextW(void* h, const void* c, const void* p, DWORD t, DWORD fl)
 { (void)c;(void)p;(void)t;(void)fl; if (h) *(QWORD*)h = 0xA501ULL; return 1; }
+/**
+ *  난수 채우기
+ *
+ *  기능   : 시계와 간단한 식으로 만든 값이므로 비밀 키를 만드는 데 쓰면 안 된다.
+ *  입력   : h (QWORD) - 암호 핸들 (받기만 하고 쓰지 않는다)
+ *           len (DWORD) - 길이
+ *  출력   : pb (BYTE*) - 난수
+ *  반환   : W32_BOOL - 성공하면 1, 실패하면 0
+ *  콜스택 : Win32 앱 → [gs_vWin32Exports] w32_CryptGenRandom()
+ *  등록된 표 : gs_vWin32Exports
+ *  호출하는 곳 : w32_BCryptGenRandom()
+ *  호출하는 함수 : GetTickCount()
+ */
 static W32_BOOL WIN32_ABI w32_CryptGenRandom(QWORD h, DWORD len, BYTE* pb)
 {
     (void)h;
     if (!pb) return 0;
+    // [비트] 시작값에 시계를 XOR해서 부를 때마다 다른 값에서 시작하게 한다
     gs_w32CryptoSeed ^= (DWORD)GetTickCount();
     for (DWORD i = 0; i < len; i++)
     {
         gs_w32CryptoSeed = gs_w32CryptoSeed * 1664525U + 1013904223U;
+        // [비트] 가장 고르게 섞이는 위쪽 8비트만 쓴다
         pb[i] = (BYTE)(gs_w32CryptoSeed >> 24);
     }
     return 1;
 }
+/**
+ *  암호 기능 끝내기. 할 일이 없다
+ *
+ *  입력   : h (QWORD) - 암호 핸들 (받기만 하고 쓰지 않는다)
+ *           fl (DWORD) - 옵션 비트 (받기만 하고 쓰지 않는다)
+ *  반환   : W32_BOOL - 항상 1 (늘 성공했다고 답한다)
+ *  콜스택 : Win32 앱 → [gs_vWin32Exports] w32_CryptReleaseContext()
+ *  등록된 표 : gs_vWin32Exports
+ */
 static W32_BOOL WIN32_ABI w32_CryptReleaseContext(QWORD h, DWORD fl) { (void)h;(void)fl; return 1; }
+/**
+ *  암호 방식 열기. 정해진 핸들을 준다
+ *
+ *  입력   : algId (const W32_WCHAR*) - 방식 이름 (받기만 하고 쓰지 않는다)
+ *           impl (const W32_WCHAR*) - 제공자 (받기만 하고 쓰지 않는다)
+ *           fl (DWORD) - 옵션 비트 (받기만 하고 쓰지 않는다)
+ *  출력   : phAlg (QWORD*) - 핸들
+ *  반환   : DWORD - 항상 0
+ *  콜스택 : Win32 앱 → [gs_vWin32Exports] w32_BCryptOpenAlgorithmProvider()
+ *  등록된 표 : gs_vWin32Exports
+ */
 static DWORD WIN32_ABI w32_BCryptOpenAlgorithmProvider(QWORD* phAlg, const W32_WCHAR* algId, const W32_WCHAR* impl, DWORD fl)
 {
     (void)algId; (void)impl; (void)fl;
     if (phAlg) *phAlg = 0xBC01ULL;
     return 0;
 }
+/**
+ *  암호 방식 닫기. 할 일이 없다
+ *
+ *  입력   : hAlg (QWORD) - 핸들 (받기만 하고 쓰지 않는다)
+ *           fl (DWORD) - 옵션 비트 (받기만 하고 쓰지 않는다)
+ *  반환   : DWORD - 항상 0
+ *  콜스택 : Win32 앱 → [gs_vWin32Exports] w32_BCryptCloseAlgorithmProvider()
+ *  등록된 표 : gs_vWin32Exports
+ */
 static DWORD WIN32_ABI w32_BCryptCloseAlgorithmProvider(QWORD hAlg, DWORD fl)
 {
     (void)hAlg; (void)fl;
     return 0;
 }
+/**
+ *  난수 채우기(새 방식). w32_CryptGenRandom()과 같다
+ *
+ *  입력   : hAlg (QWORD) - 핸들 (받기만 하고 쓰지 않는다)
+ *           cbBuf (DWORD) - 바이트 수
+ *           fl (DWORD) - 옵션 비트 (받기만 하고 쓰지 않는다)
+ *  출력   : pbBuf (BYTE*) - 난수
+ *  반환   : DWORD - 성공하면 0, 실패하면 0xC0000001
+ *  콜스택 : Win32 앱 → [gs_vWin32Exports] w32_BCryptGenRandom()
+ *  등록된 표 : gs_vWin32Exports
+ *  호출하는 함수 : w32_CryptGenRandom()
+ */
 static DWORD WIN32_ABI w32_BCryptGenRandom(QWORD hAlg, BYTE* pbBuf, DWORD cbBuf, DWORD fl)
 {
     (void)hAlg; (void)fl;
     return w32_CryptGenRandom(0, cbBuf, pbBuf) ? 0 : 0xC0000001U;
 }
+/**
+ *  보안 정보 얻기. 흉내만 낸다
+ *
+ *  입력   : h (W32_HANDLE) - 핸들 (받기만 하고 쓰지 않는다)
+ *           t (int) - 대상 종류 (받기만 하고 쓰지 않는다)
+ *           si (DWORD) - 정보 종류 (받기만 하고 쓰지 않는다)
+ *           a (void*) - 주인 (받기만 하고 쓰지 않는다)
+ *           b (void*) - 묶음 (받기만 하고 쓰지 않는다)
+ *           c (void*) - 접근 목록 (받기만 하고 쓰지 않는다)
+ *           d (void*) - 감사 목록 (받기만 하고 쓰지 않는다)
+ *           e (void*) - 보안 설명 (받기만 하고 쓰지 않는다)
+ *  반환   : DWORD - 항상 0
+ *  콜스택 : Win32 앱 → [gs_vWin32Exports] w32_GetSecurityInfo()
+ *  등록된 표 : gs_vWin32Exports
+ */
 static DWORD WIN32_ABI w32_GetSecurityInfo(W32_HANDLE h, int t, DWORD si, void* a, void* b, void* c, void* d, void* e)
 { (void)h;(void)t;(void)si;(void)a;(void)b;(void)c;(void)d;(void)e; return 0; }
+/**
+ *  파일 버전 정보의 크기 얻기. 항상 없다고 답한다
+ *
+ *  입력   : f (const char*) - 파일 경로 (받기만 하고 쓰지 않는다)
+ *  출력   : h (DWORD*) - 0
+ *  반환   : DWORD - 항상 0
+ *  콜스택 : Win32 앱 → [gs_vWin32Exports] w32_GetFileVersionInfoSizeA()
+ *  등록된 표 : gs_vWin32Exports
+ */
 static DWORD WIN32_ABI w32_GetFileVersionInfoSizeA(const char* f, DWORD* h) { (void)f; if (h) *h = 0; return 0; }
+/**
+ *  파일 버전 정보 얻기. 항상 실패한다
+ *
+ *  입력   : f (const W32_WCHAR*) - 파일 경로 (받기만 하고 쓰지 않는다)
+ *           h (DWORD) - 예약된 인자 (받기만 하고 쓰지 않는다)
+ *           l (DWORD) - 버퍼 크기 (받기만 하고 쓰지 않는다)
+ *           d (void*) - 버퍼 (받기만 하고 쓰지 않는다)
+ *  반환   : W32_BOOL - 항상 0 (늘 실패 또는 아니라고 답한다)
+ *  콜스택 : Win32 앱 → [gs_vWin32Exports] w32_GetFileVersionInfoW()
+ *  등록된 표 : gs_vWin32Exports
+ */
 static W32_BOOL WIN32_ABI w32_GetFileVersionInfoW(const W32_WCHAR* f, DWORD h, DWORD l, void* d) { (void)f;(void)h;(void)l;(void)d; return 0; }
+/**
+ *  파일 버전 정보에서 값 찾기. 항상 실패한다
+ *
+ *  입력   : b (const void*) - 버전 정보 (받기만 하고 쓰지 않는다)
+ *           s (const W32_WCHAR*) - 값 이름 (받기만 하고 쓰지 않는다)
+ *           val (void**) - 값의 주소 (받기만 하고 쓰지 않는다)
+ *  출력   : len (W32_UINT*) - 값의 크기(0)
+ *  반환   : W32_BOOL - 항상 0 (늘 실패 또는 아니라고 답한다)
+ *  콜스택 : Win32 앱 → [gs_vWin32Exports] w32_VerQueryValueW()
+ *  등록된 표 : gs_vWin32Exports
+ */
 static W32_BOOL WIN32_ABI w32_VerQueryValueW(const void* b, const W32_WCHAR* s, void** val, W32_UINT* len)
 { (void)b;(void)s;(void)val; if (len) *len = 0; return 0; }
+/**
+ *  디버그 기호 준비. 항상 실패한다
+ *
+ *  입력   : h (W32_HANDLE) - 핸들 (받기만 하고 쓰지 않는다)
+ *           sp (const char*) - 찾을 경로 (받기만 하고 쓰지 않는다)
+ *           inv (W32_BOOL) - 모듈까지 읽을지 (받기만 하고 쓰지 않는다)
+ *  반환   : W32_BOOL - 항상 0 (늘 실패 또는 아니라고 답한다)
+ *  콜스택 : Win32 앱 → [gs_vWin32Exports] w32_SymInitialize()
+ *  등록된 표 : gs_vWin32Exports
+ */
 static W32_BOOL WIN32_ABI w32_SymInitialize(W32_HANDLE h, const char* sp, W32_BOOL inv) { (void)h;(void)sp;(void)inv; return 0; }
+/**
+ *  디버그 기호 옵션 정하기. 기억하지 않는다
+ *
+ *  입력   : opt (DWORD) - 옵션 (받기만 하고 쓰지 않는다)
+ *  반환   : DWORD - 항상 0
+ *  콜스택 : Win32 앱 → [gs_vWin32Exports] w32_SymSetOptions()
+ *  등록된 표 : gs_vWin32Exports
+ */
 static DWORD WIN32_ABI w32_SymSetOptions(DWORD opt) { (void)opt; return 0; }
+/**
+ *  주소의 함수 이름 얻기. 항상 실패한다
+ *
+ *  입력   : h (W32_HANDLE) - 핸들 (받기만 하고 쓰지 않는다)
+ *           addr (QWORD) - 주소 (받기만 하고 쓰지 않는다)
+ *           sym (void*) - 결과 (받기만 하고 쓰지 않는다)
+ *  출력   : disp (QWORD*) - 함수 시작에서의 거리(0)
+ *  반환   : W32_BOOL - 항상 0 (늘 실패 또는 아니라고 답한다)
+ *  콜스택 : Win32 앱 → [gs_vWin32Exports] w32_SymFromAddr()
+ *  등록된 표 : gs_vWin32Exports
+ */
 static W32_BOOL WIN32_ABI w32_SymFromAddr(W32_HANDLE h, QWORD addr, QWORD* disp, void* sym)
 { (void)h;(void)addr;(void)sym; if (disp) *disp = 0; return 0; }
+/**
+ *  주소의 소스 줄 번호 얻기. 항상 실패한다
+ *
+ *  입력   : h (W32_HANDLE) - 핸들 (받기만 하고 쓰지 않는다)
+ *           addr (QWORD) - 주소 (받기만 하고 쓰지 않는다)
+ *           line (void*) - 결과 (받기만 하고 쓰지 않는다)
+ *  출력   : disp (DWORD*) - 줄 시작에서의 거리(0)
+ *  반환   : W32_BOOL - 항상 0 (늘 실패 또는 아니라고 답한다)
+ *  콜스택 : Win32 앱 → [gs_vWin32Exports] w32_SymGetLineFromAddr64()
+ *  등록된 표 : gs_vWin32Exports
+ */
 static W32_BOOL WIN32_ABI w32_SymGetLineFromAddr64(W32_HANDLE h, QWORD addr, DWORD* disp, void* line)
 { (void)h;(void)addr;(void)line; if (disp) *disp = 0; return 0; }
+/**
+ *  공유 목록 얻기. 항상 거절(5)한다
+ *
+ *  입력   : a (void*) - 서버 (받기만 하고 쓰지 않는다)
+ *           b (DWORD) - 정보 수준 (받기만 하고 쓰지 않는다)
+ *           d (DWORD) - 바라는 크기 (받기만 하고 쓰지 않는다)
+ *           g (DWORD*) - 이어 읽을 위치 (받기만 하고 쓰지 않는다)
+ *  출력   : c (void**) - 목록(NULL)
+ *           e (DWORD*) - 읽은 수(0)
+ *           f (DWORD*) - 전체 수(0)
+ *  반환   : DWORD - 항상 5(접근 거부)
+ *  콜스택 : Win32 앱 → [gs_vWin32Exports] w32_NetShareEnum()
+ *  등록된 표 : gs_vWin32Exports
+ */
 static DWORD WIN32_ABI w32_NetShareEnum(void* a, DWORD b, void** c, DWORD d, DWORD* e, DWORD* f, DWORD* g)
 { (void)a;(void)b;(void)d;(void)g; if (c) *c = NULL; if (e) *e = 0; if (f) *f = 0; return 5; }
+/**
+ *  네트워크 함수가 준 메모리 돌려주기. 할 일이 없다
+ *
+ *  입력   : b (void*) - 메모리 (받기만 하고 쓰지 않는다)
+ *  반환   : DWORD - 항상 0
+ *  콜스택 : Win32 앱 → [gs_vWin32Exports] w32_NetApiBufferFree()
+ *  등록된 표 : gs_vWin32Exports
+ */
 static DWORD WIN32_ABI w32_NetApiBufferFree(void* b) { (void)b; return 0; }
+/**
+ *  COM 준비. 할 일이 없다
+ *
+ *  입력   : res (void*) - 예약된 인자 (받기만 하고 쓰지 않는다)
+ *           fl (DWORD) - 옵션 비트 (받기만 하고 쓰지 않는다)
+ *  반환   : int - 항상 0
+ *  콜스택 : Win32 앱 → [gs_vWin32Exports] w32_CoInitializeEx()
+ *  등록된 표 : gs_vWin32Exports
+ */
 static int WIN32_ABI w32_CoInitializeEx(void* res, DWORD fl) { (void)res;(void)fl; return 0; }
+/**
+ *  COM 끝내기. 할 일이 없다
+ *
+ *  입력   : 없음
+ *  반환   : 없음
+ *  콜스택 : Win32 앱 → [gs_vWin32Exports] w32_CoUninitialize()
+ *  등록된 표 : gs_vWin32Exports
+ */
 static void WIN32_ABI w32_CoUninitialize(void) {}
+/**
+ *  COM 메모리 돌려주기
+ *
+ *  입력   : p (void*) - 메모리
+ *  반환   : 없음
+ *  콜스택 : Win32 앱 → [gs_vWin32Exports] w32_CoTaskMemFree()
+ *  등록된 표 : gs_vWin32Exports
+ *  호출하는 함수 : FreeMemory()
+ */
 static void WIN32_ABI w32_CoTaskMemFree(void* p) { if (p) FreeMemory(p); }
+/**
+ *  알려진 폴더 얻기. 항상 실패(E_FAIL)한다
+ *
+ *  입력   : rfid (const void*) - 폴더 번호 (받기만 하고 쓰지 않는다)
+ *           fl (DWORD) - 옵션 비트 (받기만 하고 쓰지 않는다)
+ *           tok (W32_HANDLE) - 사용자 (받기만 하고 쓰지 않는다)
+ *           riid (const void*) - 바라는 인터페이스의 번호(GUID) (받기만 하고 쓰지 않는다)
+ *  출력   : ppv (void**) - 인터페이스 포인터를 받을 곳
+ *  반환   : int - 항상 E_FAIL(0x80004005)
+ *  콜스택 : Win32 앱 → [gs_vWin32Exports] w32_SHGetKnownFolderItem()
+ *  등록된 표 : gs_vWin32Exports
+ */
 static int WIN32_ABI w32_SHGetKnownFolderItem(const void* rfid, DWORD fl, W32_HANDLE tok, const void* riid, void** ppv)
 { (void)rfid;(void)fl;(void)tok;(void)riid; if (ppv) *ppv = NULL; return -2147467259; }
+/**
+ *  파일 열기(UTF-16). 지금은 열지 않고 32를 돌려준다
+ *
+ *  입력   : hw (W32_HWND) - 창 핸들 (받기만 하고 쓰지 않는다)
+ *           op (const W32_WCHAR*) - 할 일 (받기만 하고 쓰지 않는다)
+ *           f (const W32_WCHAR*) - 파일 경로 (받기만 하고 쓰지 않는다)
+ *           p (const W32_WCHAR*) - 명령줄 인자 (받기만 하고 쓰지 않는다)
+ *           d (const W32_WCHAR*) - 시작 폴더 (받기만 하고 쓰지 않는다)
+ *           show (int) - 창을 보이는 방법 (받기만 하고 쓰지 않는다)
+ *  반환   : W32_HINSTANCE - 항상 32(32 이하는 실패를 뜻한다)
+ *  콜스택 : Win32 앱 → [gs_vWin32Exports] w32_ShellExecuteW()
+ *  등록된 표 : gs_vWin32Exports
+ */
 static W32_HINSTANCE WIN32_ABI w32_ShellExecuteW(W32_HWND hw, const W32_WCHAR* op, const W32_WCHAR* f,
                                                  const W32_WCHAR* p, const W32_WCHAR* d, int show)
 { (void)hw;(void)op;(void)f;(void)p;(void)d;(void)show; return (W32_HINSTANCE)32; }
@@ -5239,7 +10318,19 @@ static const WIN32_EXPORT_ENTRY gs_vWin32Exports[] = {
     { NULL, NULL }
 };
 
-// jgrt.dll이 쓰는 함수: 올라와 있는 모듈(0번이 프로그램)과 커널 표의 함수 주소
+/**
+ *  jgrt.dll이 쓰는 함수: 올라와 있는 모듈(0번이 프로그램)과 커널 표의 함수 주소
+ *
+ *  입력   : index (DWORD) - 번호(0부터)
+ *           cap (DWORD) - 결과 버퍼의 크기
+ *  출력   : base (void**) - 모듈의 시작 주소
+ *           size (DWORD*) - 모듈의 크기
+ *           name (char*) - 모듈 이름
+ *  반환   : W32_BOOL - 그 번호의 모듈이 있으면 1
+ *  콜스택 : Win32 앱 → [gs_vWin32Exports] w32_JgModule()
+ *  등록된 표 : gs_vWin32Exports
+ *  호출하는 함수 : Win32_GetCurrentProcess(), k_strncpy()
+ */
 static W32_BOOL WIN32_ABI w32_JgModule(DWORD index, void** base, DWORD* size, char* name, DWORD cap)
 {
     WIN32_PROCESS* pProc = Win32_GetCurrentProcess();
@@ -5264,17 +10355,49 @@ static W32_BOOL WIN32_ABI w32_JgModule(DWORD index, void** base, DWORD* size, ch
     }
     return 0;
 }
+/**
+ *  jgrt.dll이 커널 표에서 함수 주소를 찾을 때 쓰는 함수
+ *
+ *  입력   : name (const char*) - 이름
+ *  반환   : void* - 함수 주소. 없으면 NULL
+ *  콜스택 : Win32 앱 → [gs_vWin32Exports] w32_JgProc()
+ *  등록된 표 : gs_vWin32Exports
+ *  호출하는 함수 : Win32_ResolveImport(), Win32_IsMissingImport()
+ */
 static void* WIN32_ABI w32_JgProc(const char* name)
 {
     void* fn = Win32_ResolveImport("jgkernel.dll", name);
     return Win32_IsMissingImport(fn) ? NULL : fn;
 }
 
+/**
+ *  찾은 주소가 "없는 함수"를 뜻하는지 확인
+ *
+ *  입력   : fn (const void*) - Win32_ResolveImport()가 준 주소
+ *  반환   : BOOL - NULL이거나 빈 함수(w32_StubUnimplemented)이면 TRUE
+ *  콜스택 : Win32 앱 → [gs_vWin32Exports] w32_GetProcAddress() → Win32_IsMissingImport()
+ *           또는 32비트 앱 → [gs_vWoW64ApiSigs] h32_GetProcAddress() → wow_module_proc() → wow_get_import() → Win32_IsMissingImport()
+ *  호출하는 곳 : w32_GetProcAddress(), w32_JgProc(), pe_map_and_bind(), wow_get_import()
+ *  호출하는 함수 : w32_StubUnimplemented()(주소를 넘김)
+ */
 BOOL Win32_IsMissingImport(const void* fn)
 {
     return !fn || fn == (void*)w32_StubUnimplemented;
 }
 
+/**
+ *  DLL 이름과 함수 이름 또는 번호로 커널 함수의 주소 찾기
+ *
+ *  기능   : 번호로 들어온 것은 ws2_32.dll의 소켓 함수만 안다. 이름이 있으면 Win32_ResolveImport()로 넘긴다.
+ *  입력   : szDllName (const char*) - DLL 이름
+ *           szFuncName (const char*) - 함수 이름. 번호로 찾을 때는 NULL
+ *           ordinal (DWORD) - 함수 번호
+ *  반환   : void* - 함수 주소. 없으면 빈 함수의 주소
+ *  콜스택 : Win32 앱 → [gs_vWin32Exports] w32_LoadLibraryA() → Win32_LoadExternalDLL() → pe_map_and_bind() → Win32_ResolveImportEx()
+ *           또는 부트로더 → START → Main() → … → [gs_vstCommandTable] WinExecCmd() → Win32_ExecutePE() → Win32_ExecutePEWithError() → pe_map_and_bind() → Win32_ResolveImportEx()
+ *  호출하는 곳 : pe_map_and_bind()
+ *  호출하는 함수 : k_stricmp(), w32_accept()(주소를 넘김), w32_bind()(주소를 넘김), w32_closesocket()(주소를 넘김), w32_connect()(주소를 넘김), w32_getpeername()(주소를 넘김), w32_getsockname()(주소를 넘김), w32_getsockopt()(주소를 넘김), w32_htonl()(주소를 넘김), w32_htons()(주소를 넘김) 외 23개
+ */
 void* Win32_ResolveImportEx(const char* szDllName, const char* szFuncName, DWORD ordinal)
 {
     if (!szFuncName && szDllName && k_stricmp(szDllName, "ws2_32.dll") == 0)
@@ -5317,6 +10440,19 @@ void* Win32_ResolveImportEx(const char* szDllName, const char* szFuncName, DWORD
     return Win32_ResolveImport(szDllName, szFuncName);
 }
 
+/**
+ *  함수 이름으로 커널 함수의 주소 찾기
+ *
+ *  기능   : gs_vWin32Exports[](이 파일) → 창 함수(Win32GUI.c) → DirectX와 소리 함수(Win32DirectX.c) 차례로 표를 훑는다. DLL 이름은 보지
+ *           않으므로, 어느 DLL의 이름으로 물어도 함수 이름만 같으면 찾는다.
+ *  입력   : szDllName (const char*) - DLL 이름 (받기만 하고 쓰지 않는다)
+ *           szFuncName (const char*) - 함수 이름(대소문자를 가린다)
+ *  반환   : void* - 함수 주소. 없으면 빈 함수의 주소
+ *  콜스택 : Win32 앱 → [gs_vWin32Exports] w32_GetProcAddress() → Win32_ResolveImport()
+ *           또는 32비트 앱 → [gs_vWoW64ApiSigs] h32_GetProcAddress() → wow_module_proc() → wow_get_import() → Win32_ResolveImport()
+ *  호출하는 곳 : w32_GetProcAddress(), w32_JgProc(), Win32_ResolveImportEx(), wow_get_import()
+ *  호출하는 함수 : w32_StubUnimplemented()(주소를 넘김), strcmp(), Win32_ResolveGUIImport(), Win32_ResolveDirectXImport()
+ */
 void* Win32_ResolveImport(const char* szDllName, const char* szFuncName)
 {
     (void)szDllName;

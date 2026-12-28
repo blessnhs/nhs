@@ -1,3 +1,16 @@
+/**
+ *  파일 : WIN32/WoW64Api.c
+ *
+ *  전체 기능 : 32비트 프로그램이 부르는 kernel32, advapi32, version, wsock32, msvcrt 함수들과 그 이름표(gs_vWoW64ApiSigs)
+ *    구조체 안에 포인터가 없는 함수는 64비트 함수를 그대로 부른다(표의 D와 K). 포인터의 크기나 구조체의 모양이 다른 함수만 여기에
+ *    처리기로 만든다(표의 C, A_, KC). 처리기는 32비트 스택의 인자 배열(a[0], a[1], …)을 받고 EAX에 넣을 값을 돌려준다.
+ *    표의 매크로 : D(이름, 인자 수) = 64비트 함수 그대로, C = 같은 이름의 처리기, A_ = 다른 이름의 처리기,
+ *                  K, KC = 부른 쪽이 스택을 치우는 함수(cdecl)
+ *    P32(x)는 32비트 주소를 포인터로, A32(p)는 포인터를 32비트 주소로 바꾼다. W64("이름", …)은 64비트 쪽 함수를 이름으로 부른다.
+ *    프로그램이 끝나면 힙, 가상 메모리, 레지스트리가 wow_api_cleanup()에서 모두 돌아간다.
+ *
+ *  이 파일을 쓰는 곳 : WIN32/WoW64Com.c, WIN32/WoW64Gui.c, WIN32/WoW64.c
+ */
 #include "WoW64Int.h"
 #include "../FS/vfs.h"
 #include "../GPU/i915_kbl.h"
@@ -12,10 +25,44 @@
 #define ERR(e, r)    do { wow_set_error(e); return (r); } while (0)
 #define INVALID32    0xFFFFFFFFU
 
+/**
+ *  늘 0을 돌려주는 처리기. 할 일이 없거나 지원하지 않는 함수에 쓴다
+ *
+ *  입력   : a (DWORD*) - 32비트 스택에 있는 인자 배열. a[0]이 첫 번째 인자다
+ *  반환   : QWORD - 항상 0
+ *  콜스택 : 32비트 앱 → [gs_vWoW64ApiSigs] h32_ret0()
+ *  등록된 표 : gs_vWoW64ApiSigs
+ */
 H(ret0)  { (void)a; return 0; }
+/**
+ *  늘 1을 돌려주는 처리기. 성공했다고만 답하면 되는 함수에 쓴다
+ *
+ *  입력   : a (DWORD*) - 32비트 스택에 있는 인자 배열. a[0]이 첫 번째 인자다
+ *  반환   : QWORD - 항상 1
+ *  콜스택 : 32비트 앱 → [gs_vWoW64ApiSigs] h32_ret1()
+ *  등록된 표 : gs_vWoW64ApiSigs
+ */
 H(ret1)  { (void)a; return 1; }
 
+/**
+ *  영문 소문자를 대문자로 바꾸기
+ *
+ *  입력   : c (int) - 글자
+ *  반환   : int - 바꾼 글자
+ *  콜스택 : 32비트 앱 → [gs_vWoW64ApiSigs] h32_VerQueryValueA() → up()
+ *  호출하는 곳 : res_entry(), h32_VerQueryValueA(), full_path(), drive_mask(), h32_GetDriveTypeA(), h32_strnicmp(), h32_CharUpperA(), h32_CharUpperBuffA() 외 5곳
+ */
 static int  up(int c)      { return (c >= 'a' && c <= 'z') ? c - 32 : c; }
+/**
+ *  글자를 정해진 크기 안에서 복사(늘 0으로 끝낸다)
+ *
+ *  입력   : s (const char*) - 원본
+ *           cap (int) - d의 크기
+ *  출력   : d (char*) - 결과
+ *  반환   : 없음
+ *  콜스택 : 32비트 앱 → [gs_vWoW64ApiSigs] h32_CreateFileA() → copyn()
+ *  호출하는 곳 : out_string(), h32_CreateFileA(), h32_SearchPathA(), h32_GetTempFileNameA(), h32_GetVolumeInformationA(), date_time(), h32_GetComputerNameA(), h32_GetUserNameA() 외 6곳
+ */
 static void copyn(char* d, const char* s, int cap)
 {
     int i = 0;
@@ -27,6 +74,19 @@ static void copyn(char* d, const char* s, int cap)
 // ============================================================================
 // Formatting: arguments are DWORDs (64-bit numbers take two)
 // ============================================================================
+/**
+ *  서식 글자와 32비트 인자들로 글 만들기(printf 계열이 모두 쓴다)
+ *
+ *  기능   : 64비트 쪽 sprintf는 인자를 8바이트씩 읽으므로 쓸 수 없다. 인자는 4바이트씩이고, 64비트 정수(%I64d, %lld)와 실수(%f)는 두 칸을 쓴다.
+ *           - + 0 # 공백, 너비, 정밀도, *, d i u x X o p c s f g e를 안다.
+ *  입력   : cap (int) - out의 크기
+ *           fmt (const char*) - 서식 글자
+ *           args (const DWORD*) - 인자 배열
+ *  출력   : out (char*) - 만든 글
+ *  반환   : int - 만든 글의 전체 길이. cap보다 길면 잘린다
+ *  콜스택 : 32비트 앱 → [gs_vWoW64ApiSigs] h32_wsprintfA() → wow_format()
+ *  호출하는 곳 : h32_wsprintfA(), h32_wvsprintfA(), h32_sprintf(), h32_vsprintf(), h32_snprintf(), h32_vsnprintf(), h32_printf(), date_time()
+ */
 int wow_format(char* out, int cap, const char* fmt, const DWORD* args)
 {
     int o = 0;
@@ -67,6 +127,7 @@ int wow_format(char* out, int cap, const char* fmt, const DWORD* args)
         else if (*fmt == 'd' || *fmt == 'i' || *fmt == 'u' || *fmt == 'x' || *fmt == 'X' || *fmt == 'o' || *fmt == 'p')
         {
             QWORD v = *args++;
+            // [비트] 64비트 숫자는 인자 두 개에 나뉘어 온다. 두 번째 것이 위 32비트다
             if (big) v |= (QWORD)*args++ << 32;
             if (*fmt == 'd' || *fmt == 'i')
             {
@@ -117,12 +178,75 @@ int wow_format(char* out, int cap, const char* fmt, const DWORD* args)
 #undef PUT
 }
 
+/**
+ *  서식으로 글 만들기(1024자까지). a[0] = 결과, a[1] = 서식, a[2]부터 = 인자
+ *
+ *  입력   : a (DWORD*) - 32비트 스택에 있는 인자 배열. a[0]이 첫 번째 인자다
+ *  반환   : QWORD - 글자 수
+ *  콜스택 : 32비트 앱 → [gs_vWoW64ApiSigs] h32_wsprintfA()
+ *  등록된 표 : gs_vWoW64ApiSigs
+ *  호출하는 함수 : wow_format()
+ */
 H(wsprintfA)  { return (QWORD)wow_format(P32(a[0]), 1024, P32(a[1]), a + 2); }
+/**
+ *  서식으로 글 만들기. a[2] = 인자 배열의 주소
+ *
+ *  입력   : a (DWORD*) - 32비트 스택에 있는 인자 배열. a[0]이 첫 번째 인자다
+ *  반환   : QWORD - 글자 수
+ *  콜스택 : 32비트 앱 → [gs_vWoW64ApiSigs] h32_wvsprintfA()
+ *  등록된 표 : gs_vWoW64ApiSigs
+ *  호출하는 함수 : wow_format()
+ */
 H(wvsprintfA) { return (QWORD)wow_format(P32(a[0]), 1024, P32(a[1]), P32(a[2])); }
+/**
+ *  서식으로 글 만들기. a[0] = 결과, a[1] = 서식, a[2]부터 = 인자
+ *
+ *  입력   : a (DWORD*) - 32비트 스택에 있는 인자 배열. a[0]이 첫 번째 인자다
+ *  반환   : QWORD - 글자 수
+ *  콜스택 : 32비트 앱 → [gs_vWoW64ApiSigs] h32_sprintf()
+ *  등록된 표 : gs_vWoW64ApiSigs
+ *  호출하는 함수 : wow_format()
+ */
 H(sprintf)    { return (QWORD)wow_format(P32(a[0]), 0x100000, P32(a[1]), a + 2); }
+/**
+ *  서식으로 글 만들기. a[2] = 인자 배열의 주소
+ *
+ *  입력   : a (DWORD*) - 32비트 스택에 있는 인자 배열. a[0]이 첫 번째 인자다
+ *  반환   : QWORD - 글자 수
+ *  콜스택 : 32비트 앱 → [gs_vWoW64ApiSigs] h32_vsprintf()
+ *  등록된 표 : gs_vWoW64ApiSigs
+ *  호출하는 함수 : wow_format()
+ */
 H(vsprintf)   { return (QWORD)wow_format(P32(a[0]), 0x100000, P32(a[1]), P32(a[2])); }
+/**
+ *  크기를 정해 글 만들기. a[0] = 결과, a[1] = 크기, a[2] = 서식, a[3]부터 = 인자
+ *
+ *  입력   : a (DWORD*) - 32비트 스택에 있는 인자 배열. a[0]이 첫 번째 인자다
+ *  반환   : QWORD - 글자 수. 다 들어가지 않으면 -1
+ *  콜스택 : 32비트 앱 → [gs_vWoW64ApiSigs] h32_snprintf()
+ *  등록된 표 : gs_vWoW64ApiSigs
+ *  호출하는 함수 : wow_format()
+ */
 H(snprintf)   { int n = wow_format(P32(a[0]), (int)a[1], P32(a[2]), a + 3); return (QWORD)(n < (int)a[1] ? n : -1); }
+/**
+ *  크기를 정해 글 만들기. a[3] = 인자 배열의 주소
+ *
+ *  입력   : a (DWORD*) - 32비트 스택에 있는 인자 배열. a[0]이 첫 번째 인자다
+ *  반환   : QWORD - 글자 수. 다 들어가지 않으면 -1
+ *  콜스택 : 32비트 앱 → [gs_vWoW64ApiSigs] h32_vsnprintf()
+ *  등록된 표 : gs_vWoW64ApiSigs
+ *  호출하는 함수 : wow_format()
+ */
 H(vsnprintf)  { int n = wow_format(P32(a[0]), (int)a[1], P32(a[2]), P32(a[3])); return (QWORD)(n < (int)a[1] ? n : -1); }
+/**
+ *  콘솔에 글 쓰기(4095자까지). a[0] = 서식, a[1]부터 = 인자
+ *
+ *  입력   : a (DWORD*) - 32비트 스택에 있는 인자 배열. a[0]이 첫 번째 인자다
+ *  반환   : QWORD - 글자 수
+ *  콜스택 : 32비트 앱 → [gs_vWoW64ApiSigs] h32_printf()
+ *  등록된 표 : gs_vWoW64ApiSigs
+ *  호출하는 함수 : AllocateMemory(), wow_format(), Win32_ConsoleWrite(), wow_proc(), strlen(), FreeMemory()
+ */
 H(printf)
 {
     char* buf = (char*)AllocateMemory(4096);
@@ -143,6 +267,20 @@ typedef struct BIGBLK { struct BIGBLK *prev, *next; QWORD rsv[4]; HEAPHDR hdr; }
 static const WORD gs_heapSize[WOW64_HEAP_CLASSES] =
     { 16, 32, 48, 64, 96, 128, 192, 256, 384, 512, 768, 1024, 1536, 2048 };
 
+/**
+ *  프로그램의 힙에서 메모리 얻기
+ *
+ *  기능   : 2048바이트까지는 14가지 크기로 나눈 작은 블록을 쓴다. 64KB를 한 번에 얻어 같은 크기로 자르고, 빈 블록을 크기마다 한 줄로 이어 둔다.
+ *           더 큰 것은 커널에서 바로 얻는다. 옛 게임은 작은 메모리를 아주 자주 얻고 돌려주므로 이렇게 해야 빠르다.
+ *  입력   : st (WOW64_STATE*) - 32비트 프로그램 하나의 상태(WOW64_STATE)
+ *           size (QWORD) - 바이트 수
+ *           zero (BOOL) - TRUE이면 0으로 채운다
+ *  반환   : void* - 메모리(16의 배수 주소, 4GB 아래). 없으면 NULL
+ *  콜스택 : 32비트 앱 → [gs_vWoW64ApiSigs] h32_HeapAlloc() → wow_heap_alloc()
+ *           또는 Win32 앱 → [gs_vWin32Exports] w32_ShellExecuteA() → Win32_ExecutePE() → Win32_ExecutePEWithError() → WoW64_LoadPE32() → wow_gui_init() → wow_heap_alloc()
+ *  호출하는 곳 : heap_realloc(), h32_HeapAlloc(), h32_LocalAlloc(), h32_malloc(), h32_calloc(), h32_FormatMessageA(), obj_new(), surf_new() 외 5곳
+ *  호출하는 함수 : AllocateMemory(), Lock(), Unlock(), memset()
+ */
 void* wow_heap_alloc(WOW64_STATE* st, QWORD size, BOOL zero)
 {
     int c;
@@ -197,16 +335,36 @@ void* wow_heap_alloc(WOW64_STATE* st, QWORD size, BOOL zero)
     return h + 1;
 }
 
+/**
+ *  힙 메모리의 크기 얻기
+ *
+ *  입력   : p (void*) - 메모리
+ *  반환   : QWORD - 바이트 수. 힙에서 준 것이 아니면 0xFFFFFFFF
+ *  콜스택 : 32비트 앱 → [gs_vWoW64ApiSigs] h32_HeapSize() → wow_heap_size()
+ *  호출하는 곳 : h32_HeapSize(), h32_LocalSize()
+ */
 QWORD wow_heap_size(void* p)
 {
     HEAPHDR* h = (HEAPHDR*)p - 1;
     return (p && h->magic == HEAP_MAGIC) ? h->size : INVALID32;
 }
 
+/**
+ *  힙 메모리 돌려주기
+ *
+ *  기능   : 작은 블록은 빈 블록 줄에 다시 넣고, 큰 것은 커널에 돌려준다. 이미 돌려준 메모리는 표식이 없으므로 걸러진다.
+ *  입력   : st (WOW64_STATE*) - 32비트 프로그램 하나의 상태(WOW64_STATE)
+ *           p (void*) - 메모리(NULL이면 아무 일도 하지 않는다)
+ *  반환   : BOOL - 힙에서 준 것이면 TRUE
+ *  콜스택 : 32비트 앱 → [gs_vWoW64ApiSigs] h32_HeapFree() → wow_heap_free()
+ *  호출하는 곳 : heap_realloc(), h32_HeapFree(), h32_LocalFree(), h32_free(), obj_free(), surf_release(), snd_data_new(), buf_release() 외 2곳
+ *  호출하는 함수 : Lock(), Unlock(), FreeMemory()
+ */
 BOOL wow_heap_free(WOW64_STATE* st, void* p)
 {
     if (!p) return TRUE;
     HEAPHDR* h = (HEAPHDR*)p - 1;
+    // [비트] 우리가 준 메모리는 늘 16의 배수 주소이고, 바로 앞에 표식(HEAP_MAGIC)이 있다. 아니면 거절한다
     if (((QWORD)p & 15) || (QWORD)p < 0x10000 || h->magic != HEAP_MAGIC) return FALSE;
     Lock(&st->heapLock);
     h->magic = 0;
@@ -225,6 +383,20 @@ BOOL wow_heap_free(WOW64_STATE* st, void* p)
     return TRUE;
 }
 
+/**
+ *  힙 메모리의 크기 바꾸기
+ *
+ *  기능   : 블록에 남는 자리가 있으면 그대로 쓰고, 없으면 새로 얻어 내용을 옮긴다.
+ *  입력   : st (WOW64_STATE*) - 32비트 프로그램 하나의 상태(WOW64_STATE)
+ *           p (void*) - 메모리. NULL이면 새로 얻는다
+ *           size (QWORD) - 새 크기
+ *           zero (BOOL) - TRUE이면 0으로 채운다
+ *           inPlace (BOOL) - TRUE이면 자리를 옮기지 않는다(안 되면 실패)
+ *  반환   : void* - 메모리. 실패하면 NULL(원래 메모리는 그대로다)
+ *  콜스택 : 32비트 앱 → [gs_vWoW64ApiSigs] h32_HeapReAlloc() → heap_realloc()
+ *  호출하는 곳 : h32_HeapReAlloc(), h32_LocalReAlloc(), h32_realloc()
+ *  호출하는 함수 : wow_heap_alloc(), memset(), memcpy(), wow_heap_free()
+ */
 static void* heap_realloc(WOW64_STATE* st, void* p, QWORD size, BOOL zero, BOOL inPlace)
 {
     if (!p) return wow_heap_alloc(st, size, zero);
@@ -247,22 +419,166 @@ static void* heap_realloc(WOW64_STATE* st, void* p, QWORD size, BOOL zero, BOOL 
     return n;
 }
 
+/**
+ *  힙에서 메모리 얻기. a[0] = 힙, a[1] = 옵션, a[2] = 크기
+ *
+ *  입력   : a (DWORD*) - 32비트 스택에 있는 인자 배열. a[0]이 첫 번째 인자다
+ *  반환   : QWORD - 주소. 없으면 0
+ *  콜스택 : 32비트 앱 → [gs_vWoW64ApiSigs] h32_HeapAlloc()
+ *  등록된 표 : gs_vWoW64ApiSigs
+ *  호출하는 함수 : wow_set_error(), wow_heap_alloc(), wow_state()
+ */
+// [비트] 비트 3(HEAP_ZERO_MEMORY)이면 0으로 채운다
 H(HeapAlloc)   { void* p = wow_heap_alloc(wow_state(), a[2], (a[1] & 8) ? TRUE : FALSE); if (!p) ERR(8, 0); return A32(p); }
+/**
+ *  힙 메모리 돌려주기. a[2] = 주소
+ *
+ *  입력   : a (DWORD*) - 32비트 스택에 있는 인자 배열. a[0]이 첫 번째 인자다
+ *  반환   : QWORD - EAX에 넣을 값. 성공하면 1, 실패하면 0(까닭은 GetLastError)
+ *  콜스택 : 32비트 앱 → [gs_vWoW64ApiSigs] h32_HeapFree()
+ *  등록된 표 : gs_vWoW64ApiSigs
+ *  호출하는 함수 : wow_heap_free(), wow_state()
+ */
 H(HeapFree)    { return wow_heap_free(wow_state(), P32(a[2])); }
+/**
+ *  힙 메모리의 크기 얻기. a[2] = 주소
+ *
+ *  입력   : a (DWORD*) - 32비트 스택에 있는 인자 배열. a[0]이 첫 번째 인자다
+ *  반환   : QWORD - 바이트 수. 잘못된 주소이면 0xFFFFFFFF
+ *  콜스택 : 32비트 앱 → [gs_vWoW64ApiSigs] h32_HeapSize()
+ *  등록된 표 : gs_vWoW64ApiSigs
+ *  호출하는 함수 : wow_heap_size()
+ */
 H(HeapSize)    { return wow_heap_size(P32(a[2])); }
+/**
+ *  힙 메모리의 크기 바꾸기. a[1] = 옵션, a[2] = 주소, a[3] = 새 크기
+ *
+ *  입력   : a (DWORD*) - 32비트 스택에 있는 인자 배열. a[0]이 첫 번째 인자다
+ *  반환   : QWORD - 주소. 실패하면 0
+ *  콜스택 : 32비트 앱 → [gs_vWoW64ApiSigs] h32_HeapReAlloc()
+ *  등록된 표 : gs_vWoW64ApiSigs
+ *  호출하는 함수 : heap_realloc(), wow_state()
+ */
+// [비트] 비트 3(HEAP_ZERO_MEMORY) 0으로 채우기, 비트 4(HEAP_REALLOC_IN_PLACE_ONLY) 자리를 옮기지 않기
 H(HeapReAlloc) { return a[2] ? A32(heap_realloc(wow_state(), P32(a[2]), a[3], (a[1] & 8) ? TRUE : FALSE, (a[1] & 0x10) ? TRUE : FALSE)) : 0; }
+/**
+ *  기본 힙의 핸들 얻기
+ *
+ *  입력   : a (DWORD*) - 32비트 스택에 있는 인자 배열. a[0]이 첫 번째 인자다
+ *  반환   : QWORD - 0x60000001(정해진 값)
+ *  콜스택 : 32비트 앱 → [gs_vWoW64ApiSigs] h32_GetProcessHeap()
+ *  등록된 표 : gs_vWoW64ApiSigs
+ */
 H(GetProcessHeap) { (void)a; return 0x60000001; }
+/**
+ *  새 힙 만들기. 핸들만 새로 주고, 실제로는 모두 한 힙을 쓴다
+ *
+ *  입력   : a (DWORD*) - 32비트 스택에 있는 인자 배열. a[0]이 첫 번째 인자다
+ *  반환   : QWORD - 힙 핸들
+ *  콜스택 : 32비트 앱 → [gs_vWoW64ApiSigs] h32_HeapCreate()
+ *  등록된 표 : gs_vWoW64ApiSigs
+ */
 H(HeapCreate)  { static volatile int s_n; (void)a; return 0x60000002U + (DWORD)__sync_fetch_and_add(&s_n, 1); }
+/**
+ *  메모리 얻기(LocalAlloc, GlobalAlloc). a[0] = 옵션, a[1] = 크기
+ *
+ *  입력   : a (DWORD*) - 32비트 스택에 있는 인자 배열. a[0]이 첫 번째 인자다
+ *  반환   : QWORD - 주소(핸들이 곧 주소다). 없으면 0
+ *  콜스택 : 32비트 앱 → [gs_vWoW64ApiSigs] h32_LocalAlloc()
+ *  등록된 표 : gs_vWoW64ApiSigs
+ *  호출하는 함수 : wow_set_error(), wow_heap_alloc(), wow_state()
+ */
+// [비트] 비트 6(LMEM_ZEROINIT)이면 0으로 채운다
 H(LocalAlloc)  { void* p = wow_heap_alloc(wow_state(), a[1], (a[0] & 0x40) ? TRUE : FALSE); if (!p) ERR(8, 0); return A32(p); }
+/**
+ *  메모리의 크기 바꾸기. a[0] = 주소, a[1] = 새 크기, a[2] = 옵션
+ *
+ *  입력   : a (DWORD*) - 32비트 스택에 있는 인자 배열. a[0]이 첫 번째 인자다
+ *  반환   : QWORD - 주소. 실패하면 0
+ *  콜스택 : 32비트 앱 → [gs_vWoW64ApiSigs] h32_LocalReAlloc()
+ *  등록된 표 : gs_vWoW64ApiSigs
+ *  호출하는 함수 : heap_realloc(), wow_state()
+ */
 H(LocalReAlloc){ return A32(heap_realloc(wow_state(), P32(a[0]), a[1], (a[2] & 0x40) ? TRUE : FALSE, FALSE)); }
+/**
+ *  메모리 돌려주기. a[0] = 주소
+ *
+ *  입력   : a (DWORD*) - 32비트 스택에 있는 인자 배열. a[0]이 첫 번째 인자다
+ *  반환   : QWORD - 성공하면 0, 실패하면 받은 주소
+ *  콜스택 : 32비트 앱 → [gs_vWoW64ApiSigs] h32_LocalFree()
+ *  등록된 표 : gs_vWoW64ApiSigs
+ *  호출하는 함수 : wow_heap_free(), wow_state()
+ */
 H(LocalFree)   { return wow_heap_free(wow_state(), P32(a[0])) ? 0 : a[0]; }
+/**
+ *  메모리의 크기 얻기. a[0] = 주소
+ *
+ *  입력   : a (DWORD*) - 32비트 스택에 있는 인자 배열. a[0]이 첫 번째 인자다
+ *  반환   : QWORD - 바이트 수
+ *  콜스택 : 32비트 앱 → [gs_vWoW64ApiSigs] h32_LocalSize()
+ *  등록된 표 : gs_vWoW64ApiSigs
+ *  호출하는 함수 : wow_heap_size()
+ */
 H(LocalSize)   { return wow_heap_size(P32(a[0])); }
+/**
+ *  핸들에서 주소 얻기. 핸들이 곧 주소라 그대로 돌려준다
+ *
+ *  입력   : a (DWORD*) - 32비트 스택에 있는 인자 배열. a[0]이 첫 번째 인자다
+ *  반환   : QWORD - a[0]
+ *  콜스택 : 32비트 앱 → [gs_vWoW64ApiSigs] h32_LocalLock()
+ *  등록된 표 : gs_vWoW64ApiSigs
+ */
 H(LocalLock)   { return a[0]; }
+/**
+ *  C의 malloc. a[0] = 크기
+ *
+ *  입력   : a (DWORD*) - 32비트 스택에 있는 인자 배열. a[0]이 첫 번째 인자다
+ *  반환   : QWORD - 주소. 없으면 0
+ *  콜스택 : 32비트 앱 → [gs_vWoW64ApiSigs] h32_malloc()
+ *  등록된 표 : gs_vWoW64ApiSigs
+ *  호출하는 함수 : wow_heap_alloc(), wow_state()
+ */
 H(malloc)      { return A32(wow_heap_alloc(wow_state(), a[0], FALSE)); }
+/**
+ *  C의 calloc. a[0] = 개수, a[1] = 하나의 크기
+ *
+ *  입력   : a (DWORD*) - 32비트 스택에 있는 인자 배열. a[0]이 첫 번째 인자다
+ *  반환   : QWORD - 0으로 채운 메모리의 주소. 없으면 0
+ *  콜스택 : 32비트 앱 → [gs_vWoW64ApiSigs] h32_calloc()
+ *  등록된 표 : gs_vWoW64ApiSigs
+ *  호출하는 함수 : wow_heap_alloc(), wow_state()
+ */
 H(calloc)      { return A32(wow_heap_alloc(wow_state(), (QWORD)a[0] * a[1], TRUE)); }
+/**
+ *  C의 realloc. a[0] = 주소, a[1] = 새 크기
+ *
+ *  입력   : a (DWORD*) - 32비트 스택에 있는 인자 배열. a[0]이 첫 번째 인자다
+ *  반환   : QWORD - 주소. 없으면 0
+ *  콜스택 : 32비트 앱 → [gs_vWoW64ApiSigs] h32_realloc()
+ *  등록된 표 : gs_vWoW64ApiSigs
+ *  호출하는 함수 : heap_realloc(), wow_state()
+ */
 H(realloc)     { return A32(heap_realloc(wow_state(), P32(a[0]), a[1], FALSE, FALSE)); }
+/**
+ *  C의 free. a[0] = 주소
+ *
+ *  입력   : a (DWORD*) - 32비트 스택에 있는 인자 배열. a[0]이 첫 번째 인자다
+ *  반환   : QWORD - 항상 0
+ *  콜스택 : 32비트 앱 → [gs_vWoW64ApiSigs] h32_free()
+ *  등록된 표 : gs_vWoW64ApiSigs
+ *  호출하는 함수 : wow_heap_free(), wow_state()
+ */
 H(free)        { wow_heap_free(wow_state(), P32(a[0])); return 0; }
 
+/**
+ *  VirtualAlloc으로 얻은 영역 가운데 주소가 들어 있는 것 찾기
+ *
+ *  입력   : st (WOW64_STATE*) - 32비트 프로그램 하나의 상태(WOW64_STATE)
+ *           addr (DWORD) - 주소
+ *  반환   : WOW64_VREGION* - 영역. 없으면 NULL
+ *  콜스택 : 32비트 앱 → [gs_vWoW64ApiSigs] h32_VirtualAlloc() → region_of()
+ *  호출하는 곳 : h32_VirtualAlloc(), h32_VirtualFree(), h32_VirtualQuery()
+ */
 static WOW64_VREGION* region_of(WOW64_STATE* st, DWORD addr)
 {
     int i;
@@ -271,28 +587,44 @@ static WOW64_VREGION* region_of(WOW64_STATE* st, DWORD addr)
     return NULL;
 }
 
+/**
+ *  가상 메모리 얻기. a[0] = 바라는 주소(0이면 아무 곳), a[1] = 크기
+ *
+ *  기능   : 커널은 가상 주소만 따로 잡아 둘 수 없으므로 처음부터 진짜 메모리를 주고 0으로 채운다. 그래서 이미 잡아 둔 곳을 "쓰겠다"(MEM_COMMIT)고
+ *           부르면 범위만 확인하고 그대로 답한다.
+ *  입력   : a (DWORD*) - 32비트 스택에 있는 인자 배열. a[0]이 첫 번째 인자다
+ *  반환   : QWORD - 주소. 실패하면 0
+ *  콜스택 : 32비트 앱 → [gs_vWoW64ApiSigs] h32_VirtualAlloc()
+ *  등록된 표 : gs_vWoW64ApiSigs
+ *  호출하는 함수 : wow_set_error(), wow_state(), Lock(), region_of(), Unlock(), AllocateMemory(), FreeMemory(), DebugLog_Write(), memset(), memcpy()
+ */
 H(VirtualAlloc)
 {
     WOW64_STATE* st = wow_state();
+    // [비트] 시작 주소가 4KB 쪽 중간이면 그만큼 더하고, 전체를 4KB의 배수로 올린다
     QWORD size = ((QWORD)a[1] + (a[0] & 0xFFF) + 0xFFF) & ~0xFFFULL;
     if (a[0])
     {
         // The memory was cleared when it was reserved
         Lock(&st->heapLock);
         WOW64_VREGION* r = region_of(st, a[0]);
+        // [비트] 시작 주소를 4KB 쪽의 처음으로 내린다(아래 12비트를 지운다)
         BOOL ok = r && (a[0] & ~0xFFFU) - r->addr + size <= r->size;
         Unlock(&st->heapLock);
         if (!ok) ERR(487, 0);
         return a[0] & ~0xFFFU;
     }
     if (!size || size > 0x60000000ULL) ERR(87, 0);
+    // [비트] Windows처럼 64KB의 배수로 올린다
     size = (size + 0xFFFF) & ~0xFFFFULL;
     BYTE* raw = (BYTE*)AllocateMemory(size);
     BYTE* p = raw;
+    // [비트] 64KB 경계(아래 16비트가 0)가 아니면 넉넉히 다시 얻어 경계에 맞춘다
     if (raw && ((QWORD)raw & 0xFFFF))
     {
         FreeMemory(raw);
         raw = (BYTE*)AllocateMemory(size + 0x10000);
+        // [비트] 65536의 배수로 올린다
         p = (BYTE*)(((QWORD)raw + 0xFFFF) & ~0xFFFFULL);
     }
     if (!raw)
@@ -317,6 +649,15 @@ H(VirtualAlloc)
     return A32(p);
 }
 
+/**
+ *  가상 메모리 돌려주기. a[0] = 주소, a[1] = 크기, a[2] = 방식
+ *
+ *  입력   : a (DWORD*) - 32비트 스택에 있는 인자 배열. a[0]이 첫 번째 인자다
+ *  반환   : QWORD - 항상 1
+ *  콜스택 : 32비트 앱 → [gs_vWoW64ApiSigs] h32_VirtualFree()
+ *  등록된 표 : gs_vWoW64ApiSigs
+ *  호출하는 함수 : wow_set_error(), wow_state(), Lock(), region_of(), memset(), Unlock(), FreeMemory()
+ */
 H(VirtualFree)
 {
     WOW64_STATE* st = wow_state();
@@ -324,10 +665,12 @@ H(VirtualFree)
     BOOL ok = FALSE;
     Lock(&st->heapLock);
     WOW64_VREGION* r = region_of(st, a[0]);
+    // [비트] 0x8000(MEM_RELEASE) : 통째로 돌려주기. 시작 주소가 정확히 같아야 한다
     if (r && (a[2] & 0x8000))
     {
         if (r->addr == a[0]) { raw = r->raw; *r = st->regions[--st->regionCount]; ok = TRUE; }
     }
+    // [비트] 0x4000(MEM_DECOMMIT) : 내용만 버리기. 자리는 남겨 두고 0으로 지운다
     else if (r && (a[2] & 0x4000))
     {
         DWORD from = a[0] & ~0xFFFU, len = a[1] ? ((a[0] & 0xFFF) + a[1] + 0xFFF) & ~0xFFFU : r->size;
@@ -339,6 +682,17 @@ H(VirtualFree)
     return 1;
 }
 
+/**
+ *  주소가 어떤 메모리에 있는지 알아내기. a[0] = 주소, a[1] = 결과(28바이트), a[2] = 결과의 크기
+ *
+ *  기능   : 모듈, VirtualAlloc 영역, 이 스레드의 스택 차례로 찾는다. 결과는 쪽 주소, 영역의 시작, 보호, 크기, 상태(0x1000 사용 중, 0x10000 비어
+ *           있음), 종류(0x1000000 이미지, 0x20000 개인 메모리)다. 스택의 크기나 자기 모듈을 찾는 런타임이 쓴다.
+ *  입력   : a (DWORD*) - 32비트 스택에 있는 인자 배열. a[0]이 첫 번째 인자다
+ *  반환   : QWORD - 28(채운 바이트 수). 결과를 받을 곳이 작으면 0
+ *  콜스택 : 32비트 앱 → [gs_vWoW64ApiSigs] h32_VirtualQuery()
+ *  등록된 표 : gs_vWoW64ApiSigs
+ *  호출하는 함수 : wow_state(), wow_teb(), Lock(), region_of(), Unlock(), memset()
+ */
 H(VirtualQuery)
 {
     WOW64_STATE* st = wow_state();
@@ -346,6 +700,7 @@ H(VirtualQuery)
     DWORD* teb = wow_teb();
     int i;
     if (!m || a[2] < 28) return 0;
+    // [비트] 주소를 4KB 쪽의 처음으로 내린다
     DWORD page = a[0] & ~0xFFFU, base = 0, size = 0, type = 0x20000;
     for (i = 0; i < WOW64_MAX_MODULES && !size; i++)
         if (st->mods[i].used && a[0] >= A32(st->mods[i].base) && a[0] - A32(st->mods[i].base) < st->mods[i].size)
@@ -364,14 +719,58 @@ H(VirtualQuery)
     m[1] = base; m[2] = 0x40; m[3] = size - (page - base); m[4] = 0x1000; m[5] = 0x40; m[6] = type;
     return 28;
 }
+/**
+ *  메모리 보호 바꾸기. 항상 된다고 답한다. a[3] = 옛 보호를 받을 자리(0x40 읽기, 쓰기, 실행)
+ *
+ *  입력   : a (DWORD*) - 32비트 스택에 있는 인자 배열. a[0]이 첫 번째 인자다
+ *  반환   : QWORD - 항상 1
+ *  콜스택 : 32비트 앱 → [gs_vWoW64ApiSigs] h32_VirtualProtect()
+ *  등록된 표 : gs_vWoW64ApiSigs
+ */
 H(VirtualProtect) { if (a[3]) *(DWORD*)P32(a[3]) = 0x40; return 1; }
+/**
+ *  읽거나 쓸 수 없는 주소인지 묻기. a[0] = 주소, a[1] = 크기. 64KB 아래나 3GB 위만 잘못으로 본다
+ *
+ *  입력   : a (DWORD*) - 32비트 스택에 있는 인자 배열. a[0]이 첫 번째 인자다
+ *  반환   : QWORD - 잘못된 주소이면 1
+ *  콜스택 : 32비트 앱 → [gs_vWoW64ApiSigs] h32_IsBadPtr()
+ *  등록된 표 : gs_vWoW64ApiSigs
+ */
 H(IsBadPtr)       { return (a[1] && (a[0] < 0x10000U || (QWORD)a[0] + a[1] > 0xC0000000ULL)) ? 1 : 0; }
+/**
+ *  실행할 수 없는 주소인지 묻기. a[0] = 주소
+ *
+ *  입력   : a (DWORD*) - 32비트 스택에 있는 인자 배열. a[0]이 첫 번째 인자다
+ *  반환   : QWORD - 64KB 아래이면 1
+ *  콜스택 : 32비트 앱 → [gs_vWoW64ApiSigs] h32_IsBadCodePtr()
+ *  등록된 표 : gs_vWoW64ApiSigs
+ */
 H(IsBadCodePtr)   { return a[0] < 0x10000U ? 1 : 0; }
+/**
+ *  잘못된 글자 주소인지 묻기. a[0] = 주소, a[1] = 크기
+ *
+ *  입력   : a (DWORD*) - 32비트 스택에 있는 인자 배열. a[0]이 첫 번째 인자다
+ *  반환   : QWORD - 64KB 아래이면 1
+ *  콜스택 : 32비트 앱 → [gs_vWoW64ApiSigs] h32_IsBadStringPtr()
+ *  등록된 표 : gs_vWoW64ApiSigs
+ */
 H(IsBadStringPtr) { return (a[1] && a[0] < 0x10000U) ? 1 : 0; }
 
 // ============================================================================
 // Critical sections: { DebugInfo, LockCount, RecursionCount, OwningThread, LockSemaphore, SpinCount }
 // ============================================================================
+/**
+ *  크리티컬 섹션을 기다리지 않고 잡아 보기
+ *
+ *  기능   : 구조체의 배치(Windows와 같다) : [0] DebugInfo, [1] LockCount, [2] 겹쳐 잡은 횟수, [3] 잡은 스레드의 ID, [4] LockSemaphore,
+ *           [5] SpinCount. [3]을 0에서 자기 ID로 한 번에 바꾸는 데 성공한 스레드가 잡은 것이다.
+ *  입력   : cs (volatile DWORD*) - 크리티컬 섹션
+ *           tid (DWORD) - 이 스레드의 ID
+ *  출력   : cs (volatile DWORD*) - 크리티컬 섹션
+ *  반환   : BOOL - 잡았으면(이미 잡고 있었으면 횟수를 늘리고) TRUE
+ *  콜스택 : 32비트 앱 → [gs_vWoW64ApiSigs] h32_EnterCriticalSection() → cs_try()
+ *  호출하는 곳 : h32_TryEnterCriticalSection(), h32_EnterCriticalSection()
+ */
 static BOOL cs_try(volatile DWORD* cs, DWORD tid)
 {
     if (cs[3] == tid) { cs[2]++; return TRUE; }
@@ -379,9 +778,46 @@ static BOOL cs_try(volatile DWORD* cs, DWORD tid)
     cs[2] = 1;
     return TRUE;
 }
+/**
+ *  크리티컬 섹션 준비하기. a[0] = 구조체
+ *
+ *  입력   : a (DWORD*) - 32비트 스택에 있는 인자 배열. a[0]이 첫 번째 인자다
+ *  반환   : QWORD - 항상 1
+ *  콜스택 : 32비트 앱 → [gs_vWoW64ApiSigs] h32_InitializeCriticalSection()
+ *  등록된 표 : gs_vWoW64ApiSigs
+ *  호출하는 함수 : memset()
+ */
 H(InitializeCriticalSection) { DWORD* cs = (DWORD*)P32(a[0]); memset(cs, 0, 24); cs[1] = INVALID32; return 1; }
+/**
+ *  크리티컬 섹션 없애기. a[0] = 구조체
+ *
+ *  입력   : a (DWORD*) - 32비트 스택에 있는 인자 배열. a[0]이 첫 번째 인자다
+ *  반환   : QWORD - 항상 0
+ *  콜스택 : 32비트 앱 → [gs_vWoW64ApiSigs] h32_DeleteCriticalSection()
+ *  등록된 표 : gs_vWoW64ApiSigs
+ *  호출하는 함수 : memset()
+ */
 H(DeleteCriticalSection)     { memset(P32(a[0]), 0, 24); return 0; }
+/**
+ *  기다리지 않고 잡아 보기. a[0] = 구조체
+ *
+ *  입력   : a (DWORD*) - 32비트 스택에 있는 인자 배열. a[0]이 첫 번째 인자다
+ *  반환   : QWORD - 잡았으면 1
+ *  콜스택 : 32비트 앱 → [gs_vWoW64ApiSigs] h32_TryEnterCriticalSection()
+ *  등록된 표 : gs_vWoW64ApiSigs
+ *  호출하는 함수 : cs_try(), wow_teb()
+ */
 H(TryEnterCriticalSection)   { return cs_try((DWORD*)P32(a[0]), wow_teb()[9]); }
+/**
+ *  크리티컬 섹션 잡기. a[0] = 구조체
+ *
+ *  기능   : 500번 돌며 해 보고, 안 되면 다른 태스크에 CPU를 넘기고, 오래 걸리면 1밀리초씩 쉬며 기다린다.
+ *  입력   : a (DWORD*) - 32비트 스택에 있는 인자 배열. a[0]이 첫 번째 인자다
+ *  반환   : QWORD - 항상 0
+ *  콜스택 : 32비트 앱 → [gs_vWoW64ApiSigs] h32_EnterCriticalSection()
+ *  등록된 표 : gs_vWoW64ApiSigs
+ *  호출하는 함수 : wow_teb(), cs_try(), Schedule(), Sleep()
+ */
 H(EnterCriticalSection)
 {
     volatile DWORD* cs = (volatile DWORD*)P32(a[0]);
@@ -397,6 +833,15 @@ H(EnterCriticalSection)
         if (n < 20) Schedule(); else Sleep(1);
     }
 }
+/**
+ *  크리티컬 섹션 놓기. a[0] = 구조체. 잡은 횟수만큼 놓아야 풀린다
+ *
+ *  입력   : a (DWORD*) - 32비트 스택에 있는 인자 배열. a[0]이 첫 번째 인자다
+ *  반환   : QWORD - 항상 0
+ *  콜스택 : 32비트 앱 → [gs_vWoW64ApiSigs] h32_LeaveCriticalSection()
+ *  등록된 표 : gs_vWoW64ApiSigs
+ *  호출하는 함수 : wow_teb()
+ */
 H(LeaveCriticalSection)
 {
     volatile DWORD* cs = (volatile DWORD*)P32(a[0]);
@@ -404,6 +849,15 @@ H(LeaveCriticalSection)
     return 0;
 }
 
+/**
+ *  스레드별 저장소 번호 얻기
+ *
+ *  입력   : a (DWORD*) - 32비트 스택에 있는 인자 배열. a[0]이 첫 번째 인자다
+ *  반환   : QWORD - 번호(1부터). 없으면 0xFFFFFFFF
+ *  콜스택 : 32비트 앱 → [gs_vWoW64ApiSigs] h32_TlsAlloc()
+ *  등록된 표 : gs_vWoW64ApiSigs
+ *  호출하는 함수 : wow_set_error(), wow_state()
+ */
 H(TlsAlloc)
 {
     WOW64_STATE* st = wow_state();
@@ -413,35 +867,177 @@ H(TlsAlloc)
         if (__sync_bool_compare_and_swap(&st->tlsUsed[i], 0, 1)) return i;
     ERR(8, INVALID32);
 }
+/**
+ *  스레드별 저장소의 자리 얻기. 64번까지는 Windows와 같은 자리에, 그 위는 따로 둔 곳에 있다
+ *
+ *  입력   : i (DWORD) - 번호
+ *  반환   : DWORD* - 이 스레드의 자리. 번호가 너무 크면 NULL
+ *  콜스택 : 32비트 앱 → [gs_vWoW64ApiSigs] h32_TlsGetValue() → tls_slot()
+ *  호출하는 곳 : h32_TlsGetValue(), h32_TlsSetValue(), h32_TlsFree()
+ *  호출하는 함수 : wow_teb()
+ */
 static DWORD* tls_slot(DWORD i)
 {
     if (i >= WOW64_MAX_TLS) return NULL;
     return &wow_teb()[i < 64 ? WOW64_TEB_TLSSLOTS + i : WOW64_TEB_TLSEXTRA + i - 64];
 }
+/**
+ *  스레드별 값 읽기. a[0] = 번호
+ *
+ *  입력   : a (DWORD*) - 32비트 스택에 있는 인자 배열. a[0]이 첫 번째 인자다
+ *  반환   : QWORD - 값
+ *  콜스택 : 32비트 앱 → [gs_vWoW64ApiSigs] h32_TlsGetValue()
+ *  등록된 표 : gs_vWoW64ApiSigs
+ *  호출하는 함수 : wow_set_error(), tls_slot(), wow_teb()
+ */
 H(TlsGetValue) { DWORD* p = tls_slot(a[0]); if (!p) ERR(87, 0); wow_teb()[0x34 / 4] = 0; return *p; }
+/**
+ *  스레드별 값 쓰기. a[0] = 번호, a[1] = 값
+ *
+ *  입력   : a (DWORD*) - 32비트 스택에 있는 인자 배열. a[0]이 첫 번째 인자다
+ *  반환   : QWORD - 항상 1
+ *  콜스택 : 32비트 앱 → [gs_vWoW64ApiSigs] h32_TlsSetValue()
+ *  등록된 표 : gs_vWoW64ApiSigs
+ *  호출하는 함수 : wow_set_error(), tls_slot()
+ */
 H(TlsSetValue) { DWORD* p = tls_slot(a[0]); if (!p) ERR(87, 0); *p = a[1]; return 1; }
+/**
+ *  스레드별 저장소 번호 돌려주기. a[0] = 번호
+ *
+ *  입력   : a (DWORD*) - 32비트 스택에 있는 인자 배열. a[0]이 첫 번째 인자다
+ *  반환   : QWORD - 항상 1
+ *  콜스택 : 32비트 앱 → [gs_vWoW64ApiSigs] h32_TlsFree()
+ *  등록된 표 : gs_vWoW64ApiSigs
+ *  호출하는 함수 : wow_set_error(), tls_slot(), wow_state()
+ */
 H(TlsFree)     { DWORD* p = tls_slot(a[0]); if (!p) ERR(87, 0); *p = 0; wow_state()->tlsUsed[a[0]] = 0; return 1; }
 
+/**
+ *  마지막 오류 번호 얻기(TEB의 0x34 자리)
+ *
+ *  입력   : a (DWORD*) - 32비트 스택에 있는 인자 배열. a[0]이 첫 번째 인자다
+ *  반환   : QWORD - 오류 번호
+ *  콜스택 : 32비트 앱 → [gs_vWoW64ApiSigs] h32_GetLastError()
+ *  등록된 표 : gs_vWoW64ApiSigs
+ *  호출하는 함수 : wow_teb()
+ */
 H(GetLastError) { (void)a; return wow_teb()[0x34 / 4]; }
+/**
+ *  마지막 오류 번호 정하기. a[0] = 번호
+ *
+ *  입력   : a (DWORD*) - 32비트 스택에 있는 인자 배열. a[0]이 첫 번째 인자다
+ *  반환   : QWORD - 항상 0
+ *  콜스택 : 32비트 앱 → [gs_vWoW64ApiSigs] h32_SetLastError()
+ *  등록된 표 : gs_vWoW64ApiSigs
+ *  호출하는 함수 : wow_teb()
+ */
 H(SetLastError) { wow_teb()[0x34 / 4] = a[0]; return 0; }
 
 // ============================================================================
 // Threads and waiting
 // ============================================================================
+/**
+ *  지금 스레드의 ID 얻기(TEB의 0x24 자리)
+ *
+ *  입력   : a (DWORD*) - 32비트 스택에 있는 인자 배열. a[0]이 첫 번째 인자다
+ *  반환   : QWORD - 스레드 ID
+ *  콜스택 : 32비트 앱 → [gs_vWoW64ApiSigs] h32_GetCurrentThreadId()
+ *  등록된 표 : gs_vWoW64ApiSigs
+ *  호출하는 함수 : wow_teb()
+ */
 H(GetCurrentThreadId)  { (void)a; return wow_teb()[9]; }
+/**
+ *  지금 프로그램의 ID 얻기(TEB의 0x20 자리)
+ *
+ *  입력   : a (DWORD*) - 32비트 스택에 있는 인자 배열. a[0]이 첫 번째 인자다
+ *  반환   : QWORD - 프로그램 ID
+ *  콜스택 : 32비트 앱 → [gs_vWoW64ApiSigs] h32_GetCurrentProcessId()
+ *  등록된 표 : gs_vWoW64ApiSigs
+ *  호출하는 함수 : wow_teb()
+ */
 H(GetCurrentProcessId) { (void)a; return wow_teb()[8]; }
+/**
+ *  자기 프로그램을 뜻하는 핸들 얻기
+ *
+ *  입력   : a (DWORD*) - 32비트 스택에 있는 인자 배열. a[0]이 첫 번째 인자다
+ *  반환   : QWORD - 0xFFFFFFFF
+ *  콜스택 : 32비트 앱 → [gs_vWoW64ApiSigs] h32_GetCurrentProcess()
+ *  등록된 표 : gs_vWoW64ApiSigs
+ */
 H(GetCurrentProcess)   { (void)a; return INVALID32; }
+/**
+ *  자기 스레드를 뜻하는 핸들 얻기
+ *
+ *  입력   : a (DWORD*) - 32비트 스택에 있는 인자 배열. a[0]이 첫 번째 인자다
+ *  반환   : QWORD - 0xFFFFFFFE
+ *  콜스택 : 32비트 앱 → [gs_vWoW64ApiSigs] h32_GetCurrentThread()
+ *  등록된 표 : gs_vWoW64ApiSigs
+ */
 H(GetCurrentThread)    { (void)a; return 0xFFFFFFFEU; }
+/**
+ *  스레드 끝내기. a[0] = 종료 코드. DLL들에 스레드의 끝을 알린다. 돌아오지 않는다
+ *
+ *  입력   : a (DWORD*) - 32비트 스택에 있는 인자 배열. a[0]이 첫 번째 인자다
+ *  반환   : QWORD - EAX에 넣을 값. 성공하면 1, 실패하면 0(까닭은 GetLastError)
+ *  콜스택 : 32비트 앱 → [gs_vWoW64ApiSigs] h32_ExitThread()
+ *  등록된 표 : gs_vWoW64ApiSigs
+ *  호출하는 함수 : wow_notify_modules(), wow_state()
+ */
 H(ExitThread)          { wow_notify_modules(wow_state(), 3); return W64("ExitThread", a[0]); }
+/**
+ *  프로그램 끝내기. a[0] = 종료 코드. 돌아오지 않는다
+ *
+ *  입력   : a (DWORD*) - 32비트 스택에 있는 인자 배열. a[0]이 첫 번째 인자다
+ *  반환   : QWORD - EAX에 넣을 값. 성공하면 1, 실패하면 0(까닭은 GetLastError)
+ *  콜스택 : 32비트 앱 → [gs_vWoW64ApiSigs] h32_ExitProcess()
+ *  등록된 표 : gs_vWoW64ApiSigs
+ */
 H(ExitProcess)         { return W64("ExitProcess", a[0]); }
+/**
+ *  프로그램 강제로 끝내기. 자기 자신만 된다. a[0] = 프로그램 핸들, a[1] = 종료 코드
+ *
+ *  입력   : a (DWORD*) - 32비트 스택에 있는 인자 배열. a[0]이 첫 번째 인자다
+ *  반환   : QWORD - 항상 0
+ *  콜스택 : 32비트 앱 → [gs_vWoW64ApiSigs] h32_TerminateProcess()
+ *  등록된 표 : gs_vWoW64ApiSigs
+ */
 H(TerminateProcess)    { if (a[0] == INVALID32) W64("ExitProcess", a[1]); return 0; }
+/**
+ *  잠자기. a[0] = 밀리초
+ *
+ *  입력   : a (DWORD*) - 32비트 스택에 있는 인자 배열. a[0]이 첫 번째 인자다
+ *  반환   : QWORD - 항상 0
+ *  콜스택 : 32비트 앱 → [gs_vWoW64ApiSigs] h32_SleepEx()
+ *  등록된 표 : gs_vWoW64ApiSigs
+ */
 H(SleepEx)             { W64("Sleep", a[0]); return 0; }
+/**
+ *  스레드 만들기. a[1] = 스택 크기, a[2] = 함수, a[3] = 넘길 값, a[4] = 옵션, a[5] = ID를 받을 자리
+ *
+ *  입력   : a (DWORD*) - 32비트 스택에 있는 인자 배열. a[0]이 첫 번째 인자다
+ *  반환   : QWORD - 스레드 핸들. 실패하면 0
+ *  콜스택 : 32비트 앱 → CreateThread → WoW64_DispatchAPI() → h32_CreateThread() → w32_CreateThread() → CreateTaskWithStack()
+ *  등록된 표 : gs_vWoW64ApiSigs
+ *  호출하는 함수 : wow_set_error()
+ */
 H(CreateThread)
 {
     QWORD t = W64("CreateThread", 0, a[1], a[2], a[3], a[4], a[5]);
     if (!t) ERR(8, 0);
     return t;
 }
+/**
+ *  여러 개체를 기다리기. 32비트 핸들 배열을 64비트로 늘려 넘긴다
+ *
+ *  입력   : n (DWORD) - 개수(64까지)
+ *           h (const DWORD*) - 핸들 배열
+ *           all (DWORD) - 모두 기다릴지
+ *           ms (DWORD) - 기다릴 시간(밀리초)
+ *  반환   : DWORD - 0부터 시작하는 순서. 시간이 다 되면 258, 실패하면 0xFFFFFFFF
+ *  콜스택 : 32비트 앱 → [gs_vWoW64ApiSigs] h32_WaitForMultipleObjects() → wait_many()
+ *  호출하는 곳 : h32_WaitForMultipleObjects()
+ *  호출하는 함수 : wow_set_error()
+ */
 static DWORD wait_many(DWORD n, const DWORD* h, DWORD all, DWORD ms)
 {
     QWORD q[64];
@@ -450,7 +1046,26 @@ static DWORD wait_many(DWORD n, const DWORD* h, DWORD all, DWORD ms)
     for (i = 0; i < n; i++) q[i] = h[i];
     return (DWORD)W64("WaitForMultipleObjects", n, q, all, ms);
 }
+/**
+ *  여러 개체를 기다리기. a[0] = 개수, a[1] = 핸들 배열, a[2] = 모두 기다릴지, a[3] = 밀리초
+ *
+ *  입력   : a (DWORD*) - 32비트 스택에 있는 인자 배열. a[0]이 첫 번째 인자다
+ *  반환   : QWORD - 0부터 시작하는 순서. 시간이 다 되면 258
+ *  콜스택 : 32비트 앱 → [gs_vWoW64ApiSigs] h32_WaitForMultipleObjects()
+ *  등록된 표 : gs_vWoW64ApiSigs
+ *  호출하는 함수 : wait_many()
+ */
 H(WaitForMultipleObjects) { return wait_many(a[0], P32(a[1]), a[2], a[3]); }
+/**
+ *  핸들 복사하기. a[1] = 원본, a[3] = 결과를 받을 자리
+ *
+ *  기능   : 핸들마다 쓰는 횟수를 세지 않으므로 같은 번호를 준다. "지금 스레드"(0xFFFFFFFE)는 진짜 스레드 핸들로 바꿔 준다.
+ *  입력   : a (DWORD*) - 32비트 스택에 있는 인자 배열. a[0]이 첫 번째 인자다
+ *  반환   : QWORD - 항상 1
+ *  콜스택 : 32비트 앱 → [gs_vWoW64ApiSigs] h32_DuplicateHandle()
+ *  등록된 표 : gs_vWoW64ApiSigs
+ *  호출하는 함수 : wow_proc(), wow_teb()
+ */
 H(DuplicateHandle)
 {
     // Handles are not counted; a second one for the same object is the same number
@@ -465,6 +1080,15 @@ H(DuplicateHandle)
     if (a[3]) *(DWORD*)P32(a[3]) = src;
     return 1;
 }
+/**
+ *  이름이 같은 동기화 개체가 이미 있으면 오류 183(ERROR_ALREADY_EXISTS)을, 아니면 0을 적기
+ *
+ *  입력   : name (const char*) - 개체의 이름(NULL 가능)
+ *  반환   : 없음
+ *  콜스택 : 32비트 앱 → [gs_vWoW64ApiSigs] h32_CreateEventA() → name_error()
+ *  호출하는 곳 : h32_CreateEventA(), h32_CreateMutexA(), h32_CreateSemaphoreA()
+ *  호출하는 함수 : wow_proc(), strcmp(), wow_set_error()
+ */
 static void name_error(const char* name)
 {
     WIN32_PROCESS* p = wow_proc();
@@ -475,9 +1099,45 @@ static void name_error(const char* name)
             if (p->syncObjs[i].used && strcmp(p->syncObjs[i].name, name) == 0) e = 183;     // it exists already
     wow_set_error(e);
 }
+/**
+ *  이벤트 만들기. a[1] = 직접 끄는 방식인지, a[2] = 처음 상태, a[3] = 이름
+ *
+ *  입력   : a (DWORD*) - 32비트 스택에 있는 인자 배열. a[0]이 첫 번째 인자다
+ *  반환   : QWORD - 핸들. 실패하면 0
+ *  콜스택 : 32비트 앱 → [gs_vWoW64ApiSigs] h32_CreateEventA()
+ *  등록된 표 : gs_vWoW64ApiSigs
+ *  호출하는 함수 : name_error()
+ */
 H(CreateEventA)     { name_error(P32(a[3])); return W64("CreateEventA", 0, a[1], a[2], a[3]); }
+/**
+ *  뮤텍스 만들기. a[1] = 바로 잡을지, a[2] = 이름. 프로그램이 두 번 실행됐는지 볼 때도 쓴다
+ *
+ *  입력   : a (DWORD*) - 32비트 스택에 있는 인자 배열. a[0]이 첫 번째 인자다
+ *  반환   : QWORD - 핸들. 실패하면 0
+ *  콜스택 : 32비트 앱 → [gs_vWoW64ApiSigs] h32_CreateMutexA()
+ *  등록된 표 : gs_vWoW64ApiSigs
+ *  호출하는 함수 : name_error()
+ */
 H(CreateMutexA)     { name_error(P32(a[2])); return W64("CreateMutexA", 0, a[1], a[2]); }
+/**
+ *  세마포어 만들기. a[1] = 처음 수, a[2] = 최대 수, a[3] = 이름
+ *
+ *  입력   : a (DWORD*) - 32비트 스택에 있는 인자 배열. a[0]이 첫 번째 인자다
+ *  반환   : QWORD - 핸들. 실패하면 0
+ *  콜스택 : 32비트 앱 → [gs_vWoW64ApiSigs] h32_CreateSemaphoreA()
+ *  등록된 표 : gs_vWoW64ApiSigs
+ *  호출하는 함수 : name_error()
+ */
 H(CreateSemaphoreA) { name_error(P32(a[3])); return W64("CreateSemaphoreA", 0, a[1], a[2], a[3]); }
+/**
+ *  이름으로 이미 있는 이벤트, 뮤텍스, 세마포어 열기. a[2] = 이름. 같은 프로그램이 만든 것만 찾는다
+ *
+ *  입력   : a (DWORD*) - 32비트 스택에 있는 인자 배열. a[0]이 첫 번째 인자다
+ *  반환   : QWORD - 핸들. 없으면 0
+ *  콜스택 : 32비트 앱 → [gs_vWoW64ApiSigs] h32_OpenNamed()
+ *  등록된 표 : gs_vWoW64ApiSigs
+ *  호출하는 함수 : wow_set_error(), wow_proc(), strcmp()
+ */
 H(OpenNamed)
 {
     WIN32_PROCESS* p = wow_proc();
@@ -488,13 +1148,46 @@ H(OpenNamed)
             if (p->syncObjs[i].used && p->syncObjs[i].name[0] && strcmp(p->syncObjs[i].name, n) == 0) return 0x8400U + (DWORD)i;
     ERR(2, 0);
 }
+/**
+ *  한 번에 더하기. a[0] = 변수의 주소, a[1] = 더할 값
+ *
+ *  입력   : a (DWORD*) - 32비트 스택에 있는 인자 배열. a[0]이 첫 번째 인자다
+ *  반환   : QWORD - 더하기 전의 값
+ *  콜스택 : 32비트 앱 → [gs_vWoW64ApiSigs] h32_InterlockedExchangeAdd()
+ *  등록된 표 : gs_vWoW64ApiSigs
+ */
 H(InterlockedExchangeAdd)     { return (DWORD)__sync_fetch_and_add((volatile int*)P32(a[0]), (int)a[1]); }
+/**
+ *  한 번에 바꾸기. a[0] = 변수의 주소, a[1] = 새 값
+ *
+ *  입력   : a (DWORD*) - 32비트 스택에 있는 인자 배열. a[0]이 첫 번째 인자다
+ *  반환   : QWORD - 바꾸기 전의 값
+ *  콜스택 : 32비트 앱 → [gs_vWoW64ApiSigs] h32_InterlockedExchange()
+ *  등록된 표 : gs_vWoW64ApiSigs
+ */
 H(InterlockedExchange)        { return __atomic_exchange_n((volatile DWORD*)P32(a[0]), a[1], __ATOMIC_SEQ_CST); }
+/**
+ *  값이 바라던 것일 때만 바꾸기. a[0] = 변수의 주소, a[1] = 새 값, a[2] = 바라던 값
+ *
+ *  입력   : a (DWORD*) - 32비트 스택에 있는 인자 배열. a[0]이 첫 번째 인자다
+ *  반환   : QWORD - 원래 값
+ *  콜스택 : 32비트 앱 → [gs_vWoW64ApiSigs] h32_InterlockedCompareExchange()
+ *  등록된 표 : gs_vWoW64ApiSigs
+ */
 H(InterlockedCompareExchange) { return __sync_val_compare_and_swap((volatile DWORD*)P32(a[0]), a[2], a[1]); }
 
 // ============================================================================
 // Modules
 // ============================================================================
+/**
+ *  올라와 있는 모듈의 핸들 얻기. a[0] = 이름, 0이면 프로그램 자신
+ *
+ *  입력   : a (DWORD*) - 32비트 스택에 있는 인자 배열. a[0]이 첫 번째 인자다
+ *  반환   : QWORD - 모듈의 시작 주소. 없으면 0
+ *  콜스택 : 32비트 앱 → [gs_vWoW64ApiSigs] h32_GetModuleHandleA()
+ *  등록된 표 : gs_vWoW64ApiSigs
+ *  호출하는 함수 : wow_set_error(), wow_state(), wow_find_module()
+ */
 H(GetModuleHandleA)
 {
     WOW64_STATE* st = wow_state();
@@ -504,6 +1197,15 @@ H(GetModuleHandleA)
     if (!m) ERR(126, 0);
     return A32(m->base);
 }
+/**
+ *  DLL 올리기(LoadLibrary, LoadLibraryEx). a[0] = 이름이나 경로
+ *
+ *  입력   : a (DWORD*) - 32비트 스택에 있는 인자 배열. a[0]이 첫 번째 인자다
+ *  반환   : QWORD - 모듈의 시작 주소. 실패하면 0
+ *  콜스택 : 32비트 앱 → LoadLibraryA → WoW64_DispatchAPI() → h32_LoadLibraryA() → wow_load_library() → wow_map_image(), wow_bind_imports() → WoW64_AttachNew() → DllMain
+ *  등록된 표 : gs_vWoW64ApiSigs
+ *  호출하는 함수 : wow_set_error(), wow_state(), wow_load_library(), WoW64_AttachNew()
+ */
 H(LoadLibraryA)
 {
     WOW64_STATE* st = wow_state();
@@ -511,7 +1213,25 @@ H(LoadLibraryA)
     if (!m || !WoW64_AttachNew()) ERR(126, 0);
     return A32(m->base);
 }
+/**
+ *  DLL 내리기. 쓰는 횟수만 줄인다. a[0] = 모듈 핸들
+ *
+ *  입력   : a (DWORD*) - 32비트 스택에 있는 인자 배열. a[0]이 첫 번째 인자다
+ *  반환   : QWORD - EAX에 넣을 값. 성공하면 1, 실패하면 0(까닭은 GetLastError)
+ *  콜스택 : 32비트 앱 → [gs_vWoW64ApiSigs] h32_FreeLibrary()
+ *  등록된 표 : gs_vWoW64ApiSigs
+ *  호출하는 함수 : wow_state(), wow_module_from_handle(), wow_free_library()
+ */
 H(FreeLibrary) { WOW64_STATE* st = wow_state(); WOW64_MODULE* m = wow_module_from_handle(st, a[0]); if (!a[0] || !m) return 0; wow_free_library(st, m); return 1; }
+/**
+ *  함수 주소 얻기. a[0] = 모듈 핸들, a[1] = 이름(0x10000보다 작으면 번호)
+ *
+ *  입력   : a (DWORD*) - 32비트 스택에 있는 인자 배열. a[0]이 첫 번째 인자다
+ *  반환   : QWORD - 함수 주소. 없으면 0
+ *  콜스택 : 32비트 앱 → [gs_vWoW64ApiSigs] h32_GetProcAddress()
+ *  등록된 표 : gs_vWoW64ApiSigs
+ *  호출하는 함수 : wow_set_error(), wow_state(), wow_module_from_handle(), wow_module_proc()
+ */
 H(GetProcAddress)
 {
     WOW64_STATE* st = wow_state();
@@ -520,6 +1240,18 @@ H(GetProcAddress)
     if (!p) ERR(127, 0);
     return p;
 }
+/**
+ *  글자를 버퍼에 담고 Windows 식 길이 돌려주기
+ *
+ *  입력   : s (const char*) - 글자
+ *           cap (DWORD) - buf의 크기
+ *           needZero (BOOL) - TRUE이면 작을 때 필요한 크기에 끝 표시도 넣어 센다
+ *  출력   : buf (char*) - 결과(NULL 가능)
+ *  반환   : DWORD - 담은 글자 수. 버퍼가 없거나 작으면 필요한 크기
+ *  콜스택 : 32비트 앱 → [gs_vWoW64ApiSigs] h32_GetModuleFileNameA() → out_string()
+ *  호출하는 곳 : h32_GetModuleFileNameA(), h32_GetCurrentDirectoryA(), h32_GetFullPathNameA(), h32_GetShortPathNameA(), h32_SearchPathA(), h32_GetTempPathA(), h32_GetWindowsDirectoryA(), h32_GetSystemDirectoryA() 외 2곳
+ *  호출하는 함수 : strlen(), copyn()
+ */
 static DWORD out_string(const char* s, char* buf, DWORD cap, BOOL needZero)
 {
     DWORD len = (DWORD)strlen(s);
@@ -527,6 +1259,15 @@ static DWORD out_string(const char* s, char* buf, DWORD cap, BOOL needZero)
     copyn(buf, s, (int)cap);
     return len < cap ? len : (needZero ? len + 1 : cap);
 }
+/**
+ *  모듈의 파일 경로 얻기. a[0] = 모듈 핸들, a[1] = 결과, a[2] = 크기
+ *
+ *  입력   : a (DWORD*) - 32비트 스택에 있는 인자 배열. a[0]이 첫 번째 인자다
+ *  반환   : QWORD - 글자 수. 실패하면 0
+ *  콜스택 : 32비트 앱 → [gs_vWoW64ApiSigs] h32_GetModuleFileNameA()
+ *  등록된 표 : gs_vWoW64ApiSigs
+ *  호출하는 함수 : wow_set_error(), wow_module_from_handle(), wow_state(), wow_path_out(), out_string()
+ */
 H(GetModuleFileNameA)
 {
     WOW64_MODULE* m = wow_module_from_handle(wow_state(), a[0]);
@@ -535,6 +1276,15 @@ H(GetModuleFileNameA)
     wow_path_out(m->path, path, sizeof(path));
     return out_string(path, P32(a[1]), a[2], FALSE);
 }
+/**
+ *  모듈의 파일 경로 얻기(UTF-16). a[0] = 모듈 핸들, a[1] = 결과, a[2] = 크기
+ *
+ *  입력   : a (DWORD*) - 32비트 스택에 있는 인자 배열. a[0]이 첫 번째 인자다
+ *  반환   : QWORD - 글자 수. 실패하면 0
+ *  콜스택 : 32비트 앱 → [gs_vWoW64ApiSigs] h32_GetModuleFileNameW()
+ *  등록된 표 : gs_vWoW64ApiSigs
+ *  호출하는 함수 : wow_set_error(), wow_module_from_handle(), wow_state(), wow_path_out(), Win32_AsciiToWide(), strlen()
+ */
 H(GetModuleFileNameW)
 {
     WOW64_MODULE* m = wow_module_from_handle(wow_state(), a[0]);
@@ -544,7 +1294,25 @@ H(GetModuleFileNameW)
     Win32_AsciiToWide(path, P32(a[1]), (int)a[2]);
     return strlen(path);
 }
+/**
+ *  명령줄 얻기
+ *
+ *  입력   : a (DWORD*) - 32비트 스택에 있는 인자 배열. a[0]이 첫 번째 인자다
+ *  반환   : QWORD - 글자의 주소
+ *  콜스택 : 32비트 앱 → [gs_vWoW64ApiSigs] h32_GetCommandLineA()
+ *  등록된 표 : gs_vWoW64ApiSigs
+ *  호출하는 함수 : wow_state()
+ */
 H(GetCommandLineA) { (void)a; return A32(wow_state()->cmdLine32); }
+/**
+ *  프로그램이 어떻게 시작됐는지 얻기. a[0] = 결과. 창은 보통 크기로 보이고 표준 핸들은 1, 2, 3이라고 답한다
+ *
+ *  입력   : a (DWORD*) - 32비트 스택에 있는 인자 배열. a[0]이 첫 번째 인자다
+ *  반환   : QWORD - 항상 0
+ *  콜스택 : 32비트 앱 → [gs_vWoW64ApiSigs] h32_GetStartupInfoA()
+ *  등록된 표 : gs_vWoW64ApiSigs
+ *  호출하는 함수 : memset()
+ */
 H(GetStartupInfoA)
 {
     DWORD* s = (DWORD*)P32(a[0]);
@@ -554,7 +1322,19 @@ H(GetStartupInfoA)
     return 0;
 }
 
-// Resources: type and name are numbers or pointers to strings
+/**
+ *  리소스 폴더 한 단계에서 항목 찾기
+ *
+ *  기능   : 리소스는 종류 → 번호(이름) → 언어의 세 단계 폴더로 되어 있다.
+ *  입력   : root (const BYTE*) - 리소스 영역의 처음
+ *           rootSize (DWORD) - 리소스 영역의 크기
+ *           dir (const BYTE*) - 찾을 폴더
+ *           id (DWORD) - 번호나 이름의 주소. 0xFFFFFFFF이면 첫 번째 것
+ *  반환   : const BYTE* - 다음 단계 폴더나 항목의 주소. 없으면 NULL
+ *  콜스택 : 32비트 앱 → [gs_vWoW64ApiSigs] h32_FindResourceA() → wow_find_resource() → res_find() → res_entry()
+ *  호출하는 곳 : res_find()
+ *  호출하는 함수 : up()
+ */
 static const BYTE* res_entry(const BYTE* root, DWORD rootSize, const BYTE* dir, DWORD id)
 {
     if (dir < root || dir + 16 > root + rootSize) return NULL;
@@ -565,6 +1345,7 @@ static const BYTE* res_entry(const BYTE* root, DWORD rootSize, const BYTE* dir, 
     {
         BOOL match = FALSE;
         if (id == INVALID32) match = TRUE;                  // the first one (any language)
+        // [비트] 비트 31이 1이면 번호가 아니라 이름이다. 나머지 31비트가 이름이 있는 위치(첫 2바이트는 글자 수, 그다음 UTF-16 글자)
         else if (e[0] & 0x80000000U)
         {
             const WORD* s = (const WORD*)(root + (e[0] & 0x7FFFFFFF));
@@ -577,16 +1358,40 @@ static const BYTE* res_entry(const BYTE* root, DWORD rootSize, const BYTE* dir, 
             }
         }
         else match = (id < 0x10000U && e[0] == id) ? TRUE : FALSE;
+        // [비트] 위치의 비트 31은 "아래 단계의 폴더"라는 표시이므로 떼고 위치만 쓴다
         if (match) return root + (e[1] & 0x7FFFFFFF);
     }
     return NULL;
 }
+/**
+ *  "#123"처럼 적은 번호를 숫자로 바꾸기
+ *
+ *  입력   : id (DWORD) - 번호나 이름의 주소
+ *  반환   : DWORD - 번호나 이름의 주소
+ *  콜스택 : 32비트 앱 → [gs_vWoW64ApiSigs] h32_FindResourceA() → wow_find_resource() → res_find() → res_id()
+ *  호출하는 곳 : res_find()
+ *  호출하는 함수 : atoi()
+ */
 static DWORD res_id(DWORD id)
 {
     // "#123" is the number 123
     if (id >= 0x10000U && *(const char*)P32(id) == '#') return (DWORD)atoi((const char*)P32(id) + 1);
     return id;
 }
+/**
+ *  이미지에서 리소스 찾기
+ *
+ *  입력   : base (BYTE*) - 이미지의 시작 주소
+ *           imgSize (DWORD) - 이미지의 크기
+ *           type (DWORD) - 리소스의 종류(번호나 이름의 주소)
+ *           name (DWORD) - 리소스의 번호나 이름의 주소
+ *  출력   : size (DWORD*) - 리소스의 크기(NULL 가능)
+ *           entry (DWORD**) - 리소스 항목의 주소(NULL 가능)
+ *  반환   : const BYTE* - 리소스 내용의 주소. 없으면 NULL
+ *  콜스택 : 32비트 앱 → [gs_vWoW64ApiSigs] h32_FindResourceA() → wow_find_resource() → res_find()
+ *  호출하는 곳 : wow_find_resource(), ver_load()
+ *  호출하는 함수 : res_entry(), res_id()
+ */
 static const BYTE* res_find(BYTE* base, DWORD imgSize, DWORD type, DWORD name, DWORD* size, DWORD** entry)
 {
     IMAGE_NT_HEADERS32* nt = (IMAGE_NT_HEADERS32*)(base + ((IMAGE_DOS_HEADER*)base)->e_lfanew);
@@ -603,32 +1408,100 @@ static const BYTE* res_find(BYTE* base, DWORD imgSize, DWORD type, DWORD name, D
     if (entry) *entry = e;
     return base + e[0];
 }
+/**
+ *  모듈에서 리소스 찾기. 커널이 대신하는 모듈에는 리소스가 없다
+ *
+ *  입력   : m (WOW64_MODULE*) - 모듈
+ *           type (DWORD) - 리소스의 종류(번호나 이름의 주소)
+ *           name (DWORD) - 리소스의 번호나 이름의 주소
+ *  출력   : size (DWORD*) - 리소스의 크기(NULL 가능)
+ *           entry (DWORD**) - 리소스 항목의 주소(NULL 가능)
+ *  반환   : const BYTE* - 리소스 내용의 주소. 없으면 NULL
+ *  콜스택 : 32비트 앱 → [gs_vWoW64ApiSigs] h32_FindResourceA() → wow_find_resource()
+ *  호출하는 곳 : h32_FindResourceA(), h32_LoadStringA(), ver_load(), dlg_template()
+ *  호출하는 함수 : res_find()
+ */
 const BYTE* wow_find_resource(WOW64_MODULE* m, DWORD type, DWORD name, DWORD* size, DWORD** entry)
 {
     return (m && !m->builtin) ? res_find(m->base, m->size, type, name, size, entry) : NULL;
 }
+/**
+ *  리소스 찾기. a[0] = 모듈, a[1] = 이름, a[2] = 종류
+ *
+ *  입력   : a (DWORD*) - 32비트 스택에 있는 인자 배열. a[0]이 첫 번째 인자다
+ *  반환   : QWORD - 리소스 핸들(항목의 주소). 없으면 0
+ *  콜스택 : 32비트 앱 → [gs_vWoW64ApiSigs] h32_FindResourceA()
+ *  등록된 표 : gs_vWoW64ApiSigs
+ *  호출하는 곳 : h32_FindResourceExA()
+ *  호출하는 함수 : wow_set_error(), wow_find_resource(), wow_module_from_handle(), wow_state()
+ */
 H(FindResourceA)
 {
     DWORD* e = NULL;
     if (!wow_find_resource(wow_module_from_handle(wow_state(), a[0]), a[2], a[1], NULL, &e)) ERR(1814, 0);
     return A32(e);
 }
+/**
+ *  언어를 정해 리소스 찾기. 언어는 보지 않는다. a[1] = 종류, a[2] = 이름
+ *
+ *  입력   : a (DWORD*) - 32비트 스택에 있는 인자 배열. a[0]이 첫 번째 인자다
+ *  반환   : QWORD - 리소스 핸들. 없으면 0
+ *  콜스택 : 32비트 앱 → [gs_vWoW64ApiSigs] h32_FindResourceExA()
+ *  등록된 표 : gs_vWoW64ApiSigs
+ *  호출하는 함수 : h32_FindResourceA()
+ */
 H(FindResourceExA) { DWORD b[3] = { a[0], a[2], a[1] }; return h32_FindResourceA(b); }
+/**
+ *  리소스 올리기. a[0] = 모듈, a[1] = 리소스 핸들
+ *
+ *  입력   : a (DWORD*) - 32비트 스택에 있는 인자 배열. a[0]이 첫 번째 인자다
+ *  반환   : QWORD - 내용의 주소
+ *  콜스택 : 32비트 앱 → [gs_vWoW64ApiSigs] h32_LoadResource()
+ *  등록된 표 : gs_vWoW64ApiSigs
+ *  호출하는 함수 : wow_module_from_handle(), wow_state()
+ */
 H(LoadResource)
 {
     WOW64_MODULE* m = wow_module_from_handle(wow_state(), a[0]);
     return (m && a[1]) ? A32(m->base) + *(DWORD*)P32(a[1]) : 0;
 }
+/**
+ *  리소스 내용의 주소 얻기. 받은 주소를 그대로 준다
+ *
+ *  입력   : a (DWORD*) - 32비트 스택에 있는 인자 배열. a[0]이 첫 번째 인자다
+ *  반환   : QWORD - a[0]
+ *  콜스택 : 32비트 앱 → [gs_vWoW64ApiSigs] h32_LockResource()
+ *  등록된 표 : gs_vWoW64ApiSigs
+ */
 H(LockResource)    { return a[0]; }
+/**
+ *  리소스의 크기 얻기. a[1] = 리소스 핸들
+ *
+ *  입력   : a (DWORD*) - 32비트 스택에 있는 인자 배열. a[0]이 첫 번째 인자다
+ *  반환   : QWORD - 바이트 수
+ *  콜스택 : 32비트 앱 → [gs_vWoW64ApiSigs] h32_SizeofResource()
+ *  등록된 표 : gs_vWoW64ApiSigs
+ */
 H(SizeofResource)  { return a[1] ? ((DWORD*)P32(a[1]))[1] : 0; }
+/**
+ *  문자열 리소스 읽기. a[0] = 모듈, a[1] = 번호, a[2] = 결과, a[3] = 크기
+ *
+ *  입력   : a (DWORD*) - 32비트 스택에 있는 인자 배열. a[0]이 첫 번째 인자다
+ *  반환   : QWORD - 글자 수. 없으면 0
+ *  콜스택 : 32비트 앱 → [gs_vWoW64ApiSigs] h32_LoadStringA()
+ *  등록된 표 : gs_vWoW64ApiSigs
+ *  호출하는 함수 : wow_find_resource(), wow_module_from_handle(), wow_state()
+ */
 H(LoadStringA)
 {
     DWORD size = 0;
+    // [비트] 문자열은 16개씩 묶여 있다. 묶음 번호 = 번호 / 16 + 1, 아래 4비트 = 묶음 안의 순서
     const WORD* p = (const WORD*)wow_find_resource(wow_module_from_handle(wow_state(), a[0]), 6, (a[1] >> 4) + 1, &size, NULL);
     const WORD* end = p + size / 2;
     char* out = (char*)P32(a[2]);
     DWORD i, n = 0;
     if (!p || !out || !a[3]) return 0;
+    // [비트] 아래 4비트만 쓴다
     for (i = 0; i < (a[1] & 15) && p < end; i++) p += *p + 1;
     if (p < end)
         for (i = 0; i < *p && n < a[3] - 1; i++) out[n++] = p[i + 1] < 256 ? (char)p[i + 1] : '?';
@@ -639,6 +1512,17 @@ H(LoadStringA)
 // Version information
 #define VER_HEAD 16
 H(GetFileVersionInfoSizeA);
+/**
+ *  파일의 버전 정보(리소스 16번) 읽기
+ *
+ *  기능   : 올라와 있는 모듈이면 거기에서, 아니면 파일의 머리말과 리소스 섹션만 읽어 찾는다.
+ *  입력   : name (const char*) - 파일 이름
+ *  출력   : size (DWORD*) - 크기
+ *  반환   : BYTE* - 버전 정보. 없으면 NULL. 다 쓰면 FreeMemory()로 돌려줘야 한다
+ *  콜스택 : 32비트 앱 → [gs_vWoW64ApiSigs] h32_GetFileVersionInfoSizeA() → ver_load()
+ *  호출하는 곳 : h32_GetFileVersionInfoSizeA(), h32_GetFileVersionInfoA()
+ *  호출하는 함수 : wow_state(), wow_find_module(), wow_find_resource(), AllocateMemory(), memcpy(), Win32_NormalizePath(), memset(), VFS_ReadFileAt(), WoW64_IsPE32File(), res_find(), FreeMemory()
+ */
 static BYTE* ver_load(const char* name, DWORD* size)
 {
     WOW64_STATE* st = wow_state();
@@ -685,6 +1569,15 @@ static BYTE* ver_load(const char* name, DWORD* size)
     FreeMemory(head);
     return out;
 }
+/**
+ *  파일의 버전 정보 크기 얻기. a[0] = 파일 이름, a[1] = 0을 받을 자리
+ *
+ *  입력   : a (DWORD*) - 32비트 스택에 있는 인자 배열. a[0]이 첫 번째 인자다
+ *  반환   : QWORD - 바이트 수. 없으면 0
+ *  콜스택 : 32비트 앱 → [gs_vWoW64ApiSigs] h32_GetFileVersionInfoSizeA()
+ *  등록된 표 : gs_vWoW64ApiSigs
+ *  호출하는 함수 : wow_set_error(), ver_load(), FreeMemory()
+ */
 H(GetFileVersionInfoSizeA)
 {
     DWORD size = 0;
@@ -694,6 +1587,15 @@ H(GetFileVersionInfoSizeA)
     FreeMemory(p);
     return size;
 }
+/**
+ *  파일의 버전 정보 얻기. a[0] = 파일 이름, a[2] = 버퍼 크기, a[3] = 버퍼
+ *
+ *  입력   : a (DWORD*) - 32비트 스택에 있는 인자 배열. a[0]이 첫 번째 인자다
+ *  반환   : QWORD - 항상 1
+ *  콜스택 : 32비트 앱 → [gs_vWoW64ApiSigs] h32_GetFileVersionInfoA()
+ *  등록된 표 : gs_vWoW64ApiSigs
+ *  호출하는 함수 : wow_set_error(), ver_load(), memcpy(), FreeMemory()
+ */
 H(GetFileVersionInfoA)
 {
     DWORD size = 0;
@@ -703,7 +1605,17 @@ H(GetFileVersionInfoA)
     FreeMemory(p);
     return 1;
 }
-// Block: WORD length, WORD value length, WORD type, name, value, children. All parts are aligned to 4 bytes.
+/**
+ *  버전 정보에서 값 하나 찾기. a[0] = 버전 정보, a[1] = "\StringFileInfo\…" 경로, a[2] = 값의 주소를 받을 자리, a[3] = 길이를 받을 자리
+ *
+ *  기능   : 버전 정보는 상자가 겹겹이 든 모양이다. 상자마다 길이, 값의 길이, 종류(1이면 글자), 이름, 값, 아래 상자들이 차례로 있고 모두 4바이트
+ *           경계에 맞춰져 있다. 글자 값은 UTF-16이므로 그 자리에서 8비트로 바꿔 준다.
+ *  입력   : a (DWORD*) - 32비트 스택에 있는 인자 배열. a[0]이 첫 번째 인자다
+ *  반환   : QWORD - EAX에 넣을 값. 성공하면 1, 실패하면 0(까닭은 GetLastError)
+ *  콜스택 : 32비트 앱 → [gs_vWoW64ApiSigs] h32_VerQueryValueA()
+ *  등록된 표 : gs_vWoW64ApiSigs
+ *  호출하는 함수 : up()
+ */
 H(VerQueryValueA)
 {
     BYTE* root = (BYTE*)P32(a[0]);
@@ -715,6 +1627,7 @@ H(VerQueryValueA)
         WORD* w = (WORD*)blk;
         int n = 3;
         while (w[n]) n++;
+        // [비트] 다음 부분은 4바이트 경계에 맞춰 놓여 있다(3을 더하고 아래 2비트를 지운다)
         BYTE* val = root + (((BYTE*)(w + n + 1) - root + 3) & ~3);
         DWORD vlen = w[1];
         while (*path == '\\') path++;
@@ -734,6 +1647,7 @@ H(VerQueryValueA)
             if (a[3]) *(DWORD*)P32(a[3]) = vlen;
             return 1;
         }
+        // [비트] 값 다음의 4바이트 경계에 아래 항목들이 이어진다
         BYTE* child = root + ((val + (w[2] == 1 ? vlen * 2 : vlen) - root + 3) & ~3);
         BYTE* end = blk + w[0];
         for (blk = NULL; child + 6 < end && *(WORD*)child; child = root + ((child + *(WORD*)child - root + 3) & ~3))
@@ -753,6 +1667,18 @@ H(VerQueryValueA)
 // WideCharToMultiByte gives '?' for a character without a place in the ANSI code page. A program that makes a file name
 // that way (King's Bounty: "<name of the map>.sav") would ask for "???.sav". No file can have a '?' in its name, so the
 // text it was made from is remembered and put back when a file is asked for
+/**
+ *  ANSI로 바꾸면서 글자를 잃은 이름 기억하기
+ *
+ *  기능   : "?"로 바뀐 이름으로는 파일을 찾을 수 없다(King's Bounty가 지도 이름으로 저장 파일을 만들 때 그랬다). 바꾸기 전의 글자를 최근
+ *           64개까지 기억해 두었다가 real_name()이 되돌린다.
+ *  입력   : s (const WORD*) - 바꾸기 전의 글자(UTF-16)
+ *           n (int) - 글자 수
+ *  반환   : 없음
+ *  콜스택 : 32비트 앱 → [gs_vWoW64ApiSigs] h32_WideCharToMultiByte() → lost_add()
+ *  호출하는 곳 : h32_WideCharToMultiByte()
+ *  호출하는 함수 : wow_state(), Lock(), Unlock()
+ */
 static void lost_add(const WORD* s, int n)
 {
     WOW64_STATE* st = wow_state();
@@ -771,6 +1697,17 @@ static void lost_add(const WORD* s, int n)
     }
     Unlock(&st->lock);
 }
+/**
+ *  "?"가 든 파일 이름을 원래 글자로 되돌리기
+ *
+ *  입력   : name (const char*) - 파일 이름
+ *           cap (int) - out의 크기
+ *  출력   : out (char*) - 되돌린 이름(UTF-8)
+ *  반환   : const char* - 되돌렸으면 out, 아니면 받은 이름 그대로
+ *  콜스택 : 32비트 앱 → [gs_vWoW64ApiSigs] h32_CreateFileA() → real_name()
+ *  호출하는 곳 : h32_CreateFileA(), h32_GetFileAttributesA(), h32_DeleteFileA(), h32_MoveFileExA()
+ *  호출하는 함수 : wow_state(), Lock(), strlen(), memcpy(), strcpy(), Unlock()
+ */
 static const char* real_name(const char* name, char* out, int cap)
 {
     WOW64_STATE* st = wow_state();
@@ -798,10 +1735,29 @@ static const char* real_name(const char* name, char* out, int cap)
     return name;
 }
 #define REALNAME(i)  char real##i[512]; const char* name##i = real_name((const char*)P32(a[i]), real##i, sizeof(real##i))
+/**
+ *  파일이나 폴더가 있는지 확인
+ *
+ *  입력   : name (const char*) - 경로
+ *  반환   : BOOL - 있으면 TRUE
+ *  콜스택 : 32비트 앱 → [gs_vWoW64ApiSigs] h32_CreateFileA() → file_exists()
+ *  호출하는 곳 : h32_CreateFileA(), h32_CreateDirectoryA(), h32_CopyFileA(), h32_MoveFileExA(), h32_SearchPathA()
+ */
 static BOOL file_exists(const char* name)
 {
     return (DWORD)W64("GetFileAttributesA", name) != INVALID32;
 }
+/**
+ *  파일 열기나 만들기. a[0] = 경로, a[1] = 권한, a[4] = 만들기 방식, a[5] = 옵션
+ *
+ *  기능   : 장치("\\.\…")나 네트워크 경로는 열지 않는다. 열지 못한 파일은 로그에 남겨(60개까지) 게임이 무엇을 찾다 멈췄는지 알 수 있게 한다.
+ *  입력   : a (DWORD*) - 32비트 스택에 있는 인자 배열. a[0]이 첫 번째 인자다
+ *  반환   : QWORD - 파일 핸들. 실패하면 0xFFFFFFFF
+ *  콜스택 : 32비트 앱 → CreateFileA → WoW64_DispatchAPI() → h32_CreateFileA() → w32_CreateFileA() → VFS_OpenStream() 등
+ *  등록된 표 : gs_vWoW64ApiSigs
+ *  호출하는 곳 : h32__lopen(), h32__lcreat()
+ *  호출하는 함수 : real_name(), wow_set_error(), wow_state(), file_exists(), copyn(), DebugLog_Write()
+ */
 H(CreateFileA)
 {
     WOW64_STATE* st = wow_state();
@@ -826,6 +1782,17 @@ H(CreateFileA)
     wow_set_error((had && (a[4] == W32_CREATE_ALWAYS || a[4] == W32_OPEN_ALWAYS)) ? 183 : 0);
     return h;
 }
+/**
+ *  파일 읽기와 쓰기의 공통 부분
+ *
+ *  기능   : 비동기 입출력(OVERLAPPED)도 그 자리에서 끝낸 뒤 결과를 적고 이벤트를 켠다.
+ *  입력   : a (DWORD*) - a[0] = 파일 핸들, a[1] = 버퍼, a[2] = 바이트 수, a[3] = 실제 수를 받을 자리, a[4] = OVERLAPPED
+ *           write (BOOL) - TRUE이면 쓰기, FALSE이면 읽기
+ *  반환   : QWORD - 항상 1
+ *  콜스택 : 32비트 앱 → [gs_vWoW64ApiSigs] h32_ReadFile() → file_io()
+ *  호출하는 곳 : h32_ReadFile(), h32_WriteFile(), old_io()
+ *  호출하는 함수 : wow_set_error(), memset()
+ */
 static QWORD file_io(DWORD* a, BOOL write)
 {
     DWORD done = 0;
@@ -851,8 +1818,35 @@ static QWORD file_io(DWORD* a, BOOL write)
     if (!(DWORD)r) ERR(wasFile ? 30 : 6, 0);
     return 1;
 }
+/**
+ *  파일 읽기. a[0] = 핸들, a[1] = 버퍼, a[2] = 바이트 수, a[3] = 읽은 수, a[4] = OVERLAPPED
+ *
+ *  입력   : a (DWORD*) - 32비트 스택에 있는 인자 배열. a[0]이 첫 번째 인자다
+ *  반환   : QWORD - EAX에 넣을 값. 성공하면 1, 실패하면 0(까닭은 GetLastError)
+ *  콜스택 : 32비트 앱 → [gs_vWoW64ApiSigs] h32_ReadFile()
+ *  등록된 표 : gs_vWoW64ApiSigs
+ *  호출하는 함수 : file_io()
+ */
 H(ReadFile)  { return file_io(a, FALSE); }
+/**
+ *  파일 쓰기. a[0] = 핸들, a[1] = 버퍼, a[2] = 바이트 수, a[3] = 쓴 수, a[4] = OVERLAPPED
+ *
+ *  입력   : a (DWORD*) - 32비트 스택에 있는 인자 배열. a[0]이 첫 번째 인자다
+ *  반환   : QWORD - EAX에 넣을 값. 성공하면 1, 실패하면 0(까닭은 GetLastError)
+ *  콜스택 : 32비트 앱 → [gs_vWoW64ApiSigs] h32_WriteFile()
+ *  등록된 표 : gs_vWoW64ApiSigs
+ *  호출하는 함수 : file_io()
+ */
 H(WriteFile) { return file_io(a, TRUE); }
+/**
+ *  비동기 입출력의 결과 얻기. 이미 끝나 있다. a[1] = OVERLAPPED, a[2] = 바이트 수를 받을 자리
+ *
+ *  입력   : a (DWORD*) - 32비트 스택에 있는 인자 배열. a[0]이 첫 번째 인자다
+ *  반환   : QWORD - 항상 1
+ *  콜스택 : 32비트 앱 → [gs_vWoW64ApiSigs] h32_GetOverlappedResult()
+ *  등록된 표 : gs_vWoW64ApiSigs
+ *  호출하는 함수 : wow_set_error()
+ */
 H(GetOverlappedResult)
 {
     DWORD* ov = (DWORD*)P32(a[1]);
@@ -860,13 +1854,40 @@ H(GetOverlappedResult)
     if (ov[0]) ERR(38, 0);
     return 1;
 }
+/**
+ *  핸들 닫기. a[0] = 핸들
+ *
+ *  입력   : a (DWORD*) - 32비트 스택에 있는 인자 배열. a[0]이 첫 번째 인자다
+ *  반환   : QWORD - EAX에 넣을 값. 성공하면 1, 실패하면 0(까닭은 GetLastError)
+ *  콜스택 : 32비트 앱 → [gs_vWoW64ApiSigs] h32_CloseHandle()
+ *  등록된 표 : gs_vWoW64ApiSigs
+ */
 H(CloseHandle)      { return (a[0] == INVALID32 || !a[0]) ? 0 : W64("CloseHandle", a[0]); }
+/**
+ *  파일의 읽고 쓸 위치 옮기기. a[0] = 핸들, a[1] = 거리, a[2] = 거리의 위쪽 32비트, a[3] = 기준
+ *
+ *  입력   : a (DWORD*) - 32비트 스택에 있는 인자 배열. a[0]이 첫 번째 인자다
+ *  반환   : QWORD - 새 위치의 아래쪽 32비트. 실패하면 0xFFFFFFFF
+ *  콜스택 : 32비트 앱 → [gs_vWoW64ApiSigs] h32_SetFilePointer()
+ *  등록된 표 : gs_vWoW64ApiSigs
+ *  호출하는 곳 : h32__llseek()
+ *  호출하는 함수 : wow_set_error()
+ */
 H(SetFilePointer)
 {
     DWORD r = (DWORD)W64("SetFilePointer", a[0], a[1], P32(a[2]), a[3]);
     if (r != INVALID32) wow_set_error(0);
     return r;
 }
+/**
+ *  파일 크기 얻기. a[0] = 핸들, a[1] = 위쪽 32비트를 받을 자리
+ *
+ *  입력   : a (DWORD*) - 32비트 스택에 있는 인자 배열. a[0]이 첫 번째 인자다
+ *  반환   : QWORD - 크기의 아래쪽 32비트. 실패하면 0xFFFFFFFF
+ *  콜스택 : 32비트 앱 → [gs_vWoW64ApiSigs] h32_GetFileSize()
+ *  등록된 표 : gs_vWoW64ApiSigs
+ *  호출하는 함수 : wow_set_error()
+ */
 H(GetFileSize)
 {
     DWORD hi = 0, r = (DWORD)W64("GetFileSize", a[0], &hi);
@@ -874,7 +1895,24 @@ H(GetFileSize)
     wow_set_error(r == INVALID32 ? 6 : 0);
     return r;
 }
+/**
+ *  핸들의 종류 얻기. a[0] = 핸들
+ *
+ *  입력   : a (DWORD*) - 32비트 스택에 있는 인자 배열. a[0]이 첫 번째 인자다
+ *  반환   : QWORD - 1 파일, 2 콘솔, 0 모름
+ *  콜스택 : 32비트 앱 → [gs_vWoW64ApiSigs] h32_GetFileType()
+ *  등록된 표 : gs_vWoW64ApiSigs
+ */
 H(GetFileType)      { return a[0] >= 1 && a[0] <= 3 ? 2 : (a[0] >= 0x1000 && a[0] < 0x1000 + WIN32_MAX_FILES) ? 1 : 0; }
+/**
+ *  파일의 속성 얻기. a[0] = 경로
+ *
+ *  입력   : a (DWORD*) - 32비트 스택에 있는 인자 배열. a[0]이 첫 번째 인자다
+ *  반환   : QWORD - 속성 비트. 없으면 0xFFFFFFFF
+ *  콜스택 : 32비트 앱 → [gs_vWoW64ApiSigs] h32_GetFileAttributesA()
+ *  등록된 표 : gs_vWoW64ApiSigs
+ *  호출하는 함수 : real_name(), wow_set_error()
+ */
 H(GetFileAttributesA)
 {
     REALNAME(0);
@@ -882,34 +1920,108 @@ H(GetFileAttributesA)
     if (r == INVALID32) ERR(2, r);
     return r;
 }
+/**
+ *  파일 지우기. a[0] = 경로
+ *
+ *  입력   : a (DWORD*) - 32비트 스택에 있는 인자 배열. a[0]이 첫 번째 인자다
+ *  반환   : QWORD - 항상 1
+ *  콜스택 : 32비트 앱 → [gs_vWoW64ApiSigs] h32_DeleteFileA()
+ *  등록된 표 : gs_vWoW64ApiSigs
+ *  호출하는 함수 : real_name(), wow_set_error()
+ */
 H(DeleteFileA)      { REALNAME(0); if (!a[0] || !(DWORD)W64("DeleteFileA", name0)) ERR(2, 0); return 1; }
+/**
+ *  폴더 만들기. a[0] = 경로
+ *
+ *  입력   : a (DWORD*) - 32비트 스택에 있는 인자 배열. a[0]이 첫 번째 인자다
+ *  반환   : QWORD - 항상 1
+ *  콜스택 : 32비트 앱 → [gs_vWoW64ApiSigs] h32_CreateDirectoryA()
+ *  등록된 표 : gs_vWoW64ApiSigs
+ *  호출하는 함수 : wow_set_error(), file_exists()
+ */
 H(CreateDirectoryA)
 {
     if (file_exists(P32(a[0]))) ERR(183, 0);
     if (!(DWORD)W64("CreateDirectoryA", P32(a[0]), 0)) ERR(3, 0);
     return 1;
 }
+/**
+ *  파일 복사하기. a[0] = 원본, a[1] = 대상, a[2] = 1이면 이미 있을 때 실패
+ *
+ *  입력   : a (DWORD*) - 32비트 스택에 있는 인자 배열. a[0]이 첫 번째 인자다
+ *  반환   : QWORD - 항상 1
+ *  콜스택 : 32비트 앱 → [gs_vWoW64ApiSigs] h32_CopyFileA()
+ *  등록된 표 : gs_vWoW64ApiSigs
+ *  호출하는 함수 : wow_set_error(), file_exists()
+ */
 H(CopyFileA)
 {
     if (a[2] && file_exists(P32(a[1]))) ERR(80, 0);
     if (!(DWORD)W64("CopyFileA", P32(a[0]), P32(a[1]), a[2])) ERR(2, 0);
     return 1;
 }
+/**
+ *  파일 옮기기. a[0] = 원본, a[1] = 대상, a[2] = 옵션
+ *
+ *  입력   : a (DWORD*) - 32비트 스택에 있는 인자 배열. a[0]이 첫 번째 인자다
+ *  반환   : QWORD - 항상 1
+ *  콜스택 : 32비트 앱 → [gs_vWoW64ApiSigs] h32_MoveFileExA()
+ *  등록된 표 : gs_vWoW64ApiSigs
+ *  호출하는 곳 : h32_MoveFileA()
+ *  호출하는 함수 : real_name(), wow_set_error(), file_exists()
+ */
 H(MoveFileExA)
 {
     REALNAME(0); REALNAME(1);
+    // [비트] 비트 0(MOVEFILE_REPLACE_EXISTING) : 같은 이름이 있으면 지우고 옮긴다
     if ((a[2] & 1) && file_exists(name1) && file_exists(name0)) W64("DeleteFileA", name1);
     if (!(DWORD)W64("MoveFileA", name0, name1)) ERR(2, 0);
     return 1;
 }
+/**
+ *  파일 옮기기. a[0] = 원본, a[1] = 대상
+ *
+ *  입력   : a (DWORD*) - 32비트 스택에 있는 인자 배열. a[0]이 첫 번째 인자다
+ *  반환   : QWORD - EAX에 넣을 값. 성공하면 1, 실패하면 0(까닭은 GetLastError)
+ *  콜스택 : 32비트 앱 → [gs_vWoW64ApiSigs] h32_MoveFileA()
+ *  등록된 표 : gs_vWoW64ApiSigs
+ *  호출하는 함수 : h32_MoveFileExA()
+ */
 H(MoveFileA)        { DWORD b[3] = { a[0], a[1], 0 }; return h32_MoveFileExA(b); }
+/**
+ *  파일 찾기 시작하기. a[0] = 찾을 이름(* ? 가능), a[1] = 결과
+ *
+ *  입력   : a (DWORD*) - 32비트 스택에 있는 인자 배열. a[0]이 첫 번째 인자다
+ *  반환   : QWORD - 찾기 핸들. 없으면 0xFFFFFFFF
+ *  콜스택 : 32비트 앱 → [gs_vWoW64ApiSigs] h32_FindFirstFileA()
+ *  등록된 표 : gs_vWoW64ApiSigs
+ *  호출하는 함수 : wow_set_error()
+ */
 H(FindFirstFileA)
 {
     DWORD h = (DWORD)W64("FindFirstFileA", P32(a[0]), P32(a[1]));
     if (h == INVALID32) ERR(2, h);
     return h;
 }
+/**
+ *  다음 파일 찾기. a[0] = 찾기 핸들, a[1] = 결과. 더 없으면 오류 18
+ *
+ *  입력   : a (DWORD*) - 32비트 스택에 있는 인자 배열. a[0]이 첫 번째 인자다
+ *  반환   : QWORD - 항상 1
+ *  콜스택 : 32비트 앱 → [gs_vWoW64ApiSigs] h32_FindNextFileA()
+ *  등록된 표 : gs_vWoW64ApiSigs
+ *  호출하는 함수 : wow_set_error()
+ */
 H(FindNextFileA)    { if (!(DWORD)W64("FindNextFileA", a[0], P32(a[1]))) ERR(18, 0); return 1; }
+/**
+ *  지금 폴더 얻기. a[0] = 크기, a[1] = 결과
+ *
+ *  입력   : a (DWORD*) - 32비트 스택에 있는 인자 배열. a[0]이 첫 번째 인자다
+ *  반환   : QWORD - 글자 수. 버퍼가 작으면 필요한 크기
+ *  콜스택 : 32비트 앱 → [gs_vWoW64ApiSigs] h32_GetCurrentDirectoryA()
+ *  등록된 표 : gs_vWoW64ApiSigs
+ *  호출하는 함수 : wow_path_out(), wow_proc(), strlen(), out_string()
+ */
 H(GetCurrentDirectoryA)
 {
     char p[512];
@@ -918,12 +2030,33 @@ H(GetCurrentDirectoryA)
     if (len > 3 && p[len - 1] == '\\') p[len - 1] = '\0';
     return out_string(p, P32(a[1]), a[0], TRUE);
 }
+/**
+ *  지금 폴더 바꾸기. a[0] = 경로
+ *
+ *  입력   : a (DWORD*) - 32비트 스택에 있는 인자 배열. a[0]이 첫 번째 인자다
+ *  반환   : QWORD - EAX에 넣을 값. 성공하면 1, 실패하면 0(까닭은 GetLastError)
+ *  콜스택 : 32비트 앱 → [gs_vWoW64ApiSigs] h32_SetCurrentDirectoryA()
+ *  등록된 표 : gs_vWoW64ApiSigs
+ *  호출하는 함수 : wow_set_error()
+ */
 H(SetCurrentDirectoryA)
 {
     DWORD at = a[0] ? (DWORD)W64("GetFileAttributesA", P32(a[0])) : INVALID32;
+    // [비트] 비트 4(FILE_ATTRIBUTE_DIRECTORY)가 켜져 있어야 폴더다
     if (at == INVALID32 || !(at & 0x10)) ERR(3, 0);
     return W64("SetCurrentDirectoryA", P32(a[0]));
 }
+/**
+ *  "."과 ".."을 없앤 완전한 경로 만들기
+ *
+ *  입력   : in (const char*) - 경로
+ *           cap (int) - 결과 버퍼의 크기
+ *  출력   : out (char*) - "C:\폴더\파일" 꼴의 경로
+ *  반환   : 없음
+ *  콜스택 : 32비트 앱 → [gs_vWoW64ApiSigs] h32_GetFullPathNameA() → full_path()
+ *  호출하는 곳 : h32_GetFullPathNameA(), h32_SearchPathA()
+ *  호출하는 함수 : Win32_NormalizePath(), strcmp(), up(), strlen(), strcpy()
+ */
 static void full_path(const char* in, char* out, int cap)
 {
     char p[512];
@@ -952,6 +2085,15 @@ static void full_path(const char* in, char* out, int cap)
         o += (int)strlen(seg[i]);
     }
 }
+/**
+ *  완전한 경로로 바꾸기. a[0] = 경로, a[1] = 크기, a[2] = 결과, a[3] = 파일 이름이 시작되는 곳을 받을 자리
+ *
+ *  입력   : a (DWORD*) - 32비트 스택에 있는 인자 배열. a[0]이 첫 번째 인자다
+ *  반환   : QWORD - 글자 수. 버퍼가 작으면 필요한 크기
+ *  콜스택 : 32비트 앱 → [gs_vWoW64ApiSigs] h32_GetFullPathNameA()
+ *  등록된 표 : gs_vWoW64ApiSigs
+ *  호출하는 함수 : full_path(), out_string()
+ */
 H(GetFullPathNameA)
 {
     char p[512];
@@ -967,7 +2109,25 @@ H(GetFullPathNameA)
     }
     return len;
 }
+/**
+ *  짧은(8.3) 경로 얻기. 짧은 이름을 만들지 않으므로 그대로 준다
+ *
+ *  입력   : a (DWORD*) - 32비트 스택에 있는 인자 배열. a[0]이 첫 번째 인자다
+ *  반환   : QWORD - 글자 수
+ *  콜스택 : 32비트 앱 → [gs_vWoW64ApiSigs] h32_GetShortPathNameA()
+ *  등록된 표 : gs_vWoW64ApiSigs
+ *  호출하는 함수 : out_string()
+ */
 H(GetShortPathNameA) { return a[0] ? out_string(P32(a[0]), P32(a[1]), a[2], TRUE) : 0; }
+/**
+ *  파일을 찾아 완전한 경로 얻기. a[1] = 이름, a[2] = 확장자, a[3] = 크기, a[4] = 결과. 지금 폴더에서만 찾는다
+ *
+ *  입력   : a (DWORD*) - 32비트 스택에 있는 인자 배열. a[0]이 첫 번째 인자다
+ *  반환   : QWORD - 글자 수. 없으면 0
+ *  콜스택 : 32비트 앱 → [gs_vWoW64ApiSigs] h32_SearchPathA()
+ *  등록된 표 : gs_vWoW64ApiSigs
+ *  호출하는 함수 : wow_set_error(), copyn(), strchr(), strcpy(), strlen(), file_exists(), full_path(), out_string()
+ */
 H(SearchPathA)
 {
     char p[512], full[512];
@@ -987,66 +2147,215 @@ H(SearchPathA)
     }
     return len;
 }
-// File functions of 16-bit Windows
+/**
+ *  파일 열기(16비트 Windows부터 있던 함수). a[0] = 경로, a[1] = 여는 방식
+ *
+ *  입력   : a (DWORD*) - 32비트 스택에 있는 인자 배열. a[0]이 첫 번째 인자다
+ *  반환   : QWORD - 파일 핸들. 실패하면 0xFFFFFFFF
+ *  콜스택 : 32비트 앱 → [gs_vWoW64ApiSigs] h32__lopen()
+ *  등록된 표 : gs_vWoW64ApiSigs
+ *  호출하는 함수 : h32_CreateFileA()
+ */
 H(_lopen)
 {
     static const DWORD access[4] = { 0x80000000U, 0x40000000U, 0xC0000000U, 0xC0000000U };
+    // [비트] 아래 2비트가 여는 방식이다(0 읽기, 1 쓰기, 2 둘 다)
     DWORD b[7] = { a[0], access[a[1] & 3], 3, 0, 3, 0x80, 0 };
     return h32_CreateFileA(b);
 }
+/**
+ *  파일 만들기. a[0] = 경로
+ *
+ *  입력   : a (DWORD*) - 32비트 스택에 있는 인자 배열. a[0]이 첫 번째 인자다
+ *  반환   : QWORD - 파일 핸들. 실패하면 0xFFFFFFFF
+ *  콜스택 : 32비트 앱 → [gs_vWoW64ApiSigs] h32__lcreat()
+ *  등록된 표 : gs_vWoW64ApiSigs
+ *  호출하는 함수 : h32_CreateFileA()
+ */
 H(_lcreat) { DWORD b[7] = { a[0], 0xC0000000U, 3, 0, 2, 0x80, 0 }; return h32_CreateFileA(b); }
+/**
+ *  _lread와 _lwrite의 공통 부분
+ *
+ *  입력   : a (DWORD*) - 32비트 스택에 있는 인자 배열. a[0]이 첫 번째 인자다
+ *           write (BOOL) - TRUE이면 쓰기, FALSE이면 읽기
+ *  반환   : DWORD - 읽거나 쓴 바이트 수. 실패하면 0xFFFFFFFF
+ *  콜스택 : 32비트 앱 → [gs_vWoW64ApiSigs] h32__lread() → old_io()
+ *  호출하는 곳 : h32__lread(), h32__lwrite()
+ *  호출하는 함수 : file_io()
+ */
 static DWORD old_io(DWORD* a, BOOL write)
 {
     DWORD done = 0;
     DWORD b[5] = { a[0], a[1], a[2], A32(&done), 0 };       // the stack is the one of the 32-bit program
     return file_io(b, write) ? done : INVALID32;
 }
+/**
+ *  파일 읽기. a[0] = 핸들, a[1] = 버퍼, a[2] = 바이트 수
+ *
+ *  입력   : a (DWORD*) - 32비트 스택에 있는 인자 배열. a[0]이 첫 번째 인자다
+ *  반환   : QWORD - 읽은 바이트 수
+ *  콜스택 : 32비트 앱 → [gs_vWoW64ApiSigs] h32__lread()
+ *  등록된 표 : gs_vWoW64ApiSigs
+ *  호출하는 함수 : old_io()
+ */
 H(_lread)  { return old_io(a, FALSE); }
+/**
+ *  파일 쓰기. a[0] = 핸들, a[1] = 버퍼, a[2] = 바이트 수
+ *
+ *  입력   : a (DWORD*) - 32비트 스택에 있는 인자 배열. a[0]이 첫 번째 인자다
+ *  반환   : QWORD - 쓴 바이트 수
+ *  콜스택 : 32비트 앱 → [gs_vWoW64ApiSigs] h32__lwrite()
+ *  등록된 표 : gs_vWoW64ApiSigs
+ *  호출하는 함수 : old_io()
+ */
 H(_lwrite) { return old_io(a, TRUE); }
+/**
+ *  파일 닫기. a[0] = 핸들
+ *
+ *  입력   : a (DWORD*) - 32비트 스택에 있는 인자 배열. a[0]이 첫 번째 인자다
+ *  반환   : QWORD - 성공하면 0
+ *  콜스택 : 32비트 앱 → [gs_vWoW64ApiSigs] h32__lclose()
+ *  등록된 표 : gs_vWoW64ApiSigs
+ */
 H(_lclose) { return W64("CloseHandle", a[0]) ? 0 : INVALID32; }
+/**
+ *  위치 옮기기. a[0] = 핸들, a[1] = 거리, a[2] = 기준
+ *
+ *  입력   : a (DWORD*) - 32비트 스택에 있는 인자 배열. a[0]이 첫 번째 인자다
+ *  반환   : QWORD - 새 위치
+ *  콜스택 : 32비트 앱 → [gs_vWoW64ApiSigs] h32__llseek()
+ *  등록된 표 : gs_vWoW64ApiSigs
+ *  호출하는 함수 : h32_SetFilePointer()
+ */
 H(_llseek) { DWORD b[4] = { a[0], a[1], 0, a[2] }; return h32_SetFilePointer(b); }
+/**
+ *  임시 파일을 둘 폴더 얻기. 프로그램이 있는 폴더를 준다. a[0] = 크기, a[1] = 결과
+ *
+ *  입력   : a (DWORD*) - 32비트 스택에 있는 인자 배열. a[0]이 첫 번째 인자다
+ *  반환   : QWORD - 글자 수
+ *  콜스택 : 32비트 앱 → [gs_vWoW64ApiSigs] h32_GetTempPathA()
+ *  등록된 표 : gs_vWoW64ApiSigs
+ *  호출하는 함수 : wow_path_out(), wow_state(), out_string()
+ */
 H(GetTempPathA)     { char p[512]; wow_path_out(wow_state()->exeDir, p, sizeof(p)); return out_string(p, P32(a[1]), a[0], TRUE); }
+/**
+ *  겹치지 않는 임시 파일 이름 만들기. a[0] = 폴더, a[1] = 앞에 붙일 글자(3자), a[2] = 번호(0이면 만들어 준다), a[3] = 결과
+ *
+ *  입력   : a (DWORD*) - 32비트 스택에 있는 인자 배열. a[0]이 첫 번째 인자다
+ *  반환   : QWORD - 이름에 쓴 번호
+ *  콜스택 : 32비트 앱 → [gs_vWoW64ApiSigs] h32_GetTempFileNameA()
+ *  등록된 표 : gs_vWoW64ApiSigs
+ *  호출하는 함수 : copyn(), strlen(), GetTickCount(), sprintf()
+ */
 H(GetTempFileNameA)
 {
     static volatile int s_n;
     const char* dir = (const char*)P32(a[0]);
     char pre[4];
+    // [비트] 파일 이름에 넣을 번호는 아래 16비트만 쓴다
     DWORD id = a[2] & 0xFFFF;
     copyn(pre, a[1] ? (const char*)P32(a[1]) : "", 4);
     int l = (int)strlen(dir);
+    // [비트] 시각과 순서로 16비트 번호를 만들고, 0이 되지 않도록 맨 아래 비트를 켠다
     if (!id) id = (DWORD)((GetTickCount() + (QWORD)__sync_fetch_and_add(&s_n, 1) * 17) & 0xFFFF) | 1;
     sprintf(P32(a[3]), "%.200s%s%s%x.tmp", dir, (l && dir[l - 1] != '\\' && dir[l - 1] != '/') ? "\\" : "", pre, id);
     return id;
 }
+/**
+ *  Windows 폴더 얻기. 항상 "C:\WINDOWS"
+ *
+ *  입력   : a (DWORD*) - 32비트 스택에 있는 인자 배열. a[0]이 첫 번째 인자다
+ *  반환   : QWORD - 글자 수
+ *  콜스택 : 32비트 앱 → [gs_vWoW64ApiSigs] h32_GetWindowsDirectoryA()
+ *  등록된 표 : gs_vWoW64ApiSigs
+ *  호출하는 함수 : out_string()
+ */
 H(GetWindowsDirectoryA) { return out_string("C:\\WINDOWS", P32(a[0]), a[1], TRUE); }
+/**
+ *  시스템 폴더 얻기. 항상 "C:\WINDOWS\system32"
+ *
+ *  입력   : a (DWORD*) - 32비트 스택에 있는 인자 배열. a[0]이 첫 번째 인자다
+ *  반환   : QWORD - 글자 수
+ *  콜스택 : 32비트 앱 → [gs_vWoW64ApiSigs] h32_GetSystemDirectoryA()
+ *  등록된 표 : gs_vWoW64ApiSigs
+ *  호출하는 함수 : out_string()
+ */
 H(GetSystemDirectoryA)  { return out_string("C:\\WINDOWS\\system32", P32(a[0]), a[1], TRUE); }
+/**
+ *  쓸 수 있는 드라이브를 비트로 모으기
+ *
+ *  입력   : 없음
+ *  반환   : DWORD - 드라이브 비트. 하나도 없으면 C만 있다고 답한다(4)
+ *  콜스택 : 32비트 앱 → [gs_vWoW64ApiSigs] h32_GetLogicalDrives() → drive_mask()
+ *  호출하는 곳 : h32_GetLogicalDrives(), h32_GetLogicalDriveStringsA(), h32_GetDriveTypeA()
+ *  호출하는 함수 : VFS_GetVolumeCount(), VFS_GetVolumeInfo(), up()
+ */
 static DWORD drive_mask(void)
 {
     int i, n = VFS_GetVolumeCount();
     DWORD m = 0;
     VFS_VOLUME_INFO v;
     for (i = 0; i < n; i++)
+        // [비트] 드라이브마다 비트 하나 : A = 비트 0, B = 비트 1, C = 비트 2 …
         if (VFS_GetVolumeInfo(i, &v) && up(v.letter) >= 'A' && up(v.letter) <= 'Z') m |= 1U << (up(v.letter) - 'A');
     return m ? m : 4;
 }
+/**
+ *  있는 드라이브 얻기
+ *
+ *  입력   : a (DWORD*) - 32비트 스택에 있는 인자 배열. a[0]이 첫 번째 인자다
+ *  반환   : QWORD - 드라이브마다 비트 하나(A = 비트 0)
+ *  콜스택 : 32비트 앱 → [gs_vWoW64ApiSigs] h32_GetLogicalDrives()
+ *  등록된 표 : gs_vWoW64ApiSigs
+ *  호출하는 함수 : drive_mask()
+ */
 H(GetLogicalDrives) { (void)a; return drive_mask(); }
+/**
+ *  드라이브 목록을 글자로 얻기("C:\" 0 "D:\" 0 0). a[0] = 크기, a[1] = 결과
+ *
+ *  입력   : a (DWORD*) - 32비트 스택에 있는 인자 배열. a[0]이 첫 번째 인자다
+ *  반환   : QWORD - 글자 수
+ *  콜스택 : 32비트 앱 → [gs_vWoW64ApiSigs] h32_GetLogicalDriveStringsA()
+ *  등록된 표 : gs_vWoW64ApiSigs
+ *  호출하는 함수 : drive_mask()
+ */
 H(GetLogicalDriveStringsA)
 {
     DWORD m = drive_mask(), n = 0;
     int i;
     char* o = (char*)P32(a[1]);
+    // [비트] 비트가 켜진 드라이브마다 "C:\" 네 글자(끝의 0 포함)가 필요하다
     for (i = 0; i < 26; i++) if (m & (1U << i)) n += 4;
     if (!o || a[0] <= n) return n + 1;
     for (i = 0; i < 26; i++) if (m & (1U << i)) { *o++ = (char)('A' + i); *o++ = ':'; *o++ = '\\'; *o++ = '\0'; }
     *o = '\0';
     return n;
 }
+/**
+ *  드라이브의 종류 얻기. a[0] = "C:\"
+ *
+ *  입력   : a (DWORD*) - 32비트 스택에 있는 인자 배열. a[0]이 첫 번째 인자다
+ *  반환   : QWORD - 3 고정 디스크, 1 없는 드라이브
+ *  콜스택 : 32비트 앱 → [gs_vWoW64ApiSigs] h32_GetDriveTypeA()
+ *  등록된 표 : gs_vWoW64ApiSigs
+ *  호출하는 함수 : up(), wow_state(), drive_mask()
+ */
 H(GetDriveTypeA)
 {
     const char* p = (const char*)P32(a[0]);
     int d = up(p ? p[0] : wow_state()->exeDir[0]);
+    // [비트] 그 드라이브의 비트가 켜져 있으면 고정 디스크(3), 아니면 없는 드라이브(1)
     return (d >= 'A' && d <= 'Z' && (drive_mask() & (1U << (d - 'A')))) ? 3 : 1;
 }
+/**
+ *  드라이브의 이름과 파일 시스템 얻기. 이름은 비우고, 파일 시스템은 늘 FAT32라고 답한다
+ *
+ *  입력   : a (DWORD*) - 32비트 스택에 있는 인자 배열. a[0]이 첫 번째 인자다
+ *  반환   : QWORD - 항상 1
+ *  콜스택 : 32비트 앱 → [gs_vWoW64ApiSigs] h32_GetVolumeInformationA()
+ *  등록된 표 : gs_vWoW64ApiSigs
+ *  호출하는 함수 : copyn()
+ */
 H(GetVolumeInformationA)
 {
     if (a[1] && a[2]) *(char*)P32(a[1]) = '\0';
@@ -1056,6 +2365,15 @@ H(GetVolumeInformationA)
     if (a[6]) copyn(P32(a[6]), "FAT32", (int)a[7]);
     return 1;
 }
+/**
+ *  남은 공간 얻기(옛 방식). 32비트로 계산하는 옛 프로그램이 넘치지 않도록 2GB 아래로 줄여 답한다
+ *
+ *  입력   : a (DWORD*) - 32비트 스택에 있는 인자 배열. a[0]이 첫 번째 인자다
+ *  반환   : QWORD - 항상 1
+ *  콜스택 : 32비트 앱 → [gs_vWoW64ApiSigs] h32_GetDiskFreeSpaceA()
+ *  등록된 표 : gs_vWoW64ApiSigs
+ *  호출하는 함수 : wow_set_error()
+ */
 H(GetDiskFreeSpaceA)
 {
     QWORD avail = 0, total = 0, unused = 0;
@@ -1067,6 +2385,15 @@ H(GetDiskFreeSpaceA)
     if (a[4]) *(DWORD*)P32(a[4]) = (DWORD)(total < 65000 ? total : 65000);
     return 1;
 }
+/**
+ *  남은 공간 얻기. a[0] = 경로, a[1] = 쓸 수 있는 크기, a[2] = 전체, a[3] = 남은 크기
+ *
+ *  입력   : a (DWORD*) - 32비트 스택에 있는 인자 배열. a[0]이 첫 번째 인자다
+ *  반환   : QWORD - 항상 1
+ *  콜스택 : 32비트 앱 → [gs_vWoW64ApiSigs] h32_GetDiskFreeSpaceExA()
+ *  등록된 표 : gs_vWoW64ApiSigs
+ *  호출하는 함수 : wow_set_error()
+ */
 H(GetDiskFreeSpaceExA)
 {
     QWORD avail = 0, total = 0, unused = 0;
@@ -1076,12 +2403,29 @@ H(GetDiskFreeSpaceExA)
     if (a[3]) *(QWORD*)P32(a[3]) = avail;
     return 1;
 }
-// Files stay in memory while they are mapped: a mapping of a large file is a copy
+/**
+ *  파일을 메모리에 이어 붙일 준비. 이어 붙인 파일은 통째로 읽어 둔 복사본이다. a[0] = 파일 핸들(0xFFFFFFFF이면 메모리만), a[2] = 보호, a[3] a[4] = 크기, a[5] = 이름
+ *
+ *  입력   : a (DWORD*) - 32비트 스택에 있는 인자 배열. a[0]이 첫 번째 인자다
+ *  반환   : QWORD - 핸들. 실패하면 0
+ *  콜스택 : 32비트 앱 → [gs_vWoW64ApiSigs] h32_CreateFileMappingA()
+ *  등록된 표 : gs_vWoW64ApiSigs
+ *  호출하는 함수 : wow_set_error()
+ */
+// [비트] 32비트의 -1(파일 없이 메모리만)을 64비트의 -1(모든 비트가 1)로 바꿔 넘긴다
 H(CreateFileMappingA) { QWORD h = W64("CreateFileMappingA", a[0] == INVALID32 ? ~0ULL : (QWORD)a[0], 0, a[2], a[3], a[4], P32(a[5])); if (!h) ERR(8, 0); wow_set_error(0); return h; }
 
 // ============================================================================
 // Time
 // ============================================================================
+/**
+ *  날짜와 시각을 FILETIME(1601년 1월 1일부터 100나노초 단위)으로 바꾸기
+ *
+ *  입력   : s (const W32_SYSTEMTIME*) - 날짜와 시각
+ *  반환   : QWORD - FILETIME 값
+ *  콜스택 : 32비트 앱 → [gs_vWoW64ApiSigs] h32_GetFileTime() → to_filetime()
+ *  호출하는 곳 : h32_GetSystemTimeAsFileTime(), h32_SystemTimeToFileTime(), h32_DosDateTimeToFileTime(), h32_GetFileTime(), h32_CrtTime()
+ */
 static QWORD to_filetime(const W32_SYSTEMTIME* s)
 {
     int y = s->wYear, m = s->wMonth;
@@ -1089,6 +2433,15 @@ static QWORD to_filetime(const W32_SYSTEMTIME* s)
     QWORD days = 365ULL * y + y / 4 - y / 100 + y / 400 + (153 * (m - 3) + 2) / 5 + s->wDay - 1 - 584694ULL;   // since 1601-01-01
     return ((((days * 24 + s->wHour) * 60 + s->wMinute) * 60 + s->wSecond) * 1000 + s->wMilliseconds) * 10000ULL;
 }
+/**
+ *  FILETIME을 날짜와 시각으로 바꾸기
+ *
+ *  입력   : t (QWORD) - FILETIME 값
+ *  출력   : s (W32_SYSTEMTIME*) - 날짜와 시각, 요일
+ *  반환   : 없음
+ *  콜스택 : 32비트 앱 → [gs_vWoW64ApiSigs] h32_FileTimeToSystemTime() → from_filetime()
+ *  호출하는 곳 : h32_FileTimeToSystemTime(), h32_FileTimeToDosDateTime()
+ */
 static void from_filetime(QWORD t, W32_SYSTEMTIME* s)
 {
     QWORD ms = t / 10000ULL, days = ms / 86400000ULL;
@@ -1104,28 +2457,103 @@ static void from_filetime(QWORD t, W32_SYSTEMTIME* s)
     s->wMonth = (WORD)m;
     s->wYear = (WORD)(yoe + era * 400 + (m <= 2));
 }
+/**
+ *  지금 시각 얻기(FILETIME). a[0] = 결과
+ *
+ *  입력   : a (DWORD*) - 32비트 스택에 있는 인자 배열. a[0]이 첫 번째 인자다
+ *  반환   : QWORD - 항상 0
+ *  콜스택 : 32비트 앱 → [gs_vWoW64ApiSigs] h32_GetSystemTimeAsFileTime()
+ *  등록된 표 : gs_vWoW64ApiSigs
+ *  호출하는 함수 : to_filetime()
+ */
 H(GetSystemTimeAsFileTime) { W32_SYSTEMTIME s; W64("GetLocalTime", &s); *(QWORD*)P32(a[0]) = to_filetime(&s); return 0; }
+/**
+ *  날짜와 시각을 FILETIME으로 바꾸기. a[0] = 원본, a[1] = 결과
+ *
+ *  입력   : a (DWORD*) - 32비트 스택에 있는 인자 배열. a[0]이 첫 번째 인자다
+ *  반환   : QWORD - 항상 1
+ *  콜스택 : 32비트 앱 → [gs_vWoW64ApiSigs] h32_SystemTimeToFileTime()
+ *  등록된 표 : gs_vWoW64ApiSigs
+ *  호출하는 함수 : to_filetime()
+ */
 H(SystemTimeToFileTime)    { *(QWORD*)P32(a[1]) = to_filetime(P32(a[0])); return 1; }
+/**
+ *  FILETIME을 날짜와 시각으로 바꾸기. a[0] = 원본, a[1] = 결과
+ *
+ *  입력   : a (DWORD*) - 32비트 스택에 있는 인자 배열. a[0]이 첫 번째 인자다
+ *  반환   : QWORD - 항상 1
+ *  콜스택 : 32비트 앱 → [gs_vWoW64ApiSigs] h32_FileTimeToSystemTime()
+ *  등록된 표 : gs_vWoW64ApiSigs
+ *  호출하는 함수 : from_filetime()
+ */
 H(FileTimeToSystemTime)    { from_filetime(*(QWORD*)P32(a[0]), P32(a[1])); return 1; }
+/**
+ *  세계 표준시를 지역 시각으로 바꾸기. 시간대를 따로 두지 않으므로 그대로 복사한다
+ *
+ *  입력   : a (DWORD*) - 32비트 스택에 있는 인자 배열. a[0]이 첫 번째 인자다
+ *  반환   : QWORD - 항상 1
+ *  콜스택 : 32비트 앱 → [gs_vWoW64ApiSigs] h32_FileTimeToLocalFileTime()
+ *  등록된 표 : gs_vWoW64ApiSigs
+ */
 H(FileTimeToLocalFileTime) { *(QWORD*)P32(a[1]) = *(QWORD*)P32(a[0]); return 1; }
+/**
+ *  두 FILETIME 비교하기. a[0], a[1]
+ *
+ *  입력   : a (DWORD*) - 32비트 스택에 있는 인자 배열. a[0]이 첫 번째 인자다
+ *  반환   : QWORD - -1 앞이 이르다, 0 같다, 1 앞이 늦다
+ *  콜스택 : 32비트 앱 → [gs_vWoW64ApiSigs] h32_CompareFileTime()
+ *  등록된 표 : gs_vWoW64ApiSigs
+ */
 H(CompareFileTime)         { QWORD x = *(QWORD*)P32(a[0]), y = *(QWORD*)P32(a[1]); return x < y ? (QWORD)-1 : x > y; }
+/**
+ *  FILETIME을 DOS의 날짜와 시각(16비트 둘)으로 바꾸기. a[0] = 원본, a[1] = 날짜, a[2] = 시각
+ *
+ *  입력   : a (DWORD*) - 32비트 스택에 있는 인자 배열. a[0]이 첫 번째 인자다
+ *  반환   : QWORD - 항상 1
+ *  콜스택 : 32비트 앱 → [gs_vWoW64ApiSigs] h32_FileTimeToDosDateTime()
+ *  등록된 표 : gs_vWoW64ApiSigs
+ *  호출하는 함수 : from_filetime()
+ */
 H(FileTimeToDosDateTime)
 {
     W32_SYSTEMTIME s;
     from_filetime(*(QWORD*)P32(a[0]), &s);
+    // [비트] DOS 날짜 16비트 : 비트 15~9 = 년 - 1980, 8~5 = 월, 4~0 = 일
     *(WORD*)P32(a[1]) = (WORD)(((s.wYear - 1980) << 9) | (s.wMonth << 5) | s.wDay);
+    // [비트] DOS 시각 16비트 : 비트 15~11 = 시, 10~5 = 분, 4~0 = 초 / 2
     *(WORD*)P32(a[2]) = (WORD)((s.wHour << 11) | (s.wMinute << 5) | (s.wSecond / 2));
     return 1;
 }
+/**
+ *  DOS의 날짜와 시각을 FILETIME으로 바꾸기. a[0] = 날짜, a[1] = 시각, a[2] = 결과
+ *
+ *  입력   : a (DWORD*) - 32비트 스택에 있는 인자 배열. a[0]이 첫 번째 인자다
+ *  반환   : QWORD - 항상 1
+ *  콜스택 : 32비트 앱 → [gs_vWoW64ApiSigs] h32_DosDateTimeToFileTime()
+ *  등록된 표 : gs_vWoW64ApiSigs
+ *  호출하는 함수 : memset(), to_filetime()
+ */
 H(DosDateTimeToFileTime)
 {
     W32_SYSTEMTIME s;
     memset(&s, 0, sizeof(s));
+    // [비트] DOS 날짜를 나눈다 : 비트 15~9 년(1980부터), 8~5 월, 4~0 일
     s.wYear = (WORD)(1980 + ((a[0] >> 9) & 127)); s.wMonth = (WORD)((a[0] >> 5) & 15); s.wDay = (WORD)(a[0] & 31);
+    // [비트] DOS 시각을 나눈다 : 비트 15~11 시, 10~5 분, 4~0 초 / 2
     s.wHour = (WORD)((a[1] >> 11) & 31); s.wMinute = (WORD)((a[1] >> 5) & 63); s.wSecond = (WORD)((a[1] & 31) * 2);
     *(QWORD*)P32(a[2]) = to_filetime(&s);
     return 1;
 }
+/**
+ *  파일의 시각 얻기. a[1]~a[3] = 만든 시각, 읽은 시각, 고친 시각
+ *
+ *  기능   : 파일의 시각을 알려 줄 방법이 없어서 모든 파일이 같은 날(2009-01-21)이라고 답한다.
+ *  입력   : a (DWORD*) - 32비트 스택에 있는 인자 배열. a[0]이 첫 번째 인자다
+ *  반환   : QWORD - 항상 1
+ *  콜스택 : 32비트 앱 → [gs_vWoW64ApiSigs] h32_GetFileTime()
+ *  등록된 표 : gs_vWoW64ApiSigs
+ *  호출하는 함수 : to_filetime()
+ */
 H(GetFileTime)
 {
     // The file systems do not give the time of a file to programs: all files are from the same day
@@ -1134,7 +2562,26 @@ H(GetFileTime)
     for (i = 1; i < 4; i++) if (a[i]) *(QWORD*)P32(a[i]) = to_filetime(&s);
     return 1;
 }
+/**
+ *  시간대 정보 얻기. 모두 0(차이 없음)으로 채운다. a[0] = 결과
+ *
+ *  입력   : a (DWORD*) - 32비트 스택에 있는 인자 배열. a[0]이 첫 번째 인자다
+ *  반환   : QWORD - 항상 0
+ *  콜스택 : 32비트 앱 → [gs_vWoW64ApiSigs] h32_GetTimeZoneInformation()
+ *  등록된 표 : gs_vWoW64ApiSigs
+ *  호출하는 함수 : memset()
+ */
 H(GetTimeZoneInformation) { memset(P32(a[0]), 0, 172); return 0; }
+/**
+ *  날짜나 시각을 글자로 만들기. a[2] = 날짜와 시각(0이면 지금), a[4] = 결과, a[5] = 크기
+ *
+ *  입력   : a (DWORD*) - 32비트 스택에 있는 인자 배열. a[0]이 첫 번째 인자다
+ *           date (BOOL) - TRUE이면 날짜(월/일/년), FALSE이면 시각(시:분:초)
+ *  반환   : DWORD - 끝 표시를 넣은 글자 수
+ *  콜스택 : 32비트 앱 → [gs_vWoW64ApiSigs] h32_GetDateFormatA() → date_time()
+ *  호출하는 곳 : h32_GetDateFormatA(), h32_GetTimeFormatA()
+ *  호출하는 함수 : sprintf(), wow_format(), strlen(), copyn()
+ */
 static DWORD date_time(DWORD* a, BOOL date)
 {
     W32_SYSTEMTIME now, *s = (W32_SYSTEMTIME*)P32(a[2]);
@@ -1146,14 +2593,58 @@ static DWORD date_time(DWORD* a, BOOL date)
     copyn(P32(a[4]), t, (int)a[5]);
     return (DWORD)strlen(P32(a[4])) + 1;
 }
+/**
+ *  날짜를 글자로 만들기
+ *
+ *  입력   : a (DWORD*) - 32비트 스택에 있는 인자 배열. a[0]이 첫 번째 인자다
+ *  반환   : QWORD - 끝 표시를 넣은 글자 수
+ *  콜스택 : 32비트 앱 → [gs_vWoW64ApiSigs] h32_GetDateFormatA()
+ *  등록된 표 : gs_vWoW64ApiSigs
+ *  호출하는 함수 : date_time()
+ */
 H(GetDateFormatA) { return date_time(a, TRUE); }
+/**
+ *  시각을 글자로 만들기
+ *
+ *  입력   : a (DWORD*) - 32비트 스택에 있는 인자 배열. a[0]이 첫 번째 인자다
+ *  반환   : QWORD - 끝 표시를 넣은 글자 수
+ *  콜스택 : 32비트 앱 → [gs_vWoW64ApiSigs] h32_GetTimeFormatA()
+ *  등록된 표 : gs_vWoW64ApiSigs
+ *  호출하는 함수 : date_time()
+ */
 H(GetTimeFormatA) { return date_time(a, FALSE); }
+/**
+ *  C의 time(). 1970년부터 지난 초. a[0] = 받을 자리(0 가능)
+ *
+ *  입력   : a (DWORD*) - 32비트 스택에 있는 인자 배열. a[0]이 첫 번째 인자다
+ *  반환   : QWORD - 초
+ *  콜스택 : 32비트 앱 → [gs_vWoW64ApiSigs] h32_CrtTime()
+ *  등록된 표 : gs_vWoW64ApiSigs
+ *  호출하는 함수 : to_filetime()
+ */
 H(CrtTime)        { W32_SYSTEMTIME s; W64("GetLocalTime", &s); DWORD t = (DWORD)(to_filetime(&s) / 10000000ULL - 11644473600ULL); if (a[0]) *(DWORD*)P32(a[0]) = t; return t; }
 
 // ============================================================================
 // System information
 // ============================================================================
+/**
+ *  Windows 버전 얻기
+ *
+ *  입력   : a (DWORD*) - 32비트 스택에 있는 인자 배열. a[0]이 첫 번째 인자다
+ *  반환   : QWORD - 0x0A280105(Windows XP 5.1, 빌드 2600)
+ *  콜스택 : 32비트 앱 → [gs_vWoW64ApiSigs] h32_GetVersion()
+ *  등록된 표 : gs_vWoW64ApiSigs
+ */
 H(GetVersion)       { (void)a; return 0x0A280105U; }       // Windows XP
+/**
+ *  Windows 버전 자세히 얻기. a[0] = 결과. Windows XP 서비스 팩 2라고 답한다
+ *
+ *  입력   : a (DWORD*) - 32비트 스택에 있는 인자 배열. a[0]이 첫 번째 인자다
+ *  반환   : QWORD - EAX에 넣을 값. 성공하면 1, 실패하면 0(까닭은 GetLastError)
+ *  콜스택 : 32비트 앱 → [gs_vWoW64ApiSigs] h32_GetVersionExA()
+ *  등록된 표 : gs_vWoW64ApiSigs
+ *  호출하는 함수 : memset(), strcpy()
+ */
 H(GetVersionExA)
 {
     DWORD* v = (DWORD*)P32(a[0]);
@@ -1165,14 +2656,34 @@ H(GetVersionExA)
     if (size >= 156) { ((WORD*)v)[74] = 2; ((BYTE*)v)[154] = 1; }
     return 1;
 }
+/**
+ *  CPU와 메모리의 기본 정보 얻기. a[0] = 결과
+ *
+ *  기능   : 쪽 크기 4KB, 할당 단위 64KB, CPU 1개로 답한다. CPU가 여럿이면 잘못 도는 옛 게임이 있기 때문이다.
+ *  입력   : a (DWORD*) - 32비트 스택에 있는 인자 배열. a[0]이 첫 번째 인자다
+ *  반환   : QWORD - 항상 0
+ *  콜스택 : 32비트 앱 → [gs_vWoW64ApiSigs] h32_GetSystemInfo()
+ *  등록된 표 : gs_vWoW64ApiSigs
+ *  호출하는 함수 : memset()
+ */
 H(GetSystemInfo)
 {
     DWORD* s = (DWORD*)P32(a[0]);
     memset(s, 0, 36);
     s[1] = 4096; s[2] = 0x10000; s[3] = 0x7FFEFFFF; s[4] = 1; s[5] = 1; s[6] = 586; s[7] = 65536;
+    // [비트] CPU 종류를 한 값에 담는다 : 아래 16비트 = 계열(6), 위 16비트 = 모델과 스테핑(0x0F00)
     s[8] = 6 | (0x0F00U << 16);
     return 0;
 }
+/**
+ *  메모리 상태 얻기. a[0] = 결과. 전체 1023MB, 남은 512MB라는 정해진 값으로 답한다
+ *
+ *  입력   : a (DWORD*) - 32비트 스택에 있는 인자 배열. a[0]이 첫 번째 인자다
+ *  반환   : QWORD - 항상 1
+ *  콜스택 : 32비트 앱 → [gs_vWoW64ApiSigs] h32_GlobalMemoryStatusEx()
+ *  등록된 표 : gs_vWoW64ApiSigs
+ *  호출하는 함수 : memcpy()
+ */
 H(GlobalMemoryStatusEx)
 {
     static const DWORD v[14] = { 0x3FF00000U, 0, 0x20000000U, 0, 0x7FF00000U, 0, 0x40000000U, 0, 0x7FFE0000U, 0, 0x60000000U, 0, 0, 0 };
@@ -1181,6 +2692,14 @@ H(GlobalMemoryStatusEx)
     memcpy(m + 2, v, sizeof(v));
     return 1;
 }
+/**
+ *  메모리 상태 얻기(옛 방식). 정해진 값으로 답한다
+ *
+ *  입력   : a (DWORD*) - 32비트 스택에 있는 인자 배열. a[0]이 첫 번째 인자다
+ *  반환   : QWORD - 항상 0
+ *  콜스택 : 32비트 앱 → [gs_vWoW64ApiSigs] h32_GlobalMemoryStatus()
+ *  등록된 표 : gs_vWoW64ApiSigs
+ */
 H(GlobalMemoryStatus)
 {
     DWORD* m = (DWORD*)P32(a[0]);
@@ -1188,16 +2707,69 @@ H(GlobalMemoryStatus)
     m[2] = 0x3FF00000U; m[3] = 0x20000000U; m[4] = 0x7FF00000U; m[5] = 0x40000000U; m[6] = 0x7FFE0000U; m[7] = 0x60000000U;
     return 0;
 }
+/**
+ *  컴퓨터 이름 얻기. 항상 "JGOS-PC"
+ *
+ *  입력   : a (DWORD*) - 32비트 스택에 있는 인자 배열. a[0]이 첫 번째 인자다
+ *  반환   : QWORD - 항상 1
+ *  콜스택 : 32비트 앱 → [gs_vWoW64ApiSigs] h32_GetComputerNameA()
+ *  등록된 표 : gs_vWoW64ApiSigs
+ *  호출하는 함수 : copyn()
+ */
 H(GetComputerNameA) { copyn(P32(a[0]), "JGOS-PC", (int)*(DWORD*)P32(a[1])); *(DWORD*)P32(a[1]) = 7; return 1; }
+/**
+ *  사용자 이름 얻기. 항상 "JGUser"
+ *
+ *  입력   : a (DWORD*) - 32비트 스택에 있는 인자 배열. a[0]이 첫 번째 인자다
+ *  반환   : QWORD - 항상 1
+ *  콜스택 : 32비트 앱 → [gs_vWoW64ApiSigs] h32_GetUserNameA()
+ *  등록된 표 : gs_vWoW64ApiSigs
+ *  호출하는 함수 : copyn()
+ */
 H(GetUserNameA)     { copyn(P32(a[0]), "JGUser", (int)*(DWORD*)P32(a[1])); *(DWORD*)P32(a[1]) = 7; return 1; }
+/**
+ *  환경 변수 전체 얻기
+ *
+ *  입력   : a (DWORD*) - 32비트 스택에 있는 인자 배열. a[0]이 첫 번째 인자다
+ *  반환   : QWORD - "이름=값" 글자들의 주소(0 하나로 나뉘고 0 둘로 끝난다)
+ *  콜스택 : 32비트 앱 → [gs_vWoW64ApiSigs] h32_GetEnvironmentStrings()
+ *  등록된 표 : gs_vWoW64ApiSigs
+ *  호출하는 함수 : wow_state()
+ */
 H(GetEnvironmentStrings) { (void)a; return A32(wow_state()->envA); }
+/**
+ *  환경 변수 하나 얻기. a[0] = 이름, a[1] = 결과, a[2] = 크기
+ *
+ *  입력   : a (DWORD*) - 32비트 스택에 있는 인자 배열. a[0]이 첫 번째 인자다
+ *  반환   : QWORD - 글자 수. 없으면 0
+ *  콜스택 : 32비트 앱 → [gs_vWoW64ApiSigs] h32_GetEnvironmentVariableA()
+ *  등록된 표 : gs_vWoW64ApiSigs
+ *  호출하는 함수 : wow_set_error()
+ */
 H(GetEnvironmentVariableA)
 {
     DWORD n = (DWORD)W64("GetEnvironmentVariableA", P32(a[0]), P32(a[1]), a[2]);
     if (!n) ERR(203, 0);
     return n < a[2] ? n : n + 1;
 }
+/**
+ *  글 속의 %이름%을 환경 변수로 바꾸기. 바꾸지 않고 그대로 복사한다
+ *
+ *  입력   : a (DWORD*) - 32비트 스택에 있는 인자 배열. a[0]이 첫 번째 인자다
+ *  반환   : QWORD - 끝 표시를 넣은 글자 수
+ *  콜스택 : 32비트 앱 → [gs_vWoW64ApiSigs] h32_ExpandEnvironmentStringsA()
+ *  등록된 표 : gs_vWoW64ApiSigs
+ *  호출하는 함수 : out_string()
+ */
 H(ExpandEnvironmentStringsA) { return out_string(P32(a[0]), P32(a[1]), a[2], TRUE) + 1; }
+/**
+ *  곱한 뒤 나누기(가운데 값은 64비트로 계산하고 반올림한다). a[0] * a[1] / a[2]
+ *
+ *  입력   : a (DWORD*) - 32비트 스택에 있는 인자 배열. a[0]이 첫 번째 인자다
+ *  반환   : QWORD - 결과. a[2]가 0이면 -1
+ *  콜스택 : 32비트 앱 → [gs_vWoW64ApiSigs] h32_MulDiv()
+ *  등록된 표 : gs_vWoW64ApiSigs
+ */
 H(MulDiv)
 {
     if (!a[2]) return (QWORD)-1;
@@ -1205,10 +2777,20 @@ H(MulDiv)
     long long h = (d < 0 ? -d : d) / 2;
     return (QWORD)((p < 0 ? p - h : p + h) / d);
 }
+/**
+ *  오류 번호를 글로 바꾸기. a[0] = 옵션, a[2] = 번호, a[4] = 결과, a[5] = 크기. "Error 번호"라고 적는다
+ *
+ *  입력   : a (DWORD*) - 32비트 스택에 있는 인자 배열. a[0]이 첫 번째 인자다
+ *  반환   : QWORD - 글자 수
+ *  콜스택 : 32비트 앱 → [gs_vWoW64ApiSigs] h32_FormatMessageA()
+ *  등록된 표 : gs_vWoW64ApiSigs
+ *  호출하는 함수 : sprintf(), wow_heap_alloc(), wow_state(), strcpy(), strlen(), copyn(), out_string()
+ */
 H(FormatMessageA)
 {
     char t[48];
     sprintf(t, "Error %d", (int)a[2]);
+    // [비트] 비트 8(FORMAT_MESSAGE_ALLOCATE_BUFFER) : 글을 담을 메모리를 이 함수가 만들어 주소를 돌려준다
     if (a[0] & 0x100)
     {
         char* p = (char*)wow_heap_alloc(wow_state(), 64, TRUE);
@@ -1217,21 +2799,103 @@ H(FormatMessageA)
         *(DWORD*)P32(a[4]) = A32(p);
         return strlen(t);
     }
+    // [비트] 비트 10(FORMAT_MESSAGE_FROM_STRING) : 오류 번호 대신 받은 글을 쓴다
     if (a[0] & 0x400) { copyn(P32(a[4]), P32(a[1]), (int)a[5]); return strlen(P32(a[4])); }
     return out_string(t, P32(a[4]), a[5], FALSE);
 }
+/**
+ *  디버그 글 남기기. JGOSDBG.LOG에 쓴다. a[0] = 글
+ *
+ *  입력   : a (DWORD*) - 32비트 스택에 있는 인자 배열. a[0]이 첫 번째 인자다
+ *  반환   : QWORD - 항상 0
+ *  콜스택 : 32비트 앱 → [gs_vWoW64ApiSigs] h32_OutputDebugStringA()
+ *  등록된 표 : gs_vWoW64ApiSigs
+ *  호출하는 함수 : DebugLog_Write()
+ */
 H(OutputDebugStringA) { if (a[0]) DebugLog_Write("WOW64", "DBG %.180s", (const char*)P32(a[0])); return 0; }
+/**
+ *  처리하지 못한 예외를 받을 함수 등록하기. a[0] = 함수
+ *
+ *  입력   : a (DWORD*) - 32비트 스택에 있는 인자 배열. a[0]이 첫 번째 인자다
+ *  반환   : QWORD - 앞서 등록한 함수
+ *  콜스택 : 32비트 앱 → [gs_vWoW64ApiSigs] h32_SetUnhandledExceptionFilter()
+ *  등록된 표 : gs_vWoW64ApiSigs
+ *  호출하는 함수 : wow_state()
+ */
 H(SetUnhandledExceptionFilter) { WOW64_STATE* st = wow_state(); DWORD o = st->unhandledFilter; st->unhandledFilter = a[0]; return o; }
 
 // ============================================================================
 // Strings and languages
 // ============================================================================
+/**
+ *  글자 복사하기. a[0] = 결과, a[1] = 원본
+ *
+ *  입력   : a (DWORD*) - 32비트 스택에 있는 인자 배열. a[0]이 첫 번째 인자다
+ *  반환   : QWORD - a[0]
+ *  콜스택 : 32비트 앱 → [gs_vWoW64ApiSigs] h32_lstrcpyA()
+ *  등록된 표 : gs_vWoW64ApiSigs
+ *  호출하는 함수 : strcpy()
+ */
 H(lstrcpyA)   { char* d = (char*)P32(a[0]); const char* s = (const char*)P32(a[1]); if (!d || !s) return 0; strcpy(d, s); return a[0]; }
+/**
+ *  크기를 정해 글자 복사하기. a[0] = 결과, a[1] = 원본, a[2] = 크기
+ *
+ *  입력   : a (DWORD*) - 32비트 스택에 있는 인자 배열. a[0]이 첫 번째 인자다
+ *  반환   : QWORD - a[0]
+ *  콜스택 : 32비트 앱 → [gs_vWoW64ApiSigs] h32_lstrcpynA()
+ *  등록된 표 : gs_vWoW64ApiSigs
+ *  호출하는 함수 : copyn()
+ */
 H(lstrcpynA)  { if (!a[0] || !a[1]) return 0; copyn(P32(a[0]), P32(a[1]), (int)a[2]); return a[0]; }
+/**
+ *  글자 뒤에 이어 붙이기. a[0] = 결과, a[1] = 붙일 글자
+ *
+ *  입력   : a (DWORD*) - 32비트 스택에 있는 인자 배열. a[0]이 첫 번째 인자다
+ *  반환   : QWORD - a[0]
+ *  콜스택 : 32비트 앱 → [gs_vWoW64ApiSigs] h32_lstrcatA()
+ *  등록된 표 : gs_vWoW64ApiSigs
+ *  호출하는 함수 : strcpy(), strlen()
+ */
 H(lstrcatA)   { char* d = (char*)P32(a[0]); const char* s = (const char*)P32(a[1]); if (!d || !s) return 0; strcpy(d + strlen(d), s); return a[0]; }
+/**
+ *  글자 수 세기. a[0] = 글자(0이면 0)
+ *
+ *  입력   : a (DWORD*) - 32비트 스택에 있는 인자 배열. a[0]이 첫 번째 인자다
+ *  반환   : QWORD - 글자 수
+ *  콜스택 : 32비트 앱 → [gs_vWoW64ApiSigs] h32_lstrlenA()
+ *  등록된 표 : gs_vWoW64ApiSigs
+ *  호출하는 함수 : strlen()
+ */
 H(lstrlenA)   { return a[0] ? strlen(P32(a[0])) : 0; }
+/**
+ *  대소문자를 가리지 않고 비교하기. a[0], a[1]
+ *
+ *  입력   : a (DWORD*) - 32비트 스택에 있는 인자 배열. a[0]이 첫 번째 인자다
+ *  반환   : QWORD - 같으면 0, 앞이 작으면 음수, 크면 양수
+ *  콜스택 : 32비트 앱 → [gs_vWoW64ApiSigs] h32_lstrcmpiA()
+ *  등록된 표 : gs_vWoW64ApiSigs
+ *  호출하는 함수 : wow_stricmp()
+ */
 H(lstrcmpiA)  { if (!a[0] || !a[1]) return a[0] ? 1 : a[1] ? (QWORD)-1 : 0; return (QWORD)(long)wow_stricmp(P32(a[0]), P32(a[1])); }
+/**
+ *  글자 비교하기. a[0], a[1]
+ *
+ *  입력   : a (DWORD*) - 32비트 스택에 있는 인자 배열. a[0]이 첫 번째 인자다
+ *  반환   : QWORD - 같으면 0, 앞이 작으면 음수, 크면 양수
+ *  콜스택 : 32비트 앱 → [gs_vWoW64ApiSigs] h32_lstrcmpA()
+ *  등록된 표 : gs_vWoW64ApiSigs
+ *  호출하는 함수 : strcmp()
+ */
 H(lstrcmpA)   { if (!a[0] || !a[1]) return a[0] ? 1 : a[1] ? (QWORD)-1 : 0; int r = strcmp(P32(a[0]), P32(a[1])); return (QWORD)(long)r; }
+/**
+ *  앞의 몇 글자를 대소문자 없이 비교하기. a[2] = 글자 수
+ *
+ *  입력   : a (DWORD*) - 32비트 스택에 있는 인자 배열. a[0]이 첫 번째 인자다
+ *  반환   : QWORD - 같으면 0, 앞이 작으면 음수, 크면 양수
+ *  콜스택 : 32비트 앱 → [gs_vWoW64ApiSigs] h32_strnicmp()
+ *  등록된 표 : gs_vWoW64ApiSigs
+ *  호출하는 함수 : up()
+ */
 H(strnicmp)
 {
     const char *x = (const char*)P32(a[0]), *y = (const char*)P32(a[1]);
@@ -1243,6 +2907,15 @@ H(strnicmp)
     }
     return 0;
 }
+/**
+ *  대문자로 바꾸기. a[0] = 글자들의 주소(0x10000보다 작으면 글자 하나)
+ *
+ *  입력   : a (DWORD*) - 32비트 스택에 있는 인자 배열. a[0]이 첫 번째 인자다
+ *  반환   : QWORD - 받은 주소나 바꾼 글자
+ *  콜스택 : 32비트 앱 → [gs_vWoW64ApiSigs] h32_CharUpperA()
+ *  등록된 표 : gs_vWoW64ApiSigs
+ *  호출하는 함수 : up()
+ */
 H(CharUpperA)
 {
     if (a[0] < 0x10000U) return (DWORD)up((int)a[0]);
@@ -1250,6 +2923,14 @@ H(CharUpperA)
     for (p = (char*)P32(a[0]); *p; p++) *p = (char)up((BYTE)*p);
     return a[0];
 }
+/**
+ *  소문자로 바꾸기. a[0] = 글자들의 주소(0x10000보다 작으면 글자 하나)
+ *
+ *  입력   : a (DWORD*) - 32비트 스택에 있는 인자 배열. a[0]이 첫 번째 인자다
+ *  반환   : QWORD - 받은 주소나 바꾼 글자
+ *  콜스택 : 32비트 앱 → [gs_vWoW64ApiSigs] h32_CharLowerA()
+ *  등록된 표 : gs_vWoW64ApiSigs
+ */
 H(CharLowerA)
 {
     char* p;
@@ -1257,29 +2938,134 @@ H(CharLowerA)
     for (p = (char*)P32(a[0]); *p; p++) if (*p >= 'A' && *p <= 'Z') *p += 32;
     return a[0];
 }
+/**
+ *  정해진 수의 글자를 대문자로 바꾸기. a[0] = 글자, a[1] = 글자 수
+ *
+ *  입력   : a (DWORD*) - 32비트 스택에 있는 인자 배열. a[0]이 첫 번째 인자다
+ *  반환   : QWORD - 글자 수
+ *  콜스택 : 32비트 앱 → [gs_vWoW64ApiSigs] h32_CharUpperBuffA()
+ *  등록된 표 : gs_vWoW64ApiSigs
+ *  호출하는 함수 : up()
+ */
 H(CharUpperBuffA) { DWORD i; char* p = (char*)P32(a[0]); for (i = 0; i < a[1]; i++) p[i] = (char)up((BYTE)p[i]); return a[1]; }
+/**
+ *  정해진 수의 글자를 소문자로 바꾸기. a[0] = 글자, a[1] = 글자 수
+ *
+ *  입력   : a (DWORD*) - 32비트 스택에 있는 인자 배열. a[0]이 첫 번째 인자다
+ *  반환   : QWORD - 글자 수
+ *  콜스택 : 32비트 앱 → [gs_vWoW64ApiSigs] h32_CharLowerBuffA()
+ *  등록된 표 : gs_vWoW64ApiSigs
+ */
 H(CharLowerBuffA) { DWORD i; char* p = (char*)P32(a[0]); for (i = 0; i < a[1]; i++) if (p[i] >= 'A' && p[i] <= 'Z') p[i] += 32; return a[1]; }
+/**
+ *  다음 글자의 주소 얻기. a[0] = 지금 글자
+ *
+ *  입력   : a (DWORD*) - 32비트 스택에 있는 인자 배열. a[0]이 첫 번째 인자다
+ *  반환   : QWORD - 다음 글자의 주소. 끝이면 그대로
+ *  콜스택 : 32비트 앱 → [gs_vWoW64ApiSigs] h32_CharNextA()
+ *  등록된 표 : gs_vWoW64ApiSigs
+ */
 H(CharNextA)      { return *(char*)P32(a[0]) ? a[0] + 1 : a[0]; }
+/**
+ *  앞 글자의 주소 얻기. a[0] = 글의 처음, a[1] = 지금 글자
+ *
+ *  입력   : a (DWORD*) - 32비트 스택에 있는 인자 배열. a[0]이 첫 번째 인자다
+ *  반환   : QWORD - 앞 글자의 주소. 처음이면 그대로
+ *  콜스택 : 32비트 앱 → [gs_vWoW64ApiSigs] h32_CharPrevA()
+ *  등록된 표 : gs_vWoW64ApiSigs
+ */
 H(CharPrevA)      { return a[1] > a[0] ? a[1] - 1 : a[0]; }
+/**
+ *  ANSI를 OEM 코드 페이지로 바꾸기. 그대로 복사한다. a[0] = 원본, a[1] = 결과
+ *
+ *  입력   : a (DWORD*) - 32비트 스택에 있는 인자 배열. a[0]이 첫 번째 인자다
+ *  반환   : QWORD - 항상 1
+ *  콜스택 : 32비트 앱 → [gs_vWoW64ApiSigs] h32_CharToOemA()
+ *  등록된 표 : gs_vWoW64ApiSigs
+ *  호출하는 함수 : strcpy()
+ */
 H(CharToOemA)     { strcpy(P32(a[1]), P32(a[0])); return 1; }
+/**
+ *  영문자인지 확인
+ *
+ *  입력   : c (DWORD) - 글자
+ *  반환   : BOOL - 영문자이면 TRUE
+ *  콜스택 : 32비트 앱 → [gs_vWoW64ApiSigs] h32_IsCharAlphaA() → is_alpha()
+ *  호출하는 곳 : h32_IsCharAlphaA(), h32_IsCharAlphaNumericA(), char_type()
+ */
+// [비트] 32를 OR 하면 대문자가 소문자가 된다. 그래서 한 번만 비교해도 된다
 static BOOL is_alpha(DWORD c) { return (c | 32) >= 'a' && (c | 32) <= 'z' && c < 128; }
+/**
+ *  영문자인지 묻기. a[0] = 글자
+ *
+ *  입력   : a (DWORD*) - 32비트 스택에 있는 인자 배열. a[0]이 첫 번째 인자다
+ *  반환   : QWORD - 맞으면 1
+ *  콜스택 : 32비트 앱 → [gs_vWoW64ApiSigs] h32_IsCharAlphaA()
+ *  등록된 표 : gs_vWoW64ApiSigs
+ *  호출하는 함수 : is_alpha()
+ */
 H(IsCharAlphaA)        { return is_alpha(a[0] & 255); }
+/**
+ *  영문자나 숫자인지 묻기. a[0] = 글자
+ *
+ *  입력   : a (DWORD*) - 32비트 스택에 있는 인자 배열. a[0]이 첫 번째 인자다
+ *  반환   : QWORD - 맞으면 1
+ *  콜스택 : 32비트 앱 → [gs_vWoW64ApiSigs] h32_IsCharAlphaNumericA()
+ *  등록된 표 : gs_vWoW64ApiSigs
+ *  호출하는 함수 : is_alpha()
+ */
 H(IsCharAlphaNumericA) { DWORD c = a[0] & 255; return is_alpha(c) || (c >= '0' && c <= '9'); }
+/**
+ *  대문자인지 묻기. a[0] = 글자
+ *
+ *  입력   : a (DWORD*) - 32비트 스택에 있는 인자 배열. a[0]이 첫 번째 인자다
+ *  반환   : QWORD - 맞으면 1
+ *  콜스택 : 32비트 앱 → [gs_vWoW64ApiSigs] h32_IsCharUpperA()
+ *  등록된 표 : gs_vWoW64ApiSigs
+ */
 H(IsCharUpperA)        { DWORD c = a[0] & 255; return c >= 'A' && c <= 'Z'; }
+/**
+ *  소문자인지 묻기. a[0] = 글자
+ *
+ *  입력   : a (DWORD*) - 32비트 스택에 있는 인자 배열. a[0]이 첫 번째 인자다
+ *  반환   : QWORD - 맞으면 1
+ *  콜스택 : 32비트 앱 → [gs_vWoW64ApiSigs] h32_IsCharLowerA()
+ *  등록된 표 : gs_vWoW64ApiSigs
+ */
+// [비트] 아래 8비트만 쓴다
 H(IsCharLowerA)        { DWORD c = a[0] & 255; return c >= 'a' && c <= 'z'; }
 
+/**
+ *  글자의 성질을 비트로 얻기(CTYPE1)
+ *
+ *  입력   : c (BYTE) - 글자
+ *  반환   : WORD - 성질 비트
+ *  콜스택 : 32비트 앱 → [gs_vWoW64ApiSigs] h32_GetStringTypeA() → char_type()
+ *  호출하는 곳 : h32_GetStringTypeA()
+ *  호출하는 함수 : is_alpha()
+ */
 static WORD char_type(BYTE c)
 {
     WORD t = 0;
+    // [비트] 글자의 성질을 비트로 모은다(Windows의 CTYPE1) : 0x20 제어 문자, 0x08 공백, 0x40 빈칸, 0x04 숫자, 0x80 16진수에 쓰는 글자,
     if (c < 0x20 || c == 0x7F) t |= 0x20;
     if (c == ' ' || (c >= 9 && c <= 13)) t |= 8;
     if (c == ' ' || c == 9) t |= 0x40;
     if (c >= '0' && c <= '9') t |= 4 | 0x80;
+    // [비트] 0x100 글자, 0x01 대문자, 0x02 소문자, 0x80 16진수(a~f)에도 쓰는 글자, 0x10 문장 부호
     if (is_alpha(c)) t |= 0x100 | (c < 'a' ? 1 : 2) | (((c | 32) <= 'f') ? 0x80 : 0);
     if (c > 0x20 && c < 0x7F && !(t & 0x104)) t |= 0x10;
     return t;
 }
-// GetStringTypeA(locale, type, text, count, out), GetStringTypeExA is the same
+/**
+ *  글자들의 성질 얻기. a[1] = 무엇을 물을지(1만 안다), a[2] = 글자, a[3] = 글자 수(-1이면 끝까지), a[4] = 결과. C 런타임이 시작할 때 쓴다
+ *
+ *  입력   : a (DWORD*) - 32비트 스택에 있는 인자 배열. a[0]이 첫 번째 인자다
+ *  반환   : QWORD - EAX에 넣을 값. 성공하면 1, 실패하면 0(까닭은 GetLastError)
+ *  콜스택 : 32비트 앱 → [gs_vWoW64ApiSigs] h32_GetStringTypeA()
+ *  등록된 표 : gs_vWoW64ApiSigs
+ *  호출하는 함수 : strlen(), char_type()
+ */
 H(GetStringTypeA)
 {
     const BYTE* s = (const BYTE*)P32(a[2]);
@@ -1290,6 +3076,15 @@ H(GetStringTypeA)
     for (i = 0; i < n; i++) o[i] = (a[1] == 1) ? char_type(s[i]) : 0;
     return 1;
 }
+/**
+ *  글자들을 대문자나 소문자로 바꿔 복사하기. a[1] = 방식, a[2] = 원본, a[3] = 글자 수, a[4] = 결과, a[5] = 크기
+ *
+ *  입력   : a (DWORD*) - 32비트 스택에 있는 인자 배열. a[0]이 첫 번째 인자다
+ *  반환   : QWORD - 글자 수. 크기가 0이면 필요한 크기
+ *  콜스택 : 32비트 앱 → [gs_vWoW64ApiSigs] h32_LCMapStringA()
+ *  등록된 표 : gs_vWoW64ApiSigs
+ *  호출하는 함수 : wow_set_error(), strlen(), up()
+ */
 H(LCMapStringA)
 {
     const char* s = (const char*)P32(a[2]);
@@ -1302,12 +3097,22 @@ H(LCMapStringA)
     for (i = 0; i < n; i++)
     {
         char c = s[i];
+        // [비트] 비트 8(LCMAP_LOWERCASE) 소문자로, 비트 9(LCMAP_UPPERCASE) 대문자로
         if ((a[1] & 0x100) && c >= 'A' && c <= 'Z') c += 32;
         else if (a[1] & 0x200) c = (char)up((BYTE)c);
         o[i] = c;
     }
     return (QWORD)n;
 }
+/**
+ *  두 글자를 비교하기. a[1] = 옵션, a[2] a[3] = 첫 번째와 길이, a[4] a[5] = 두 번째와 길이
+ *
+ *  입력   : a (DWORD*) - 32비트 스택에 있는 인자 배열. a[0]이 첫 번째 인자다
+ *  반환   : QWORD - 1 앞이 작다, 2 같다, 3 앞이 크다, 0 실패
+ *  콜스택 : 32비트 앱 → [gs_vWoW64ApiSigs] h32_CompareStringA()
+ *  등록된 표 : gs_vWoW64ApiSigs
+ *  호출하는 함수 : strlen(), up()
+ */
 H(CompareStringA)
 {
     const char *x = (const char*)P32(a[2]), *y = (const char*)P32(a[4]);
@@ -1318,11 +3123,21 @@ H(CompareStringA)
     for (i = 0; i < nx && i < ny; i++)
     {
         int cx = (BYTE)x[i], cy = (BYTE)y[i];
+        // [비트] 비트 0(NORM_IGNORECASE)이면 대소문자를 가리지 않는다
         if (a[1] & 1) { cx = up(cx); cy = up(cy); }
         if (cx != cy) return cx < cy ? 1 : 3;
     }
     return nx == ny ? 2 : nx < ny ? 1 : 3;
 }
+/**
+ *  나라별 설정 얻기. 미국 영어의 값을 준다. a[1] = 정보 번호, a[2] = 결과, a[3] = 크기
+ *
+ *  입력   : a (DWORD*) - 32비트 스택에 있는 인자 배열. a[0]이 첫 번째 인자다
+ *  반환   : QWORD - 끝 표시를 넣은 글자 수. 모르는 번호이면 0
+ *  콜스택 : 32비트 앱 → [gs_vWoW64ApiSigs] h32_GetLocaleInfoA()
+ *  등록된 표 : gs_vWoW64ApiSigs
+ *  호출하는 함수 : wow_set_error(), atoi(), strlen(), copyn()
+ */
 H(GetLocaleInfoA)
 {
     static const struct { WORD id; const char* s; } t[] = {
@@ -1332,19 +3147,64 @@ H(GetLocaleInfoA)
         { 0x21, "0" }, { 0x23, "0" }, { 0x28, "AM" }, { 0x29, "PM" }, { 0x59, "en" }, { 0x5A, "US" }, { 0x1001, "English" },
         { 0x1002, "United States" }, { 0x1003, "h:mm:ss tt" }, { 0x1004, "1252" }, { 0, NULL } };
     int i;
+    // [비트] 정보의 번호는 아래 16비트다
     DWORD id = a[1] & 0xFFFF;
     for (i = 0; t[i].s && t[i].id != id; i++) ;
     if (!t[i].s) ERR(1004, 0);
+    // [비트] 비트 29(LOCALE_RETURN_NUMBER) : 글자 대신 숫자로 돌려준다
     if (a[1] & 0x20000000U) { if (a[3] >= 4) *(DWORD*)P32(a[2]) = (DWORD)atoi(t[i].s); return 4; }
     DWORD len = (DWORD)strlen(t[i].s) + 1;
     if (!a[3]) return len;
     copyn(P32(a[2]), t[i].s, (int)a[3]);
     return len <= a[3] ? len : 0;
 }
+/**
+ *  언어 번호 얻기
+ *
+ *  입력   : a (DWORD*) - 32비트 스택에 있는 인자 배열. a[0]이 첫 번째 인자다
+ *  반환   : QWORD - 0x0409(미국 영어)
+ *  콜스택 : 32비트 앱 → [gs_vWoW64ApiSigs] h32_LangId()
+ *  등록된 표 : gs_vWoW64ApiSigs
+ */
 H(LangId)     { (void)a; return 0x0409; }
+/**
+ *  ANSI 코드 페이지 얻기
+ *
+ *  입력   : a (DWORD*) - 32비트 스택에 있는 인자 배열. a[0]이 첫 번째 인자다
+ *  반환   : QWORD - 1252(서유럽)
+ *  콜스택 : 32비트 앱 → [gs_vWoW64ApiSigs] h32_GetACP()
+ *  등록된 표 : gs_vWoW64ApiSigs
+ */
 H(GetACP)     { (void)a; return 1252; }
+/**
+ *  OEM 코드 페이지 얻기
+ *
+ *  입력   : a (DWORD*) - 32비트 스택에 있는 인자 배열. a[0]이 첫 번째 인자다
+ *  반환   : QWORD - 437(미국)
+ *  콜스택 : 32비트 앱 → [gs_vWoW64ApiSigs] h32_GetOEMCP()
+ *  등록된 표 : gs_vWoW64ApiSigs
+ */
 H(GetOEMCP)   { (void)a; return 437; }
+/**
+ *  코드 페이지의 정보 얻기. a[1] = 결과. 한 글자는 늘 1바이트라고 답한다
+ *
+ *  입력   : a (DWORD*) - 32비트 스택에 있는 인자 배열. a[0]이 첫 번째 인자다
+ *  반환   : QWORD - 항상 1
+ *  콜스택 : 32비트 앱 → [gs_vWoW64ApiSigs] h32_GetCPInfo()
+ *  등록된 표 : gs_vWoW64ApiSigs
+ *  호출하는 함수 : memset()
+ */
 H(GetCPInfo)  { DWORD* p = (DWORD*)P32(a[1]); memset(p, 0, 20); p[0] = 1; ((BYTE*)p)[4] = '?'; return 1; }
+/**
+ *  8비트 글자를 UTF-16으로 바꾸기. a[0] = 코드 페이지, a[2] = 원본, a[3] = 길이, a[4] = 결과, a[5] = 크기
+ *
+ *  기능   : UTF-8(65001)은 제대로 바꾸고, 다른 코드 페이지는 한 바이트를 한 글자로 옮긴다. 그래야 되돌릴 때 그대로 돌아온다.
+ *  입력   : a (DWORD*) - 32비트 스택에 있는 인자 배열. a[0]이 첫 번째 인자다
+ *  반환   : QWORD - 글자 수. 크기가 0이면 필요한 크기
+ *  콜스택 : 32비트 앱 → [gs_vWoW64ApiSigs] h32_MultiByteToWideChar()
+ *  등록된 표 : gs_vWoW64ApiSigs
+ *  호출하는 함수 : wow_set_error(), strlen()
+ */
 H(MultiByteToWideChar)
 {
     const BYTE* s = (const BYTE*)P32(a[2]);
@@ -1358,6 +3218,16 @@ H(MultiByteToWideChar)
     for (i = 0; i < n; i++) o[i] = s[i];                    // bytes above 0x7F come back unchanged
     return (QWORD)n;
 }
+/**
+ *  UTF-16을 8비트 글자로 바꾸기. a[0] = 코드 페이지, a[2] = 원본, a[3] = 길이, a[4] = 결과, a[5] = 크기
+ *
+ *  기능   : 256보다 큰 글자는 "?"가 된다. 그때는 원래 글자를 lost_add()에 기억해 둔다.
+ *  입력   : a (DWORD*) - 32비트 스택에 있는 인자 배열. a[0]이 첫 번째 인자다
+ *  반환   : QWORD - 바이트 수. 크기가 0이면 필요한 크기
+ *  콜스택 : 32비트 앱 → [gs_vWoW64ApiSigs] h32_WideCharToMultiByte()
+ *  등록된 표 : gs_vWoW64ApiSigs
+ *  호출하는 함수 : wow_set_error(), lost_add()
+ */
 H(WideCharToMultiByte)
 {
     const WORD* s = (const WORD*)P32(a[2]);
@@ -1375,7 +3245,15 @@ H(WideCharToMultiByte)
     return (QWORD)n;
 }
 
-// Settings files: [section] and key=value lines
+/**
+ *  설정 파일(.ini)을 통째로 읽기(1MB까지)
+ *
+ *  입력   : name (const char*) - 파일 이름
+ *  반환   : char* - 내용(0으로 끝난다). 없으면 NULL. 다 쓰면 FreeMemory()로 돌려줘야 한다
+ *  콜스택 : 32비트 앱 → [gs_vWoW64ApiSigs] h32_GetPrivateProfileStringA() → ini_load()
+ *  호출하는 곳 : h32_GetPrivateProfileStringA(), h32_GetPrivateProfileIntA()
+ *  호출하는 함수 : Win32_NormalizePath(), VFS_GetFileSize(), AllocateMemory(), VFS_ReadFile(), FreeMemory()
+ */
 static char* ini_load(const char* name)
 {
     char p[512];
@@ -1388,6 +3266,19 @@ static char* ini_load(const char* name)
     t[got] = '\0';
     return t;
 }
+/**
+ *  설정 파일에서 [구역]의 키=값 찾기
+ *
+ *  기능   : 따옴표로 싼 값은 따옴표를 뗀다.
+ *  입력   : t (const char*) - 파일 내용
+ *           sec (const char*) - 구역 이름
+ *           key (const char*) - 키 이름
+ *  출력   : len (int*) - 값의 길이
+ *  반환   : const char* - 값이 시작되는 곳. 없으면 NULL
+ *  콜스택 : 32비트 앱 → [gs_vWoW64ApiSigs] h32_GetPrivateProfileStringA() → ini_find()
+ *  호출하는 곳 : h32_GetPrivateProfileStringA(), h32_GetPrivateProfileIntA()
+ *  호출하는 함수 : strlen(), up()
+ */
 static const char* ini_find(const char* t, const char* sec, const char* key, int* len)
 {
     BOOL in = FALSE;
@@ -1422,6 +3313,15 @@ static const char* ini_find(const char* t, const char* sec, const char* key, int
     }
     return NULL;
 }
+/**
+ *  설정 파일에서 글자 값 읽기. a[0] = 구역, a[1] = 키, a[2] = 없을 때의 값, a[3] = 결과, a[4] = 크기, a[5] = 파일
+ *
+ *  입력   : a (DWORD*) - 32비트 스택에 있는 인자 배열. a[0]이 첫 번째 인자다
+ *  반환   : QWORD - 글자 수
+ *  콜스택 : 32비트 앱 → [gs_vWoW64ApiSigs] h32_GetPrivateProfileStringA()
+ *  등록된 표 : gs_vWoW64ApiSigs
+ *  호출하는 함수 : ini_load(), ini_find(), strlen(), memcpy(), FreeMemory()
+ */
 H(GetPrivateProfileStringA)
 {
     char* t = (a[5] && a[0] && a[1]) ? ini_load(P32(a[5])) : NULL;
@@ -1435,7 +3335,24 @@ H(GetPrivateProfileStringA)
     if (t) FreeMemory(t);
     return (QWORD)len;
 }
+/**
+ *  win.ini에서 숫자 읽기. 파일이 없으므로 늘 기본값을 준다. a[2] = 기본값
+ *
+ *  입력   : a (DWORD*) - 32비트 스택에 있는 인자 배열. a[0]이 첫 번째 인자다
+ *  반환   : QWORD - a[2]
+ *  콜스택 : 32비트 앱 → [gs_vWoW64ApiSigs] h32_GetProfileIntA()
+ *  등록된 표 : gs_vWoW64ApiSigs
+ */
 H(GetProfileIntA) { return a[2]; }
+/**
+ *  설정 파일에서 숫자 값 읽기. a[0] = 구역, a[1] = 키, a[2] = 없을 때의 값, a[3] = 파일
+ *
+ *  입력   : a (DWORD*) - 32비트 스택에 있는 인자 배열. a[0]이 첫 번째 인자다
+ *  반환   : QWORD - 숫자
+ *  콜스택 : 32비트 앱 → [gs_vWoW64ApiSigs] h32_GetPrivateProfileIntA()
+ *  등록된 표 : gs_vWoW64ApiSigs
+ *  호출하는 함수 : ini_load(), ini_find(), atoi(), FreeMemory()
+ */
 H(GetPrivateProfileIntA)
 {
     char* t = a[3] ? ini_load(P32(a[3])) : NULL;
@@ -1454,6 +3371,18 @@ H(GetPrivateProfileIntA)
 #define REG_KEY      0xFFFFFFFFU
 #define HKEY_BASE    0x71000000U
 
+/**
+ *  레지스트리에서 값(또는 빈 키) 찾기
+ *
+ *  입력   : st (WOW64_STATE*) - 32비트 프로그램 하나의 상태(WOW64_STATE)
+ *           key (const char*) - 레지스트리 키의 경로("HKLM\SOFTWARE\…")
+ *           name (const char*) - 이름
+ *           keyType (DWORD) - REG_KEY이면 키를, 다른 값이면 값을 찾는다
+ *  반환   : WOW64_REGVAL* - 항목. 없으면 NULL
+ *  콜스택 : 32비트 앱 → [gs_vWoW64ApiSigs] h32_RegQueryValueExA() → reg_get()
+ *  호출하는 곳 : reg_put(), reg_load(), h32_RegQueryValueExA(), h32_RegDeleteValueA()
+ *  호출하는 함수 : wow_stricmp()
+ */
 static WOW64_REGVAL* reg_get(WOW64_STATE* st, const char* key, const char* name, DWORD keyType)
 {
     WOW64_REGVAL* v;
@@ -1461,12 +3390,36 @@ static WOW64_REGVAL* reg_get(WOW64_STATE* st, const char* key, const char* name,
         if ((v->type == REG_KEY) == (keyType == REG_KEY) && wow_stricmp(v->key, key) == 0 && wow_stricmp(v->name, name) == 0) return v;
     return NULL;
 }
+/**
+ *  레지스트리 항목 하나 없애기
+ *
+ *  입력   : st (WOW64_STATE*) - 32비트 프로그램 하나의 상태(WOW64_STATE)
+ *           v (WOW64_REGVAL*) - 없앨 항목
+ *  반환   : 없음
+ *  콜스택 : 32비트 앱 → [gs_vWoW64ApiSigs] h32_RegDeleteValueA() → reg_remove()
+ *  호출하는 곳 : reg_put(), h32_RegDeleteValueA(), h32_RegDeleteKeyA()
+ *  호출하는 함수 : FreeMemory()
+ */
 static void reg_remove(WOW64_STATE* st, WOW64_REGVAL* v)
 {
     WOW64_REGVAL** p;
     for (p = &st->reg; *p; p = &(*p)->next)
         if (*p == v) { *p = v->next; FreeMemory(v); st->regDirty = TRUE; return; }
 }
+/**
+ *  레지스트리에 값 적기. 같은 이름이 있으면 바꾼다
+ *
+ *  입력   : st (WOW64_STATE*) - 32비트 프로그램 하나의 상태(WOW64_STATE)
+ *           key (const char*) - 레지스트리 키의 경로("HKLM\SOFTWARE\…")
+ *           name (const char*) - 이름
+ *           type (DWORD) - 값의 종류(1 글자, 4 숫자 …). REG_KEY이면 빈 키
+ *           data (const void*) - 내용
+ *           len (DWORD) - 내용의 길이
+ *  반환   : BOOL - 성공하면 TRUE, 메모리가 없으면 FALSE
+ *  콜스택 : 32비트 앱 → [gs_vWoW64ApiSigs] h32_RegSetValueExA() → reg_put()
+ *  호출하는 곳 : reg_load(), reg_open(), h32_RegSetValueExA()
+ *  호출하는 함수 : reg_get(), AllocateMemory(), memset(), copyn(), memcpy(), reg_remove()
+ */
 static BOOL reg_put(WOW64_STATE* st, const char* key, const char* name, DWORD type, const void* data, DWORD len)
 {
     WOW64_REGVAL* v = reg_get(st, key, name, type);
@@ -1484,6 +3437,16 @@ static BOOL reg_put(WOW64_STATE* st, const char* key, const char* name, DWORD ty
     st->regDirty = TRUE;
     return TRUE;
 }
+/**
+ *  키가 있는지 확인. 그 아래에 다른 키나 값이 있어도 있는 것으로 본다
+ *
+ *  입력   : st (WOW64_STATE*) - 32비트 프로그램 하나의 상태(WOW64_STATE)
+ *           key (const char*) - 레지스트리 키의 경로("HKLM\SOFTWARE\…")
+ *  반환   : BOOL - 있으면 TRUE
+ *  콜스택 : 32비트 앱 → [gs_vWoW64ApiSigs] h32_RegOpenKeyA() → reg_open() → reg_has_key()
+ *  호출하는 곳 : reg_open()
+ *  호출하는 함수 : strlen(), up()
+ */
 static BOOL reg_has_key(WOW64_STATE* st, const char* key)
 {
     WOW64_REGVAL* v;
@@ -1495,6 +3458,17 @@ static BOOL reg_has_key(WOW64_STATE* st, const char* key)
     }
     return FALSE;
 }
+/**
+ *  바뀐 레지스트리를 프로그램 폴더의 JGREG.DAT에 저장하기
+ *
+ *  기능   : 파일의 모양 : 머리말(표식, 전체 크기) 다음에 항목마다 길이 네 개(키, 이름, 종류, 내용)와 그 글자들이 이어진다.
+ *  입력   : st (WOW64_STATE*) - 32비트 프로그램 하나의 상태(WOW64_STATE)
+ *  반환   : 없음
+ *  콜스택 : 32비트 앱 → [gs_vWoW64ApiSigs] h32_RegCloseKey() → reg_save()
+ *           또는 Win32 앱 → [gs_vWin32Exports] w32_ReadConsoleA() → Win32_CleanupProcess() → win32_free_process() → WoW64_CleanupProcess() → wow_api_cleanup() → reg_save()
+ *  호출하는 곳 : h32_RegCloseKey(), h32_RegFlushKey(), wow_api_cleanup()
+ *  호출하는 함수 : strlen(), AllocateMemory(), memcpy(), sprintf(), VFS_WriteFile(), FreeMemory()
+ */
 static void reg_save(WOW64_STATE* st)
 {
     WOW64_REGVAL* v;
@@ -1519,6 +3493,16 @@ static void reg_save(WOW64_STATE* st)
     if (VFS_WriteFile(path, b, size)) st->regDirty = FALSE;
     FreeMemory(b);
 }
+/**
+ *  JGREG.DAT에서 레지스트리 읽기(처음 한 번만)
+ *
+ *  기능   : 스타크래프트는 자기가 설치된 폴더를 레지스트리에서 찾으므로, 지금 폴더를 설치 폴더로 적어 준다.
+ *  입력   : st (WOW64_STATE*) - 32비트 프로그램 하나의 상태(WOW64_STATE)
+ *  반환   : 없음
+ *  콜스택 : 32비트 앱 → [gs_vWoW64ApiSigs] h32_RegQueryValueExA() → reg_load()
+ *  호출하는 곳 : reg_open(), h32_RegQueryValueExA(), h32_RegSetValueExA(), h32_RegDeleteValueA(), h32_RegDeleteKeyA(), h32_RegEnumValueA(), reg_enum(), h32_RegQueryInfoKeyA()
+ *  호출하는 함수 : sprintf(), VFS_GetFileSize(), AllocateMemory(), VFS_ReadFile(), memcpy(), reg_put(), FreeMemory(), wow_path_out(), strlen(), reg_get()
+ */
 static void reg_load(WOW64_STATE* st)
 {
     static const char* const keys[] = { "HKLM\\SOFTWARE\\Blizzard Entertainment\\Starcraft", "HKCU\\SOFTWARE\\Blizzard Entertainment\\Starcraft" };
@@ -1561,6 +3545,18 @@ static void reg_load(WOW64_STATE* st)
     }
     st->regDirty = FALSE;
 }
+/**
+ *  키 핸들과 아래 경로를 이어 완전한 경로 만들기
+ *
+ *  입력   : st (WOW64_STATE*) - 32비트 프로그램 하나의 상태(WOW64_STATE)
+ *           h (DWORD) - 레지스트리 키 핸들
+ *           sub (const char*) - 아래 경로(NULL 가능)
+ *  출력   : out (char*) - "HKLM\SOFTWARE\…"
+ *  반환   : BOOL - 올바른 핸들이면 TRUE
+ *  콜스택 : 32비트 앱 → [gs_vWoW64ApiSigs] h32_RegQueryValueExA() → reg_path()
+ *  호출하는 곳 : reg_open(), h32_RegQueryValueExA(), h32_RegSetValueExA(), h32_RegDeleteValueA(), h32_RegDeleteKeyA(), h32_RegEnumValueA(), reg_enum(), h32_RegQueryInfoKeyA()
+ *  호출하는 함수 : copyn(), strlen()
+ */
 static BOOL reg_path(WOW64_STATE* st, DWORD h, const char* sub, char* out)
 {
     static const char* const roots[] = { "HKCR", "HKCU", "HKLM", "HKU", "HKPD", "HKCC" };
@@ -1580,6 +3576,16 @@ static BOOL reg_path(WOW64_STATE* st, DWORD h, const char* sub, char* out)
     }
     return TRUE;
 }
+/**
+ *  키 핸들 하나 만들기(64개까지)
+ *
+ *  입력   : st (WOW64_STATE*) - 32비트 프로그램 하나의 상태(WOW64_STATE)
+ *           path (const char*) - 레지스트리 키의 경로
+ *  반환   : DWORD - 키 핸들. 자리가 없으면 0
+ *  콜스택 : 32비트 앱 → [gs_vWoW64ApiSigs] h32_RegOpenKeyA() → reg_open() → reg_handle()
+ *  호출하는 곳 : reg_open()
+ *  호출하는 함수 : strcpy()
+ */
 static DWORD reg_handle(WOW64_STATE* st, const char* path)
 {
     DWORD i;
@@ -1587,6 +3593,19 @@ static DWORD reg_handle(WOW64_STATE* st, const char* path)
         if (!st->regUsed[i]) { st->regUsed[i] = 1; strcpy(st->regOpen[i], path); return HKEY_BASE + i; }
     return 0;
 }
+/**
+ *  키 열기와 만들기의 공통 부분
+ *
+ *  입력   : h (DWORD) - 레지스트리 키 핸들
+ *           sub (DWORD) - 아래 경로의 32비트 주소
+ *           out (DWORD) - 핸들을 받을 곳의 32비트 주소
+ *           create (BOOL) - 없으면 만들지
+ *           disp (DWORD) - "새로 만들었는지(1), 있던 것인지(2)"를 받을 곳의 32비트 주소(0 가능)
+ *  반환   : DWORD - 0 성공, 2 없음, 6 잘못된 핸들, 8 자리 없음
+ *  콜스택 : 32비트 앱 → [gs_vWoW64ApiSigs] h32_RegOpenKeyA() → reg_open()
+ *  호출하는 곳 : h32_RegOpenKeyA(), h32_RegOpenKeyExA(), h32_RegCreateKeyA(), h32_RegCreateKeyExA(), h32_RegQueryValueA()
+ *  호출하는 함수 : wow_state(), Lock(), reg_load(), reg_path(), reg_has_key(), reg_put(), reg_handle(), Unlock()
+ */
 static DWORD reg_open(DWORD h, DWORD sub, DWORD out, BOOL create, DWORD disp)
 {
     WOW64_STATE* st = wow_state();
@@ -1606,10 +3625,56 @@ static DWORD reg_open(DWORD h, DWORD sub, DWORD out, BOOL create, DWORD disp)
     Unlock(&st->lock);
     return r;
 }
+/**
+ *  레지스트리 키 열기. a[0] = 위 키, a[1] = 아래 경로, a[2] = 핸들을 받을 자리
+ *
+ *  입력   : a (DWORD*) - 32비트 스택에 있는 인자 배열. a[0]이 첫 번째 인자다
+ *  반환   : QWORD - 0 성공, 2 없음
+ *  콜스택 : 32비트 앱 → [gs_vWoW64ApiSigs] h32_RegOpenKeyA()
+ *  등록된 표 : gs_vWoW64ApiSigs
+ *  호출하는 함수 : reg_open()
+ */
 H(RegOpenKeyA)     { return reg_open(a[0], a[1], a[2], FALSE, 0); }
+/**
+ *  레지스트리 키 열기. a[0] = 위 키, a[1] = 아래 경로, a[4] = 핸들을 받을 자리
+ *
+ *  입력   : a (DWORD*) - 32비트 스택에 있는 인자 배열. a[0]이 첫 번째 인자다
+ *  반환   : QWORD - 0 성공, 2 없음
+ *  콜스택 : 32비트 앱 → [gs_vWoW64ApiSigs] h32_RegOpenKeyExA()
+ *  등록된 표 : gs_vWoW64ApiSigs
+ *  호출하는 함수 : reg_open()
+ */
 H(RegOpenKeyExA)   { return reg_open(a[0], a[1], a[4], FALSE, 0); }
+/**
+ *  레지스트리 키 만들기(있으면 연다). a[0] = 위 키, a[1] = 아래 경로, a[2] = 핸들을 받을 자리
+ *
+ *  입력   : a (DWORD*) - 32비트 스택에 있는 인자 배열. a[0]이 첫 번째 인자다
+ *  반환   : QWORD - 0 성공
+ *  콜스택 : 32비트 앱 → [gs_vWoW64ApiSigs] h32_RegCreateKeyA()
+ *  등록된 표 : gs_vWoW64ApiSigs
+ *  호출하는 함수 : reg_open()
+ */
 H(RegCreateKeyA)   { return reg_open(a[0], a[1], a[2], TRUE, 0); }
+/**
+ *  레지스트리 키 만들기(있으면 연다). a[7] = 핸들을 받을 자리, a[8] = 새로 만들었는지를 받을 자리
+ *
+ *  입력   : a (DWORD*) - 32비트 스택에 있는 인자 배열. a[0]이 첫 번째 인자다
+ *  반환   : QWORD - 0 성공
+ *  콜스택 : 32비트 앱 → [gs_vWoW64ApiSigs] h32_RegCreateKeyExA()
+ *  등록된 표 : gs_vWoW64ApiSigs
+ *  호출하는 함수 : reg_open()
+ */
 H(RegCreateKeyExA) { return reg_open(a[0], a[1], a[7], TRUE, a[8]); }
+/**
+ *  키 핸들 닫기. 바뀐 것이 있으면 파일에 저장한다. a[0] = 핸들
+ *
+ *  입력   : a (DWORD*) - 32비트 스택에 있는 인자 배열. a[0]이 첫 번째 인자다
+ *  반환   : QWORD - 0
+ *  콜스택 : 32비트 앱 → [gs_vWoW64ApiSigs] h32_RegCloseKey()
+ *  등록된 표 : gs_vWoW64ApiSigs
+ *  호출하는 곳 : h32_RegQueryValueA()
+ *  호출하는 함수 : wow_state(), Lock(), reg_save(), Unlock()
+ */
 H(RegCloseKey)
 {
     WOW64_STATE* st = wow_state();
@@ -1619,7 +3684,28 @@ H(RegCloseKey)
     Unlock(&st->lock);
     return 0;
 }
+/**
+ *  바뀐 레지스트리를 바로 저장하기
+ *
+ *  입력   : a (DWORD*) - 32비트 스택에 있는 인자 배열. a[0]이 첫 번째 인자다
+ *  반환   : QWORD - 0
+ *  콜스택 : 32비트 앱 → [gs_vWoW64ApiSigs] h32_RegFlushKey()
+ *  등록된 표 : gs_vWoW64ApiSigs
+ *  호출하는 함수 : wow_state(), Lock(), reg_save(), Unlock()
+ */
 H(RegFlushKey)     { WOW64_STATE* st = wow_state(); (void)a; Lock(&st->lock); reg_save(st); Unlock(&st->lock); return 0; }
+/**
+ *  값을 프로그램이 준 버퍼에 담기
+ *
+ *  입력   : v (const WOW64_REGVAL*) - 값
+ *           type (DWORD) - 종류를 받을 곳의 32비트 주소(0 가능)
+ *           data (DWORD) - 내용을 받을 곳의 32비트 주소(0이면 크기만 알린다)
+ *           cb (DWORD) - 버퍼 크기가 있고 실제 크기를 받을 곳의 32비트 주소
+ *  반환   : DWORD - 0 성공, 234 버퍼가 작다
+ *  콜스택 : 32비트 앱 → [gs_vWoW64ApiSigs] h32_RegQueryValueExA() → reg_out()
+ *  호출하는 곳 : h32_RegQueryValueExA(), h32_RegEnumValueA()
+ *  호출하는 함수 : memcpy()
+ */
 static DWORD reg_out(const WOW64_REGVAL* v, DWORD type, DWORD data, DWORD cb)
 {
     DWORD cap = cb ? *(DWORD*)P32(cb) : 0;
@@ -1630,6 +3716,16 @@ static DWORD reg_out(const WOW64_REGVAL* v, DWORD type, DWORD data, DWORD cb)
     memcpy(P32(data), v->data, (int)v->len);
     return 0;
 }
+/**
+ *  값 읽기. a[0] = 키, a[1] = 이름, a[3] = 종류, a[4] = 내용, a[5] = 크기
+ *
+ *  입력   : a (DWORD*) - 32비트 스택에 있는 인자 배열. a[0]이 첫 번째 인자다
+ *  반환   : QWORD - 0 성공, 2 없음, 6 잘못된 핸들, 234 버퍼가 작다
+ *  콜스택 : 32비트 앱 → [gs_vWoW64ApiSigs] h32_RegQueryValueExA()
+ *  등록된 표 : gs_vWoW64ApiSigs
+ *  호출하는 곳 : h32_RegQueryValueA()
+ *  호출하는 함수 : wow_state(), Lock(), reg_load(), reg_path(), reg_get(), reg_out(), Unlock()
+ */
 H(RegQueryValueExA)
 {
     WOW64_STATE* st = wow_state();
@@ -1646,6 +3742,15 @@ H(RegQueryValueExA)
     Unlock(&st->lock);
     return r;
 }
+/**
+ *  아래 키의 기본값 읽기. a[0] = 키, a[1] = 아래 경로, a[2] = 내용, a[3] = 크기
+ *
+ *  입력   : a (DWORD*) - 32비트 스택에 있는 인자 배열. a[0]이 첫 번째 인자다
+ *  반환   : QWORD - 0 성공, 그 밖은 오류 번호
+ *  콜스택 : 32비트 앱 → [gs_vWoW64ApiSigs] h32_RegQueryValueA()
+ *  등록된 표 : gs_vWoW64ApiSigs
+ *  호출하는 함수 : reg_open(), h32_RegQueryValueExA(), h32_RegCloseKey()
+ */
 H(RegQueryValueA)
 {
     DWORD k = 0, r = reg_open(a[0], a[1], A32(&k), FALSE, 0);
@@ -1655,6 +3760,15 @@ H(RegQueryValueA)
     h32_RegCloseKey(&k);
     return r;
 }
+/**
+ *  값 쓰기. a[0] = 키, a[1] = 이름, a[3] = 종류, a[4] = 내용, a[5] = 크기
+ *
+ *  입력   : a (DWORD*) - 32비트 스택에 있는 인자 배열. a[0]이 첫 번째 인자다
+ *  반환   : QWORD - 0 성공, 6 잘못된 핸들, 8 메모리 없음
+ *  콜스택 : 32비트 앱 → [gs_vWoW64ApiSigs] h32_RegSetValueExA()
+ *  등록된 표 : gs_vWoW64ApiSigs
+ *  호출하는 함수 : wow_state(), Lock(), reg_load(), reg_path(), reg_put(), Unlock()
+ */
 H(RegSetValueExA)
 {
     WOW64_STATE* st = wow_state();
@@ -1667,6 +3781,15 @@ H(RegSetValueExA)
     Unlock(&st->lock);
     return r;
 }
+/**
+ *  값 지우기. a[0] = 키, a[1] = 이름
+ *
+ *  입력   : a (DWORD*) - 32비트 스택에 있는 인자 배열. a[0]이 첫 번째 인자다
+ *  반환   : QWORD - 0 성공, 2 없음, 6 잘못된 핸들
+ *  콜스택 : 32비트 앱 → [gs_vWoW64ApiSigs] h32_RegDeleteValueA()
+ *  등록된 표 : gs_vWoW64ApiSigs
+ *  호출하는 함수 : wow_state(), Lock(), reg_load(), reg_path(), reg_get(), reg_remove(), Unlock()
+ */
 H(RegDeleteValueA)
 {
     WOW64_STATE* st = wow_state();
@@ -1683,6 +3806,15 @@ H(RegDeleteValueA)
     Unlock(&st->lock);
     return r;
 }
+/**
+ *  키와 그 값들 지우기. a[0] = 위 키, a[1] = 아래 경로
+ *
+ *  입력   : a (DWORD*) - 32비트 스택에 있는 인자 배열. a[0]이 첫 번째 인자다
+ *  반환   : QWORD - 0 성공, 2 없음, 6 잘못된 핸들
+ *  콜스택 : 32비트 앱 → [gs_vWoW64ApiSigs] h32_RegDeleteKeyA()
+ *  등록된 표 : gs_vWoW64ApiSigs
+ *  호출하는 함수 : wow_state(), Lock(), reg_load(), reg_path(), wow_stricmp(), reg_remove(), Unlock()
+ */
 H(RegDeleteKeyA)
 {
     WOW64_STATE* st = wow_state();
@@ -1700,6 +3832,15 @@ H(RegDeleteKeyA)
     Unlock(&st->lock);
     return r;
 }
+/**
+ *  값 목록을 차례로 얻기. a[0] = 키, a[1] = 순서, a[2] = 이름, a[3] = 이름의 크기, a[5] = 종류, a[6] = 내용, a[7] = 크기
+ *
+ *  입력   : a (DWORD*) - 32비트 스택에 있는 인자 배열. a[0]이 첫 번째 인자다
+ *  반환   : QWORD - 0 성공, 259 더 없음, 234 버퍼가 작다
+ *  콜스택 : 32비트 앱 → [gs_vWoW64ApiSigs] h32_RegEnumValueA()
+ *  등록된 표 : gs_vWoW64ApiSigs
+ *  호출하는 함수 : wow_state(), Lock(), reg_load(), reg_path(), wow_stricmp(), strlen(), strcpy(), reg_out(), Unlock()
+ */
 H(RegEnumValueA)
 {
     WOW64_STATE* st = wow_state();
@@ -1722,7 +3863,18 @@ H(RegEnumValueA)
     Unlock(&st->lock);
     return r;
 }
-// Name of sub key number index. Returns its length, or 0 if there is none
+/**
+ *  index번째 아래 키의 이름 얻기
+ *
+ *  입력   : st (WOW64_STATE*) - 32비트 프로그램 하나의 상태(WOW64_STATE)
+ *           path (const char*) - 레지스트리 키의 경로
+ *           index (DWORD) - 순서(0부터)
+ *  출력   : out (char*) - 이름
+ *  반환   : DWORD - 이름의 길이. 없으면 0
+ *  콜스택 : 32비트 앱 → [gs_vWoW64ApiSigs] h32_RegQueryInfoKeyA() → reg_subkey()
+ *  호출하는 곳 : reg_enum(), h32_RegQueryInfoKeyA()
+ *  호출하는 함수 : strlen(), up(), memcpy()
+ */
 static DWORD reg_subkey(WOW64_STATE* st, const char* path, DWORD index, char* out)
 {
     WOW64_REGVAL *v, *w;
@@ -1744,6 +3896,19 @@ static DWORD reg_subkey(WOW64_STATE* st, const char* path, DWORD index, char* ou
     }
     return 0;
 }
+/**
+ *  아래 키 목록 얻기의 공통 부분
+ *
+ *  입력   : h (DWORD) - 레지스트리 키 핸들
+ *           index (DWORD) - 순서
+ *           out (DWORD) - 이름을 받을 곳의 32비트 주소
+ *           cap (DWORD) - 그 크기
+ *  출력   : len (DWORD*) - 이름의 길이(NULL 가능)
+ *  반환   : DWORD - 0 성공, 259 더 없음, 234 버퍼가 작다
+ *  콜스택 : 32비트 앱 → [gs_vWoW64ApiSigs] h32_RegEnumKeyA() → reg_enum()
+ *  호출하는 곳 : h32_RegEnumKeyA(), h32_RegEnumKeyExA()
+ *  호출하는 함수 : wow_state(), Lock(), reg_load(), reg_path(), reg_subkey(), strcpy(), Unlock()
+ */
 static DWORD reg_enum(DWORD h, DWORD index, DWORD out, DWORD cap, DWORD* len)
 {
     WOW64_STATE* st = wow_state();
@@ -1760,8 +3925,35 @@ static DWORD reg_enum(DWORD h, DWORD index, DWORD out, DWORD cap, DWORD* len)
     Unlock(&st->lock);
     return r;
 }
+/**
+ *  아래 키 목록을 차례로 얻기. a[0] = 키, a[1] = 순서, a[2] = 이름, a[3] = 크기
+ *
+ *  입력   : a (DWORD*) - 32비트 스택에 있는 인자 배열. a[0]이 첫 번째 인자다
+ *  반환   : QWORD - 0 성공, 259 더 없음
+ *  콜스택 : 32비트 앱 → [gs_vWoW64ApiSigs] h32_RegEnumKeyA()
+ *  등록된 표 : gs_vWoW64ApiSigs
+ *  호출하는 함수 : reg_enum()
+ */
 H(RegEnumKeyA)   { return reg_enum(a[0], a[1], a[2], a[3], NULL); }
+/**
+ *  아래 키 목록을 차례로 얻기. a[3] = 크기가 있고 길이를 받을 자리
+ *
+ *  입력   : a (DWORD*) - 32비트 스택에 있는 인자 배열. a[0]이 첫 번째 인자다
+ *  반환   : QWORD - 0 성공, 259 더 없음
+ *  콜스택 : 32비트 앱 → [gs_vWoW64ApiSigs] h32_RegEnumKeyExA()
+ *  등록된 표 : gs_vWoW64ApiSigs
+ *  호출하는 함수 : reg_enum()
+ */
 H(RegEnumKeyExA) { DWORD* len = (DWORD*)P32(a[3]); return reg_enum(a[0], a[1], a[2], *len, len); }
+/**
+ *  키에 든 아래 키와 값의 수, 가장 긴 길이 얻기. a[4]~a[10] = 결과를 받을 자리들
+ *
+ *  입력   : a (DWORD*) - 32비트 스택에 있는 인자 배열. a[0]이 첫 번째 인자다
+ *  반환   : QWORD - 0 성공, 6 잘못된 핸들
+ *  콜스택 : 32비트 앱 → [gs_vWoW64ApiSigs] h32_RegQueryInfoKeyA()
+ *  등록된 표 : gs_vWoW64ApiSigs
+ *  호출하는 함수 : wow_state(), Lock(), reg_load(), reg_path(), reg_subkey(), wow_stricmp(), strlen(), Unlock()
+ */
 H(RegQueryInfoKeyA)
 {
     WOW64_STATE* st = wow_state();
@@ -1792,6 +3984,15 @@ H(RegQueryInfoKeyA)
 // ============================================================================
 // Network
 // ============================================================================
+/**
+ *  소켓 쓰기 시작하기. a[0] = 바라는 버전, a[1] = 결과(400바이트). 구조체의 모양이 64비트와 달라 직접 채운다
+ *
+ *  입력   : a (DWORD*) - 32비트 스택에 있는 인자 배열. a[0]이 첫 번째 인자다
+ *  반환   : QWORD - 0
+ *  콜스택 : 32비트 앱 → [gs_vWoW64ApiSigs] h32_WSAStartup()
+ *  등록된 표 : gs_vWoW64ApiSigs
+ *  호출하는 함수 : memset(), strcpy()
+ */
 H(WSAStartup)
 {
     BYTE* w = (BYTE*)P32(a[1]);
@@ -1807,6 +4008,16 @@ H(WSAStartup)
     }
     return 0;
 }
+/**
+ *  컴퓨터 이름을 IP 주소로 바꾸기. a[0] = 이름
+ *
+ *  기능   : 64비트 쪽 결과에는 8바이트 포인터가 있으므로, 상태에 있는 자리(hostent32)에 32비트 모양으로 다시 만든다.
+ *  입력   : a (DWORD*) - 32비트 스택에 있는 인자 배열. a[0]이 첫 번째 인자다
+ *  반환   : QWORD - 결과의 주소. 못 찾으면 0(오류 11001)
+ *  콜스택 : 32비트 앱 → [gs_vWoW64ApiSigs] h32_gethostbyname()
+ *  등록된 표 : gs_vWoW64ApiSigs
+ *  호출하는 함수 : wow_state(), memcpy(), copyn()
+ */
 H(gethostbyname)
 {
     WOW64_STATE* st = wow_state();
@@ -1816,13 +4027,25 @@ H(gethostbyname)
     memcpy(o + 8, ((char***)he)[3][0], 4);                  // address
     o[4] = 0; o[5] = A32(o + 8); o[6] = 0;                  // lists
     copyn((char*)(o + 16), he[0], 256);
+    // [비트] 아래 16비트 = 주소 종류(2 = AF_INET), 위 16비트 = 주소 길이(4)
     o[0] = A32(o + 16); o[1] = A32(o + 4); o[2] = 2 | (4U << 16); o[3] = A32(o + 5);
     return A32(o);
 }
+/**
+ *  소켓이 읽거나 쓸 수 있게 될 때까지 기다리기. a[1] a[2] a[3] = 읽기, 쓰기, 예외 목록, a[4] = 기다릴 시간
+ *
+ *  기능   : 1밀리초마다 소켓마다 물어보고, 준비된 소켓만 목록에 남긴다. 예외 목록은 비운다.
+ *  입력   : a (DWORD*) - 32비트 스택에 있는 인자 배열. a[0]이 첫 번째 인자다
+ *  반환   : QWORD - 준비된 소켓 수
+ *  콜스택 : 32비트 앱 → [gs_vWoW64ApiSigs] h32_select()
+ *  등록된 표 : gs_vWoW64ApiSigs
+ *  호출하는 함수 : GetTickCount(), Sleep()
+ */
 H(select)
 {
     DWORD* set[3] = { (DWORD*)P32(a[1]), (DWORD*)P32(a[2]), (DWORD*)P32(a[3]) };       // { count, sockets[64] }
     int* tv = (int*)P32(a[4]);
+    // [비트] 시간을 주지 않았으면 ~0(모든 비트가 1인 가장 큰 수) : 끝없이 기다린다
     QWORD start = GetTickCount(), limit = tv ? (QWORD)tv[0] * 1000 + (QWORD)tv[1] / 1000 : ~0ULL;
     BYTE ready[2][64];
     DWORD i, k, total;
@@ -1848,10 +4071,36 @@ H(select)
     if (set[2]) set[2][0] = 0;
     return total;
 }
+/**
+ *  소켓이 목록에 있는지 묻기. a[0] = 소켓, a[1] = 목록
+ *
+ *  입력   : a (DWORD*) - 32비트 스택에 있는 인자 배열. a[0]이 첫 번째 인자다
+ *  반환   : QWORD - 있으면 1
+ *  콜스택 : 32비트 앱 → [gs_vWoW64ApiSigs] h32_WSAFDIsSet()
+ *  등록된 표 : gs_vWoW64ApiSigs
+ */
 H(WSAFDIsSet) { DWORD* s = (DWORD*)P32(a[1]); DWORD i; for (i = 0; s && i < s[0] && i < 64; i++) if (s[i + 1] == a[0]) return 1; return 0; }
+/**
+ *  지원하지 않는 소켓 함수. 오류 10045(WSAEOPNOTSUPP)를 적는다
+ *
+ *  입력   : a (DWORD*) - 32비트 스택에 있는 인자 배열. a[0]이 첫 번째 인자다
+ *  반환   : QWORD - EAX에 넣을 값. 성공하면 1, 실패하면 0(까닭은 GetLastError)
+ *  콜스택 : 32비트 앱 → [gs_vWoW64ApiSigs] h32_sockfail()
+ *  등록된 표 : gs_vWoW64ApiSigs
+ */
 H(sockfail)   { (void)a; W64("WSASetLastError", 10045); return (QWORD)-1; }
 
 // ============================================================================
+/**
+ *  이 파일의 상태 준비(환경 변수)
+ *
+ *  입력   : st (WOW64_STATE*) - 32비트 프로그램 하나의 상태(WOW64_STATE)
+ *  반환   : BOOL - 항상 TRUE
+ *  콜스택 : Win32 앱 → [gs_vWin32Exports] w32_ShellExecuteA() → Win32_ExecutePE() → Win32_ExecutePEWithError() → WoW64_LoadPE32() → wow_api_init()
+ *           또는 부트로더 → START → Main() → … → [gs_vstCommandTable] WinExecCmd() → Win32_ExecutePE() → Win32_ExecutePEWithError() → WoW64_LoadPE32() → wow_api_init()
+ *  호출하는 곳 : WoW64_LoadPE32()
+ *  호출하는 함수 : memcpy()
+ */
 BOOL wow_api_init(WOW64_STATE* st)
 {
     static const char env[] = "PATH=C:\\WINDOWS\0TEMP=C:\\TEMP\0";
@@ -1859,6 +4108,16 @@ BOOL wow_api_init(WOW64_STATE* st)
     return TRUE;
 }
 
+/**
+ *  프로그램이 끝날 때 힙, 가상 메모리, 레지스트리, 그래픽 카드 사용을 모두 끝내기
+ *
+ *  입력   : st (WOW64_STATE*) - 32비트 프로그램 하나의 상태(WOW64_STATE)
+ *  반환   : 없음
+ *  콜스택 : Win32 앱 → [gs_vWin32Exports] w32_ReadConsoleA() → Win32_CleanupProcess() → win32_free_process() → WoW64_CleanupProcess() → wow_api_cleanup()
+ *           또는 CPU 인터럽트 → ISRDivideError → CommonExceptionHandler() → Win32_RedirectToCrashExit() → (콜백) Win32_CrashExitThunk() → Win32_CleanupProcess() → win32_free_process() → WoW64_CleanupProcess() → wow_api_cleanup()
+ *  호출하는 곳 : WoW64_CleanupProcess()
+ *  호출하는 함수 : I915_App_Close(), AMD_SI_App_Close(), reg_save(), FreeMemory()
+ */
 void wow_api_cleanup(WOW64_STATE* st)
 {
     int i;

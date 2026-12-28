@@ -1,3 +1,10 @@
+/**
+ *  파일 : WIN32/Win32DirectX.h
+ *
+ *  전체 기능 : DirectDraw, DirectSound, DirectInput과 winmm(waveOut)의 상수와 구조체 정의
+ *    COM 개체는 첫 필드가 함수 표(vtable)의 주소다. 프로그램은 표의 몇 번째 함수인지만 알고 부르므로, 표의 순서가 Windows SDK와
+ *    같아야 한다.
+ */
 #ifndef __WIN32_DIRECTX_H__
 #define __WIN32_DIRECTX_H__
 

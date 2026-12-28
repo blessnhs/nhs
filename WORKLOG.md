@@ -7,6 +7,7 @@
   - 3차: USB(컨트롤러 네 종류, 허브, 카메라, 사운드), 키보드·마우스·터치패드, 블루투스, 사운드(HDA, AC97), 그래픽 드라이버(인텔 UHD 620, AMD HD 7850), 드라이버 관리자(.inf, .sys)
   - 4차: 네트워크(TCP, UDP, IPv4/IPv6, ARP, NDP, DHCP, DNS, HTTP, 소켓), 유선 랜카드 드라이버 세 종류, FTP. 구조체의 비트 필드에는 비트 번호를 적음
   - 5차: 화면. 창 시스템, 창 관리자, 작업 표시줄과 시작 메뉴, 도트 모험 테마, 그림 그리기, 한글 입력기, 설정 창, 네트워크 설정, 내장 파일 탐색기·파일 보기·브라우저·원격 화면·카메라, JPEG 풀기, 글꼴. `GUITask.c`의 깨진 옛 주석은 지우고 새로 씀
+  - 6차: Windows 프로그램 실행. 64비트 실행 파일 올리기, kernel32·user32·gdi32·DirectX 흉내, 32비트 프로그램(WoW64)의 실행, 예외 처리, 함수 표, UTF-16 함수
 - 작업 표시줄의 `NET`에 실제 IP 주소 표시(`Panel.c`): QEMU의 pcnet 랜카드가 동작해도 `Wi-Fi Ready`로 나오던 것 수정. QEMU 인터넷 점검 방법 추가(`Doc/JGOS_QEMU_인터넷_안될때.md`)
 - **커널 소스의 include 대소문자를 실제 파일 이름에 맞추고, C 표준 함수 이름을 소문자로 통일** (`Kernel/64bit/source` 147개 파일): Linux 폴더에서도 빌드됨. `MemCpy`, `MemSet`, `MemCmp`, `Printf`, `SPrintf`, `kStrLen` 등을 `memcpy`, `memset`, `memcmp`, `printf`, `sprintf`, `strlen` 등으로 변경. 두 벌이던 `memcpy`, `memset`, `strlen`은 하나로 합침. `AToI(문자열, 진법)`은 인자가 다른 `atoi`가 이미 있어 `atoi_radix`로 변경. 함수별 기계어 비교와 QEMU로 확인
 - 새 PC에서 빌드 환경 구축, 빌드, QEMU 실행까지의 안내 문서 추가(`Doc/JGOS_새_PC_빌드환경_구축.md`): 빈 Ubuntu 24.04에서 설치부터 부팅까지 시험. 소스의 include 대소문자가 실제 파일과 달라 Linux 폴더에서는 빌드되지 않는 것을 확인(Windows 드라이브는 정상)

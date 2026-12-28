@@ -1,3 +1,22 @@
+/**
+ *  파일 : WIN32/Win32GUI.c
+ *
+ *  전체 기능 : Windows 프로그램의 창과 그리기 함수(user32, gdi32, comdlg32)를 JG OS의 창 관리자로 구현한다
+ *    창 하나는 WIN32_WINDOW(pProc->windows[]), 그 안의 버튼/글자/입력칸/목록은 WIN32_CONTROL(pProc->controls[])이다.
+ *    제목이 있는 창만 커널의 창(CreateWindow, Window.c)을 가지며, 버튼 등은 이 파일이 부모 창 위에 직접 그린다.
+ *
+ *    메시지가 흐르는 길 :
+ *      키보드/마우스 → 커널 창의 이벤트 큐 → w32_poll_jg_events() → WM_… 메시지로 바꿈 → GetMessage/PeekMessage
+ *      → 프로그램이 DispatchMessage를 부름 → 프로그램의 창 프로시저(WndProc)
+ *    그리기가 가는 길 :
+ *      TextOut, FillRect, BitBlt 등 → DC(WIN32_DC) → 메모리 비트맵(isMemDC)이면 픽셀 배열에, 창이면 커널 창의 버퍼에 그린다
+ *
+ *    핸들 번호 : 0x2000~ 창, 0x3000~ DC, 0x4000~ 붓/펜/비트맵, 0x5000~ 늘 있는 GDI 개체(stock), 0x7000~ 메뉴
+ *    창의 안쪽(client) 좌표는 왼쪽 테두리 2픽셀과 제목 줄(WINDOW_TITLEBAR_HEIGHT)을 뺀 곳에서 시작한다.
+ *    창에 바로 그리는 함수들은 세로로 제목 줄 높이만큼만 내려 그린다.
+ *
+ *  이 파일을 쓰는 곳 : WIN32/WoW64Com.c, Notify.c, Panel.c, SettingsApp.c, WIN32/Win32DirectX.c, WIN32/WoW64Gui.c, PanelPixel.h, WIN32/PELoader.c, WIN32/Win32API.c
+ */
 #include "Win32API.h"
 #include "../UserSettings.h"
 #include "PELoader.h"
@@ -24,7 +43,25 @@
 #define H_GDI_BASE      0x4000ULL
 #define H_STOCK_BASE    0x5000ULL
 
+/**
+ *  영문 대문자를 소문자로 바꾸기
+ *
+ *  입력   : c (int) - 글자 하나
+ *  반환   : int - 바꾼 글자
+ *  콜스택 : Win32 앱 → [gs_vGuiExports] w32_CreateWindowExA() → g_stricmp() → g_tolower()
+ *  호출하는 곳 : g_stricmp()
+ */
 static int g_tolower(int c) { return (c >= 'A' && c <= 'Z') ? (c + 32) : c; }
+/**
+ *  대소문자를 가리지 않고 두 글자를 비교
+ *
+ *  입력   : a (const char*) - 첫 번째 글자
+ *           b (const char*) - 두 번째 글자
+ *  반환   : int - 같으면 0, a가 앞이면 음수, 뒤이면 양수
+ *  콜스택 : Win32 앱 → [gs_vGuiExports] w32_CreateWindowExA() → g_stricmp()
+ *  호출하는 곳 : w32_CreateWindowExA()
+ *  호출하는 함수 : g_tolower()
+ */
 static int g_stricmp(const char* a, const char* b)
 {
     while (*a && *b)
@@ -36,6 +73,16 @@ static int g_stricmp(const char* a, const char* b)
     return g_tolower((unsigned char)*a) - g_tolower((unsigned char)*b);
 }
 
+/**
+ *  글자를 정해진 크기 안에서 복사(늘 0으로 끝낸다)
+ *
+ *  입력   : src (const char*) - 원본. NULL이면 빈 글자로 한다
+ *           maxLen (int) - 결과 버퍼의 크기
+ *  출력   : dst (char*) - 결과
+ *  반환   : 없음
+ *  콜스택 : Win32 앱 → [gs_vGuiExports] w32_RegisterClassA() → g_strncpy()
+ *  호출하는 곳 : w32_RegisterClassA(), w32_CreateWindowExA(), w32_SetWindowTextA(), w32_GetWindowTextA(), w32_SendMessageA(), dlg_open_dir(), w32_run_file_dialog(), w32_SetClipboardData(), w32_AppendMenuA()
+ */
 static void g_strncpy(char* dst, const char* src, int maxLen)
 {
     if (!dst || maxLen <= 0) return;
@@ -45,8 +92,21 @@ static void g_strncpy(char* dst, const char* src, int maxLen)
     dst[i] = '\0';
 }
 
-/* The window manager draws two-byte Korean only, apps may pass UTF-8. Same rule as TextOutA:
- * a valid three-byte sequence is UTF-8, any other byte pair is Korean already. */
+/**
+ *  프로그램의 글자(UTF-8 또는 완성형)를 창 관리자가 그리는 2바이트 완성형 한글로 바꾸기
+ *
+ *  기능   : The window manager draws two-byte Korean only, apps may pass UTF-8. Same rule as TextOutA:
+ *           a valid three-byte sequence is UTF-8, any other byte pair is Korean already.
+ *           창 관리자는 완성형 한글만 그릴 수 있다. UTF-8 3바이트로 맞는 것은 바꾸고, 나머지 2바이트 짝은 이미 완성형이라고 본다.
+ *           글자가 중간에 잘리지 않는다.
+ *  입력   : src (const char*) - 원본(NULL이면 빈 글자)
+ *           cap (int) - dst의 크기
+ *  출력   : dst (char*) - 결과
+ *  반환   : const char* - dst
+ *  콜스택 : Win32 앱 → [gs_vGuiExports] w32_CreateWindowExA() → w32_to_kr()
+ *           또는 32비트 앱 → [gs_vWoW64GuiSigs] h32_DestroyWindow() → Win32_SetFullScreen() → resize_top_window() → w32_to_kr()
+ *  호출하는 곳 : Win32_Utf8ToKr(), resize_top_window(), Win32_DrawWindowControls(), w32_CreateWindowExA(), w32_SetWindowTextA(), w32_MessageBoxA(), dlg_text(), w32_run_file_dialog()
+ */
 static const char* w32_to_kr(const char* src, char* dst, int cap)
 {
     int o = 0;
@@ -54,6 +114,7 @@ static const char* w32_to_kr(const char* src, char* dst, int cap)
     {
         char out[4] = { (char)p[0], (char)p[1] };
         int used = (p[0] < 0x80 || !p[1]) ? 1 : 2, n = used;
+        // [비트] UTF-8 3바이트 글자(1110xxxx 10xxxxxx 10xxxxxx)인지 확인한다. 한글은 UTF-8에서 3바이트다
         if ((p[0] & 0xF0) == 0xE0 && (p[1] & 0xC0) == 0x80 && (p[2] & 0xC0) == 0x80)
             n = jg_utf8_step_to_euckr((const char*)p, 3, out, sizeof(out), &used);
         if (o + n >= cap) break;
@@ -64,11 +125,32 @@ static const char* w32_to_kr(const char* src, char* dst, int cap)
     return dst;
 }
 
+/**
+ *  w32_to_kr()을 다른 파일에서 쓰기 위한 함수
+ *
+ *  입력   : src (const char*) - 원본
+ *           cap (int) - 결과 버퍼의 크기
+ *  출력   : dst (char*) - 결과
+ *  반환   : const char* - dst
+ *  콜스택 : Win32 앱 → [gs_vGuiExports] w32_JG_Notify() → Notify_Post() → Win32_Utf8ToKr()
+ *           또는 부트로더 → START → Main() → StartWindowManager() → (태스크) ApplicationPanelGUITask() → ProcessApplicationPanelWindowEvent() → (태스크) SettingsAppTask() → Win32_Utf8ToKr()
+ *  호출하는 곳 : Notify_Post(), OpenList(), CheckCalendar(), ShowLaunchError(), DrawKoreanText(), KoreanTextWidth(), PxText(), Text() 외 2곳
+ *  호출하는 함수 : w32_to_kr()
+ */
 const char* Win32_Utf8ToKr(const char* src, char* dst, int cap) { return w32_to_kr(src, dst, cap); }
 
 /* CreateWindow always copies WINDOW_TITLEMAXLENGTH bytes, so the buffer must not be shorter */
 #define W32_TITLE_BUF 128
 
+/**
+ *  창 핸들을 pProc->windows[]의 칸 번호로 바꾸기
+ *
+ *  입력   : h (W32_HWND) - 창 핸들
+ *  반환   : int - 칸 번호. 창 핸들이 아니면 -1
+ *  콜스택 : Win32 앱 → [gs_vGuiExports] w32_CreateWindowExA() → hwnd_to_idx()
+ *           또는 32비트 앱 → [gs_dd] h32_dd_CreateSurface() → has_mode_window() → Win32_GetWindowByHwnd() → hwnd_to_idx()
+ *  호출하는 곳 : Win32_GetWindowByHwnd(), w32_DefWindowProcA(), w32_CreateWindowExA(), w32_ShowWindow(), w32_UpdateWindow(), w32_DestroyWindow(), w32_SetWindowTextA(), w32_GetWindowTextA() 외 20곳
+ */
 static int hwnd_to_idx(W32_HWND h)
 {
     QWORD v = (QWORD)h;
@@ -77,8 +159,24 @@ static int hwnd_to_idx(W32_HWND h)
     return -1;
 }
 
+/**
+ *  칸 번호를 창 핸들로 바꾸기
+ *
+ *  입력   : idx (int) - 칸 번호
+ *  반환   : W32_HWND - 창 핸들
+ *  콜스택 : Win32 앱 → [gs_vGuiExports] w32_CreateWindowExA() → idx_to_hwnd()
+ *  호출하는 곳 : w32_CreateWindowExA(), w32_GetDlgItem(), w32_poll_jg_events()
+ */
 static W32_HWND idx_to_hwnd(int idx) { return (W32_HWND)(H_HWND_BASE + (QWORD)idx); }
 
+/**
+ *  DC 핸들을 pProc->dcs[]의 칸 번호로 바꾸기
+ *
+ *  입력   : h (W32_HDC) - DC 핸들
+ *  반환   : int - 칸 번호. DC 핸들이 아니면 -1
+ *  콜스택 : Win32 앱 → [gs_vGuiExports] w32_ReleaseDC() → hdc_to_idx()
+ *  호출하는 곳 : w32_DeleteDC(), w32_SelectObject(), w32_BitBlt(), w32_StretchBlt(), w32_PatBlt(), w32_SetTextColor(), w32_SetBkColor(), w32_SetBkMode() 외 12곳
+ */
 static int hdc_to_idx(W32_HDC h)
 {
     QWORD v = (QWORD)h;
@@ -87,6 +185,16 @@ static int hdc_to_idx(W32_HDC h)
     return -1;
 }
 
+/**
+ *  커널의 키 값을 Windows 가상 키 번호(VK_…)로 바꾸기
+ *
+ *  기능   : 영문은 대문자의 값, Shift와 함께 누른 기호는 그 키의 원래 숫자나 기호 키 번호가 된다. 창 메시지, GetAsyncKeyState,
+ *           DirectInput이 모두 이 번호를 쓴다.
+ *  입력   : ch (BYTE) - 커널의 키 값
+ *  반환   : BYTE - 가상 키 번호
+ *  콜스택 : Win32 앱 → [gs_vGuiExports] w32_GetMessageA() → w32_poll_jg_events() → jg_key_to_vk()
+ *  호출하는 곳 : w32_poll_jg_events()
+ */
 static BYTE jg_key_to_vk(BYTE ch)
 {
     if (ch == KEY_BACKSPACE) return W32_VK_BACK;
@@ -117,6 +225,17 @@ static BYTE jg_key_to_vk(BYTE ch)
     return ch;
 }
 
+/**
+ *  창 핸들에서 창의 상태 찾기
+ *
+ *  입력   : pProc (WIN32_PROCESS*) - 프로그램 하나의 상태(WIN32_PROCESS)
+ *           hwnd (W32_HWND) - 창 핸들
+ *  반환   : WIN32_WINDOW* - 창의 상태. 없는 창이면 NULL
+ *  콜스택 : Win32 앱 → [gs_vGuiExports] w32_JG_SetResizable() → Win32_GetWindowByHwnd()
+ *           또는 32비트 앱 → [gs_dd] h32_dd_CreateSurface() → has_mode_window() → Win32_GetWindowByHwnd()
+ *  호출하는 곳 : Win32_ResizeWindowClient(), Win32_SetFullScreen(), fs_mouse(), w32_JG_SetResizable(), w32_JG_Notify(), w32_SetCursorPos(), w32_ScreenToClient(), w32_ClientToScreen() 외 13곳
+ *  호출하는 함수 : hwnd_to_idx()
+ */
 WIN32_WINDOW* Win32_GetWindowByHwnd(WIN32_PROCESS* pProc, W32_HWND hwnd)
 {
     if (!pProc) return NULL;
@@ -125,6 +244,21 @@ WIN32_WINDOW* Win32_GetWindowByHwnd(WIN32_PROCESS* pProc, W32_HWND hwnd)
     return &pProc->windows[wi];
 }
 
+/**
+ *  제목이 있는 창의 위치와 크기 바꾸기
+ *
+ *  기능   : 커널 창의 크기를 바꾸면 버퍼가 새로 생기므로 제목을 다시 쓰고 안쪽을 검게 칠한다. 프로그램이 다시 그려야 한다.
+ *  입력   : pWin (WIN32_WINDOW*) - 창의 상태
+ *           x (int) - 새 X
+ *           y (int) - 새 Y
+ *           w (int) - 너비
+ *           h (int) - 높이
+ *  반환   : BOOL - 성공하면 TRUE, 실패하면 FALSE
+ *  콜스택 : Win32 앱 → [gs_vGuiExports] w32_MoveWindow() → resize_top_window()
+ *           또는 32비트 앱 → [gs_vWoW64GuiSigs] h32_DestroyWindow() → Win32_SetFullScreen() → resize_top_window()
+ *  호출하는 곳 : Win32_ResizeWindowClient(), Win32_SetFullScreen(), w32_MoveWindow()
+ *  호출하는 함수 : ResizeWindow(), DrawWindowTitle(), w32_to_kr(), DrawRect(), ShowWindow()
+ */
 static BOOL resize_top_window(WIN32_WINDOW* pWin, int x, int y, int w, int h)
 {
     if (!ResizeWindow(pWin->jgWinId, x, y, w, h))
@@ -139,6 +273,19 @@ static BOOL resize_top_window(WIN32_WINDOW* pWin, int x, int y, int w, int h)
     return TRUE;
 }
 
+/**
+ *  창 안쪽을 정해진 크기로 바꾸고 화면 가운데에 놓기
+ *
+ *  입력   : pProc (WIN32_PROCESS*) - 프로그램 하나의 상태(WIN32_PROCESS)
+ *           hwnd (W32_HWND) - 창 핸들
+ *           clientW (int) - 안쪽 너비
+ *           clientH (int) - 안쪽 높이
+ *  반환   : BOOL - 성공하면 TRUE, 실패하면 FALSE
+ *  콜스택 : Win32 앱 → [gs_vDDVtbl] dd_SetDisplayMode() → Win32_ResizeWindowClient()
+ *           또는 32비트 앱 → [gs_vWoW64GuiSigs] h32_DestroyWindow() → Win32_SetFullScreen() → Win32_ResizeWindowClient()
+ *  호출하는 곳 : Win32_SetFullScreen(), w32_SetWindowPos(), dd_SetDisplayMode()
+ *  호출하는 함수 : Win32_GetWindowByHwnd(), GetScreenArea(), GetRectangleWidth(), GetRectangleHeight(), resize_top_window()
+ */
 BOOL Win32_ResizeWindowClient(WIN32_PROCESS* pProc, W32_HWND hwnd, int clientW, int clientH)
 {
     WIN32_WINDOW* pWin = Win32_GetWindowByHwnd(pProc, hwnd);
@@ -156,8 +303,22 @@ BOOL Win32_ResizeWindowClient(WIN32_PROCESS* pProc, W32_HWND hwnd, int clientW, 
     return resize_top_window(pWin, nx, ny, newW, newH);
 }
 
-// The window becomes the screen of a program that changed the display mode: the program sees
-// w x h pixels, the window shows them enlarged by a whole number.
+/**
+ *  게임의 "전체 화면"을 창 안에서 흉내 내기 시작하거나 끝내기
+ *
+ *  기능   : The window becomes the screen of a program that changed the display mode: the program sees
+ *           w x h pixels, the window shows them enlarged by a whole number.
+ *           화면 해상도를 실제로 바꾸지 않고, 화면에 들어가는 가장 큰 정수 배율로 창을 키운다. 프로그램은 w x h 화면을 쓴다고 생각하며,
+ *           마우스 좌표와 화면 크기를 물으면 그에 맞춰 답한다(fs_mouse, GetClientRect 등).
+ *  입력   : pProc (WIN32_PROCESS*) - 프로그램 하나의 상태(WIN32_PROCESS)
+ *           hwnd (W32_HWND) - 화면이 될 창. NULL이면 원래 크기로 되돌린다
+ *           w (int) - 게임이 바라는 화면 너비
+ *           h (int) - 게임이 바라는 화면 높이
+ *  반환   : 없음
+ *  콜스택 : 32비트 앱 → [gs_vWoW64GuiSigs] h32_DestroyWindow() → Win32_SetFullScreen()
+ *  호출하는 곳 : has_mode_window(), leave_mode(), h32_DestroyWindow()
+ *  호출하는 함수 : Win32_GetWindowByHwnd(), resize_top_window(), GetScreenArea(), GetRectangleWidth(), GetRectangleHeight(), Win32_ResizeWindowClient()
+ */
 void Win32_SetFullScreen(WIN32_PROCESS* pProc, W32_HWND hwnd, int w, int h)
 {
     WIN32_WINDOW* pWin;
@@ -196,7 +357,19 @@ void Win32_SetFullScreen(WIN32_PROCESS* pProc, W32_HWND hwnd, int w, int h)
     pProc->fsW = w;
 }
 
-// Position of the mouse on the screen of the program. Outside of the window it stays at the edge.
+/**
+ *  게임 화면 안에서의 마우스 위치 구하기
+ *
+ *  기능   : Position of the mouse on the screen of the program. Outside of the window it stays at the edge.
+ *           화면의 실제 위치에서 창의 위치를 빼고 배율로 나눈다. 창 밖이면 가장자리 값이 된다. 창이 맨 앞이 아니면 마지막 값을 준다.
+ *  입력   : pProc (WIN32_PROCESS*) - 프로그램 하나의 상태(WIN32_PROCESS)
+ *  출력   : px (int*) - X (0 ~ 화면 너비 - 1)
+ *           py (int*) - Y (0 ~ 화면 높이 - 1)
+ *  반환   : 없음
+ *  콜스택 : Win32 앱 → [gs_vGuiExports] w32_GetCursorPos() → fs_mouse()
+ *  호출하는 곳 : w32_poll_jg_events(), w32_GetCursorPos()
+ *  호출하는 함수 : Win32_GetWindowByHwnd(), GetTopWindowID(), GetWindowArea(), GetCursorPosition()
+ */
 static void fs_mouse(WIN32_PROCESS* pProc, int* px, int* py)
 {
     WIN32_WINDOW* pWin = Win32_GetWindowByHwnd(pProc, pProc->fsHwnd);
@@ -220,6 +393,20 @@ static void fs_mouse(WIN32_PROCESS* pProc, int* px, int* py)
 // ============================================================================
 // Unified Pixel / Primitive Rendering onto either Window DC or Memory Bitmap DC
 // ============================================================================
+/**
+ *  DC에 픽셀 하나 찍기
+ *
+ *  기능   : 메모리 비트맵이면 픽셀 배열에, 창이면 커널 창에 찍는다. 범위 밖이면 찍지 않는다.
+ *  입력   : pProc (WIN32_PROCESS*) - 프로그램 하나의 상태(WIN32_PROCESS)
+ *           dc (WIN32_DC*) - 그리기 대상(DC)의 상태
+ *           x (int) - X 좌표
+ *           y (int) - Y 좌표
+ *           col (COLOR) - 커널 색(COLOR)
+ *  반환   : 없음
+ *  콜스택 : Win32 앱 → [gs_vGuiExports] w32_StretchBlt() → dc_put_pixel()
+ *  호출하는 곳 : dc_draw_line(), dc_draw_text(), w32_StretchBlt(), w32_Ellipse(), w32_SetPixel(), w32_StretchDIBits()
+ *  호출하는 함수 : DrawPixel()
+ */
 static void dc_put_pixel(WIN32_PROCESS* pProc, WIN32_DC* dc, int x, int y, COLOR col)
 {
     if (dc->isMemDC)
@@ -239,6 +426,17 @@ static void dc_put_pixel(WIN32_PROCESS* pProc, WIN32_DC* dc, int x, int y, COLOR
     }
 }
 
+/**
+ *  DC에서 픽셀 하나 읽기
+ *
+ *  입력   : pProc (WIN32_PROCESS*) - 프로그램 하나의 상태(WIN32_PROCESS)
+ *           dc (WIN32_DC*) - 그리기 대상(DC)의 상태
+ *           x (int) - X 좌표
+ *           y (int) - Y 좌표
+ *  반환   : COLOR - 색. 창 DC이거나 범위 밖이면 0(검정)
+ *  콜스택 : Win32 앱 → [gs_vGuiExports] w32_GetPixel() → dc_get_pixel()
+ *  호출하는 곳 : dc_draw_text(), w32_GetPixel()
+ */
 static COLOR dc_get_pixel(WIN32_PROCESS* pProc, WIN32_DC* dc, int x, int y)
 {
     if (dc->isMemDC)
@@ -252,6 +450,22 @@ static COLOR dc_get_pixel(WIN32_PROCESS* pProc, WIN32_DC* dc, int x, int y)
     return 0;
 }
 
+/**
+ *  DC에 채운 사각형 그리기
+ *
+ *  기능   : 메모리 비트맵이면 범위를 자른 뒤 인텔 내장 그래픽의 채우기를 먼저 써 보고, 안 되면 CPU로 채운다.
+ *  입력   : pProc (WIN32_PROCESS*) - 프로그램 하나의 상태(WIN32_PROCESS)
+ *           dc (WIN32_DC*) - 그리기 대상(DC)의 상태
+ *           x1 (int) - 왼쪽
+ *           y1 (int) - 위
+ *           x2 (int) - 오른쪽(포함)
+ *           y2 (int) - 아래(포함)
+ *           col (COLOR) - 커널 색(COLOR)
+ *  반환   : 없음
+ *  콜스택 : Win32 앱 → [gs_vGuiExports] w32_FillRect() → dc_fill_rect()
+ *  호출하는 곳 : dc_draw_line(), w32_PatBlt(), w32_Rectangle(), w32_FillRect()
+ *  호출하는 함수 : I915_KBL_API_FillRect32(), DrawRect()
+ */
 static void dc_fill_rect(WIN32_PROCESS* pProc, WIN32_DC* dc, int x1, int y1, int x2, int y2, COLOR col)
 {
     if (x2 < x1 || y2 < y1) return;
@@ -287,6 +501,23 @@ static void dc_fill_rect(WIN32_PROCESS* pProc, WIN32_DC* dc, int x1, int y1, int
     }
 }
 
+/**
+ *  DC에 직선 그리기(브레젠험 방법)
+ *
+ *  기능   : 나눗셈 없이 오차를 더해 가며 다음 픽셀을 정한다. 굵으면 점마다 작은 사각형을 찍는다.
+ *  입력   : pProc (WIN32_PROCESS*) - 프로그램 하나의 상태(WIN32_PROCESS)
+ *           dc (WIN32_DC*) - 그리기 대상(DC)의 상태
+ *           x0 (int) - 시작 X
+ *           y0 (int) - 시작 Y
+ *           x1 (int) - 끝 X
+ *           y1 (int) - 끝 Y
+ *           col (COLOR) - 커널 색(COLOR)
+ *           width (int) - 굵기
+ *  반환   : 없음
+ *  콜스택 : Win32 앱 → [gs_vGuiExports] w32_FrameRect() → dc_draw_line()
+ *  호출하는 곳 : w32_Rectangle(), w32_LineTo(), w32_FrameRect(), w32_DrawEdge()
+ *  호출하는 함수 : dc_put_pixel(), dc_fill_rect()
+ */
 static void dc_draw_line(WIN32_PROCESS* pProc, WIN32_DC* dc, int x0, int y0, int x1, int y1, COLOR col, int width)
 {
     int dx = (x1 > x0) ? (x1 - x0) : (x0 - x1);
@@ -313,17 +544,45 @@ static void dc_draw_line(WIN32_PROCESS* pProc, WIN32_DC* dc, int x0, int y0, int
 extern const unsigned char g_vucEnglishFontAA[];
 extern unsigned short g_vusHangulFont[];
 
+/**
+ *  글자의 가장자리 픽셀에서 배경색과 글자색을 섞기
+ *
+ *  입력   : bg (COLOR) - 배경색
+ *           fg (COLOR) - 글자색
+ *           a (BYTE) - 글자색의 진하기(0~255)
+ *  반환   : COLOR - 섞은 색
+ *  콜스택 : Win32 앱 → [gs_vGuiExports] w32_TextOutA() → dc_draw_text() → w32_blend_aa()
+ *  호출하는 곳 : dc_draw_text()
+ */
 static inline COLOR w32_blend_aa(COLOR bg, COLOR fg, BYTE a)
 {
     if (a == 0) return bg;
     if (a == 255) return fg;
     DWORD inv = 255U - (DWORD)a;
+    // [비트] 색 성분마다 (글자색 × 진하기 + 배경색 × (255 - 진하기) + 127) / 256. 색은 0x00RRGGBB라서 16, 8, 0비트만큼 밀어 꺼낸다
     DWORD r = ((((fg >> 16) & 0xFFU) * (DWORD)a) + (((bg >> 16) & 0xFFU) * inv) + 127U) >> 8;
     DWORD g = ((((fg >> 8)  & 0xFFU) * (DWORD)a) + (((bg >> 8)  & 0xFFU) * inv) + 127U) >> 8;
     DWORD b = (((fg         & 0xFFU) * (DWORD)a) + ((bg         & 0xFFU) * inv) + 127U) >> 8;
     return (COLOR)((r << 16) | (g << 8) | b);
 }
 
+/**
+ *  DC에 글자 그리기
+ *
+ *  기능   : 창 DC에 배경을 칠하며 그리면 커널의 DrawText()에 맡긴다. 메모리 비트맵이면 여기서 직접 그린다. 영문은 가장자리가 부드러운
+ *           글꼴(g_vucEnglishFontAA, 픽셀마다 진하기 1바이트), 한글은 16x16 비트 글꼴을 쓴다. UTF-8과 완성형을 모두 받고, 글꼴에 없는
+ *           글자는 '?'로 그린다. 창 DC에 투명하게 그리면 한 바이트를 한 글자로 보고 그리므로 한글이 나오지 않는다.
+ *  입력   : pProc (WIN32_PROCESS*) - 프로그램 하나의 상태(WIN32_PROCESS)
+ *           dc (WIN32_DC*) - 그리기 대상(DC)의 상태
+ *           x (int) - X 좌표
+ *           y (int) - Y 좌표
+ *           str (const char*) - 글자
+ *           c (int) - 바이트 수
+ *  반환   : 없음
+ *  콜스택 : Win32 앱 → [gs_vGuiExports] w32_TextOutA() → dc_draw_text()
+ *  호출하는 곳 : w32_TextOutA()
+ *  호출하는 함수 : Win32_ColorRefToJG(), DrawText(), w32_blend_aa(), dc_put_pixel(), dc_get_pixel()
+ */
 static void dc_draw_text(WIN32_PROCESS* pProc, WIN32_DC* dc, int x, int y, const char* str, int c)
 {
     if (!str || c <= 0) return;
@@ -382,10 +641,12 @@ static void dc_draw_text(WIN32_PROCESS* pProc, WIN32_DC* dc, int x, int y, const
 
             WORD wHangul = 0;
             int advanceBytes = 0;
+            // [비트] 첫 바이트의 위 4비트가 1110이고, 뒤의 두 바이트가 10으로 시작하면 UTF-8 3바이트 글자(한글)다
             if ((ch & 0xF0u) == 0xE0u && i + 2 < c &&
                 ((BYTE)str[i + 1] & 0xC0u) == 0x80u &&
                 ((BYTE)str[i + 2] & 0xC0u) == 0x80u)
             {
+                // [비트] 앞 바이트의 아래 4비트, 다음 두 바이트의 아래 6비트씩을 이어 붙여 유니코드 번호를 만든다
                 DWORD cpVal = ((DWORD)(ch & 0x0Fu) << 12) |
                               ((DWORD)((BYTE)str[i + 1] & 0x3Fu) << 6) |
                               (DWORD)((BYTE)str[i + 2] & 0x3Fu);
@@ -394,12 +655,14 @@ static void dc_draw_text(WIN32_PROCESS* pProc, WIN32_DC* dc, int x, int y, const
             }
             else if (ch >= 0x80 && i + 1 < c)
             {
+                // [비트] 2바이트 완성형(EUC-KR) : 앞 바이트를 위쪽 8비트에, 뒤 바이트를 아래쪽 8비트에 놓는다
                 wHangul = ((WORD)ch << 8) | (BYTE)str[i + 1];
                 advanceBytes = 1;
             }
 
             int hIdx = -1;
             if (wHangul >= 0xB0A1 && wHangul <= 0xC8FE)
+                // [비트] 완성형은 한 줄에 94글자다. (앞 바이트 차이 × 94 + 뒤 바이트 차이)에 낱자 51개를 더하면 글꼴에서의 순서가 된다
                 hIdx = (int)((((wHangul - 0xB0A1) >> 8) & 0xFF) * 94 + ((wHangul - 0xB0A1) & 0xFF) + 51);
             else if (wHangul >= 0xA4A1 && wHangul <= 0xA4D3)
                 hIdx = (int)(wHangul - 0xA4A1);
@@ -419,6 +682,7 @@ static void dc_draw_text(WIN32_PROCESS* pProc, WIN32_DC* dc, int x, int y, const
                         {
                             int px = cx + col;
                             if (px < 0 || px >= bw) continue;
+                            // [비트] 한 줄 16픽셀이 16비트다. 가장 위 비트(0x8000)가 맨 왼쪽 픽셀이다
                             if (bits & (0x8000U >> col)) dstRow[px] = fg;
                             else if (!transp) dstRow[px] = bg;
                         }
@@ -429,7 +693,9 @@ static void dc_draw_text(WIN32_PROCESS* pProc, WIN32_DC* dc, int x, int y, const
                 continue;
             }
 
+            // [비트] 비트 7~4만 쓴다
             if ((ch & 0xF0u) == 0xE0u && i + 2 < c) i += 2;
+            // [비트] 비트 7~5만 쓴다
             else if ((ch & 0xE0u) == 0xC0u && i + 1 < c) i += 1;
 
             if (cx + FONT_ENGLISHWIDTH > 0)
@@ -445,6 +711,7 @@ static void dc_draw_text(WIN32_PROCESS* pProc, WIN32_DC* dc, int x, int y, const
                     {
                         int px = cx + col;
                         if (px < 0 || px >= bw) continue;
+                        // [비트] 한 줄 8픽셀이 1바이트다. 가장 위 비트(0x80)가 맨 왼쪽 픽셀이다
                         if (bits & (0x80 >> col)) dstRow[px] = fg;
                         else if (!transp) dstRow[px] = bg;
                     }
@@ -487,6 +754,7 @@ static void dc_draw_text(WIN32_PROCESS* pProc, WIN32_DC* dc, int x, int y, const
                 unsigned char bits = g_vucEnglishFont[baseIdx + row];
                 for (col = 0; col < FONT_ENGLISHWIDTH; col++)
                 {
+                    // [비트] 한 줄 8픽셀이 1바이트다. 가장 위 비트(0x80)가 맨 왼쪽 픽셀이다
                     if (bits & (0x80 >> col))
                         dc_put_pixel(pProc, dc, cx + col, y + row, fg);
                     else if (!transp)
@@ -497,6 +765,16 @@ static void dc_draw_text(WIN32_PROCESS* pProc, WIN32_DC* dc, int x, int y, const
     }
 }
 
+/**
+ *  붓 핸들의 색 얻기
+ *
+ *  입력   : pProc (WIN32_PROCESS*) - 프로그램 하나의 상태(WIN32_PROCESS)
+ *           hbr (W32_HBRUSH) - 붓 핸들. 0~31이면 시스템 색 번호 + 1
+ *           fallback (DWORD) - 모르는 핸들일 때 쓸 색
+ *  반환   : DWORD - 색(0x00BBGGRR)
+ *  콜스택 : Win32 앱 → [gs_vGuiExports] w32_CreateWindowExA() → resolve_brush_color()
+ *  호출하는 곳 : w32_CreateWindowExA(), w32_FillRect(), w32_FrameRect()
+ */
 static DWORD resolve_brush_color(WIN32_PROCESS* pProc, W32_HBRUSH hbr, DWORD fallback)
 {
     QWORD v = (QWORD)hbr;
@@ -513,6 +791,17 @@ static DWORD resolve_brush_color(WIN32_PROCESS* pProc, W32_HBRUSH hbr, DWORD fal
 // ============================================================================
 // Child Controls Rendering (BUTTON, STATIC, single/multi-line EDIT, LISTBOX)
 // ============================================================================
+/**
+ *  창 안의 버튼, 글자, 입력칸, 목록을 모두 그리기
+ *
+ *  기능   : 버튼(1), 글자(2), 입력칸(3), 목록(4)을 차례로 그린다. 여러 줄 입력칸은 창 너비에 맞춰 줄을 나누고 마지막 줄들이 보이게 한다.
+ *  입력   : pProc (WIN32_PROCESS*) - 프로그램 하나의 상태(WIN32_PROCESS)
+ *           winIdx (int) - pProc->windows[]의 칸 번호
+ *  반환   : 없음
+ *  콜스택 : Win32 앱 → [gs_vGuiExports] w32_CreateWindowExA() → Win32_DrawWindowControls()
+ *  호출하는 곳 : w32_CreateWindowExA(), w32_UpdateWindow(), w32_SetWindowTextA(), w32_EnableWindow(), w32_MoveWindow(), w32_SetFocus(), w32_EndPaint(), w32_SendMessageA(), w32_poll_jg_events()
+ *  호출하는 함수 : DrawButton(), w32_to_kr(), Win32_ColorRefToJG(), DrawRect(), DrawText(), strlen(), DrawLine()
+ */
 void Win32_DrawWindowControls(WIN32_PROCESS* pProc, int winIdx)
 {
     char kr[256];
@@ -555,6 +844,7 @@ void Win32_DrawWindowControls(WIN32_PROCESS* pProc, int winIdx)
             if (c->focused)
                 DrawLine(pWin->jgWinId, x1 + 1, y2 - 1, x2 - 1, y2 - 1, RGB(56, 152, 248));
 
+            // [비트] W32_ES_MULTILINE 표시가 있는지 확인한다
             if ((c->style & W32_ES_MULTILINE) && c->multiText)
             {
                 int maxCols = (c->w - 14) / FONT_ENGLISHWIDTH;
@@ -650,11 +940,29 @@ void Win32_DrawWindowControls(WIN32_PROCESS* pProc, int winIdx)
 // ============================================================================
 // GDI32.DLL Implementations (Full Offscreen Bitmap / Memory DC + Shapes)
 // ============================================================================
+/**
+ *  늘 있는 GDI 개체(흰 붓, 검은 펜 등)의 핸들 얻기
+ *
+ *  입력   : i (int) - 개체 번호
+ *  반환   : W32_HGDIOBJ - 핸들(0x5000 + 번호)
+ *  콜스택 : Win32 앱 → [gs_vGuiExports] w32_GetStockObject()
+ *  등록된 표 : gs_vGuiExports
+ */
 static W32_HGDIOBJ WIN32_ABI w32_GetStockObject(int i)
 {
+    // [비트] 아래 8비트만 쓴다
     return (W32_HGDIOBJ)(H_STOCK_BASE + (QWORD)(i & 0xFF));
 }
 
+/**
+ *  단색 붓 만들기
+ *
+ *  입력   : color (W32_COLORREF) - 색(0x00BBGGRR)
+ *  반환   : W32_HBRUSH - 붓 핸들. 자리가 없으면 NULL
+ *  콜스택 : Win32 앱 → [gs_vGuiExports] w32_CreateSolidBrush()
+ *  등록된 표 : gs_vGuiExports
+ *  호출하는 함수 : Win32_GetCurrentProcess()
+ */
 static W32_HBRUSH WIN32_ABI w32_CreateSolidBrush(W32_COLORREF color)
 {
     WIN32_PROCESS* pProc = Win32_GetCurrentProcess();
@@ -673,6 +981,17 @@ static W32_HBRUSH WIN32_ABI w32_CreateSolidBrush(W32_COLORREF color)
     return NULL;
 }
 
+/**
+ *  펜 만들기
+ *
+ *  입력   : iStyle (int) - 선의 종류. 여기서는 늘 실선이다 (받기만 하고 쓰지 않는다)
+ *           cWidth (int) - 굵기
+ *           color (W32_COLORREF) - 색(0x00BBGGRR)
+ *  반환   : W32_HGDIOBJ - 펜 핸들. 자리가 없으면 NULL
+ *  콜스택 : Win32 앱 → [gs_vGuiExports] w32_CreatePen()
+ *  등록된 표 : gs_vGuiExports
+ *  호출하는 함수 : Win32_GetCurrentProcess()
+ */
 static W32_HGDIOBJ WIN32_ABI w32_CreatePen(int iStyle, int cWidth, W32_COLORREF color)
 {
     (void)iStyle;
@@ -693,6 +1012,28 @@ static W32_HGDIOBJ WIN32_ABI w32_CreatePen(int iStyle, int cWidth, W32_COLORREF 
     return NULL;
 }
 
+/**
+ *  글꼴 만들기
+ *
+ *  기능   : 글꼴은 하나뿐이라 모든 값을 무시하고 정해진 핸들을 준다.
+ *  입력   : h (int) - 높이 (받기만 하고 쓰지 않는다)
+ *           w (int) - 너비 (받기만 하고 쓰지 않는다)
+ *           esc (int) - 줄의 기울기 (받기만 하고 쓰지 않는다)
+ *           ori (int) - 글자의 기울기 (받기만 하고 쓰지 않는다)
+ *           wt (int) - 굵기 (받기만 하고 쓰지 않는다)
+ *           it (DWORD) - 기울임꼴 (받기만 하고 쓰지 않는다)
+ *           ul (DWORD) - 밑줄 (받기만 하고 쓰지 않는다)
+ *           so (DWORD) - 가운데 줄 (받기만 하고 쓰지 않는다)
+ *           cs (DWORD) - 글자 집합 (받기만 하고 쓰지 않는다)
+ *           op (DWORD) - 출력 정밀도 (받기만 하고 쓰지 않는다)
+ *           cp (DWORD) - 자르기 정밀도 (받기만 하고 쓰지 않는다)
+ *           q (DWORD) - 품질 (받기만 하고 쓰지 않는다)
+ *           paf (DWORD) - 글꼴 계열 (받기만 하고 쓰지 않는다)
+ *           face (const char*) - 글꼴 이름 (받기만 하고 쓰지 않는다)
+ *  반환   : W32_HGDIOBJ - 글꼴 핸들
+ *  콜스택 : Win32 앱 → [gs_vGuiExports] w32_CreateFontA()
+ *  등록된 표 : gs_vGuiExports
+ */
 static W32_HGDIOBJ WIN32_ABI w32_CreateFontA(int h, int w, int esc, int ori, int wt,
                                              DWORD it, DWORD ul, DWORD so, DWORD cs,
                                              DWORD op, DWORD cp, DWORD q, DWORD paf, const char* face)
@@ -702,6 +1043,16 @@ static W32_HGDIOBJ WIN32_ABI w32_CreateFontA(int h, int w, int esc, int ori, int
     return (W32_HGDIOBJ)(H_STOCK_BASE + 16);
 }
 
+/**
+ *  메모리에 그리는 DC 만들기
+ *
+ *  기능   : 비트맵은 SelectObject로 붙인다.
+ *  입력   : hdc (W32_HDC) - 기준 DC (받기만 하고 쓰지 않는다)
+ *  반환   : W32_HDC - DC 핸들. 자리가 없으면 NULL
+ *  콜스택 : Win32 앱 → [gs_vGuiExports] w32_CreateCompatibleDC()
+ *  등록된 표 : gs_vGuiExports
+ *  호출하는 함수 : Win32_GetCurrentProcess(), memset()
+ */
 static W32_HDC WIN32_ABI w32_CreateCompatibleDC(W32_HDC hdc)
 {
     (void)hdc;
@@ -729,6 +1080,15 @@ static W32_HDC WIN32_ABI w32_CreateCompatibleDC(W32_HDC hdc)
     return NULL;
 }
 
+/**
+ *  메모리 DC 없애기
+ *
+ *  입력   : hdc (W32_HDC) - 그리기 대상(DC) 핸들
+ *  반환   : W32_BOOL - 항상 1 (늘 성공했다고 답한다)
+ *  콜스택 : Win32 앱 → [gs_vGuiExports] w32_DeleteDC()
+ *  등록된 표 : gs_vGuiExports
+ *  호출하는 함수 : Win32_GetCurrentProcess(), hdc_to_idx()
+ */
 static W32_BOOL WIN32_ABI w32_DeleteDC(W32_HDC hdc)
 {
     WIN32_PROCESS* pProc = Win32_GetCurrentProcess();
@@ -737,6 +1097,19 @@ static W32_BOOL WIN32_ABI w32_DeleteDC(W32_HDC hdc)
     return 1;
 }
 
+/**
+ *  비트맵 만들기(픽셀 하나 32비트, 흰색)
+ *
+ *  기능   : 4096x2160보다 크면 만들지 않는다.
+ *  입력   : hdc (W32_HDC) - 기준 DC (받기만 하고 쓰지 않는다)
+ *           cx (int) - 너비
+ *           cy (int) - 높이
+ *  반환   : W32_HBITMAP - 비트맵 핸들. 실패하면 NULL
+ *  콜스택 : Win32 앱 → [gs_vGuiExports] w32_CreateCompatibleBitmap()
+ *  등록된 표 : gs_vGuiExports
+ *  호출하는 곳 : w32_CreateDIBSection()
+ *  호출하는 함수 : Win32_GetCurrentProcess(), AllocateMemory(), memset()
+ */
 static W32_HBITMAP WIN32_ABI w32_CreateCompatibleBitmap(W32_HDC hdc, int cx, int cy)
 {
     (void)hdc;
@@ -763,6 +1136,21 @@ static W32_HBITMAP WIN32_ABI w32_CreateCompatibleBitmap(W32_HDC hdc, int cx, int
     return (W32_HBITMAP)(H_GDI_BASE + (QWORD)gi);
 }
 
+/**
+ *  픽셀에 직접 쓸 수 있는 비트맵 만들기
+ *
+ *  기능   : 늘 32비트이고 위에서 아래로 놓인다. 바라는 색 수나 방향은 보지 않는다.
+ *  입력   : hdc (W32_HDC) - 그리기 대상(DC) 핸들
+ *           pbmi (const W32_BITMAPINFO*) - 비트맵 정보(너비, 높이)
+ *           usage (W32_UINT) - 색의 종류 (받기만 하고 쓰지 않는다)
+ *           hSec (W32_HANDLE) - 파일 매핑 (받기만 하고 쓰지 않는다)
+ *           off (DWORD) - 파일 매핑 안의 위치 (받기만 하고 쓰지 않는다)
+ *  출력   : ppvBits (void**) - 픽셀 배열의 주소
+ *  반환   : W32_HBITMAP - 비트맵 핸들. 실패하면 NULL
+ *  콜스택 : Win32 앱 → [gs_vGuiExports] w32_CreateDIBSection()
+ *  등록된 표 : gs_vGuiExports
+ *  호출하는 함수 : w32_CreateCompatibleBitmap(), Win32_GetCurrentProcess()
+ */
 static W32_HBITMAP WIN32_ABI w32_CreateDIBSection(W32_HDC hdc, const W32_BITMAPINFO* pbmi,
                                                   W32_UINT usage, void** ppvBits,
                                                   W32_HANDLE hSec, DWORD off)
@@ -782,6 +1170,16 @@ static W32_HBITMAP WIN32_ABI w32_CreateDIBSection(W32_HDC hdc, const W32_BITMAPI
     return hbm;
 }
 
+/**
+ *  DC에 붓, 펜, 비트맵을 붙이기
+ *
+ *  입력   : hdc (W32_HDC) - 그리기 대상(DC) 핸들
+ *           hObj (W32_HGDIOBJ) - 붙일 개체
+ *  반환   : W32_HGDIOBJ - 방금 붙인 개체. 실패하면 NULL (Windows는 이전 개체를 돌려준다)
+ *  콜스택 : Win32 앱 → [gs_vGuiExports] w32_SelectObject()
+ *  등록된 표 : gs_vGuiExports
+ *  호출하는 함수 : Win32_GetCurrentProcess(), hdc_to_idx()
+ */
 static W32_HGDIOBJ WIN32_ABI w32_SelectObject(W32_HDC hdc, W32_HGDIOBJ hObj)
 {
     WIN32_PROCESS* pProc = Win32_GetCurrentProcess();
@@ -828,6 +1226,15 @@ static W32_HGDIOBJ WIN32_ABI w32_SelectObject(W32_HDC hdc, W32_HGDIOBJ hObj)
     return hObj;
 }
 
+/**
+ *  붓, 펜, 비트맵 없애기. 비트맵이면 픽셀 메모리도 돌려준다
+ *
+ *  입력   : hObj (W32_HGDIOBJ) - 핸들
+ *  반환   : W32_BOOL - 항상 1 (늘 성공했다고 답한다)
+ *  콜스택 : Win32 앱 → [gs_vGuiExports] w32_DeleteObject()
+ *  등록된 표 : gs_vGuiExports
+ *  호출하는 함수 : Win32_GetCurrentProcess(), FreeMemory()
+ */
 static W32_BOOL WIN32_ABI w32_DeleteObject(W32_HGDIOBJ hObj)
 {
     WIN32_PROCESS* pProc = Win32_GetCurrentProcess();
@@ -852,6 +1259,26 @@ static W32_BOOL WIN32_ABI w32_DeleteObject(W32_HGDIOBJ hObj)
 
 static int gs_lastSubBltDci = -1;
 
+/**
+ *  비트맵의 일부를 다른 DC로 복사하기
+ *
+ *  기능   : 메모리 비트맵 → 창, 메모리 비트맵 → 메모리 비트맵, 화면 전체 → 메모리 비트맵(화면 캡처)이 된다. 범위를 벗어난 곳은 잘라 낸다.
+ *           창에 일부만 그렸으면 그 부분만 화면에 내보내고, ReleaseDC에서 창 전체를 다시 내보내지 않게 표시해 둔다.
+ *  입력   : hdcDst (W32_HDC) - 그릴 곳의 DC 핸들
+ *           x (int) - X 좌표
+ *           y (int) - Y 좌표
+ *           cx (int) - 너비
+ *           cy (int) - 높이
+ *           hdcSrc (W32_HDC) - 가져올 곳의 DC 핸들
+ *           x1 (int) - 원본의 왼쪽
+ *           y1 (int) - 원본의 위
+ *           rop (DWORD) - 섞는 방법(래스터 연산 코드)
+ *  반환   : W32_BOOL - 성공하면 1, 실패하면 0
+ *  콜스택 : Win32 앱 → [gs_vGuiExports] w32_BitBlt()
+ *  등록된 표 : gs_vGuiExports
+ *  호출하는 곳 : w32_StretchBlt()
+ *  호출하는 함수 : Win32_GetCurrentProcess(), hdc_to_idx(), CopyScreenRectangle(), BitBlt(), GetWindowWithWindowLock(), memcpy(), Unlock(), UpdateScreenByWindowArea(), I915_KBL_API_CopyRect32()
+ */
 static W32_BOOL WIN32_ABI w32_BitBlt(W32_HDC hdcDst, int x, int y, int cx, int cy,
                                      W32_HDC hdcSrc, int x1, int y1, DWORD rop)
 {
@@ -865,6 +1292,7 @@ static W32_BOOL WIN32_ABI w32_BitBlt(W32_HDC hdcDst, int x, int y, int cx, int c
     if (!src->used || !dst->used || (!dst->isMemDC && dst->winIdx < 0)) return 0;
     if (!src->isMemDC && src->winIdx < 0)
     {
+        // [비트] 비트 30(CAPTUREBLT)은 무시하고, 남은 값이 0x00CC0020(SRCCOPY, 그대로 복사)일 때만 화면을 복사한다
         if ((rop & ~0x40000000U) != 0x00CC0020U || !dst->isMemDC ||
             dst->bitmapIdx < 0 || dst->bitmapIdx >= WIN32_MAX_BITMAPS) return 0;
         WIN32_BITMAP* bm = &pProc->bitmaps[dst->bitmapIdx];
@@ -944,6 +1372,25 @@ static W32_BOOL WIN32_ABI w32_BitBlt(W32_HDC hdcDst, int x, int y, int cx, int c
     return 0;
 }
 
+/**
+ *  비트맵을 늘리거나 줄여 복사하기(가장 가까운 픽셀)
+ *
+ *  입력   : hdcDst (W32_HDC) - 그릴 곳의 DC 핸들
+ *           dx (int) - 그릴 곳의 왼쪽
+ *           dy (int) - 그릴 곳의 위
+ *           dw (int) - 그릴 너비
+ *           dh (int) - 그릴 높이
+ *           hdcSrc (W32_HDC) - 가져올 곳의 DC 핸들
+ *           sx (int) - 원본의 왼쪽
+ *           sy (int) - 원본의 위
+ *           sw (int) - 원본의 너비
+ *           sh (int) - 원본의 높이
+ *           rop (DWORD) - 섞는 방법(래스터 연산 코드)
+ *  반환   : W32_BOOL - 성공하면 1, 실패하면 0
+ *  콜스택 : Win32 앱 → [gs_vGuiExports] w32_StretchBlt()
+ *  등록된 표 : gs_vGuiExports
+ *  호출하는 함수 : w32_BitBlt(), Win32_GetCurrentProcess(), hdc_to_idx(), dc_put_pixel()
+ */
 static W32_BOOL WIN32_ABI w32_StretchBlt(W32_HDC hdcDst, int dx, int dy, int dw, int dh,
                                          W32_HDC hdcSrc, int sx, int sy, int sw, int sh, DWORD rop)
 {
@@ -972,6 +1419,20 @@ static W32_BOOL WIN32_ABI w32_StretchBlt(W32_HDC hdcDst, int dx, int dy, int dw,
     return 1;
 }
 
+/**
+ *  지금 붓의 색으로 사각형 채우기
+ *
+ *  입력   : hdc (W32_HDC) - 그리기 대상(DC) 핸들
+ *           x (int) - X 좌표
+ *           y (int) - Y 좌표
+ *           w (int) - 너비
+ *           h (int) - 높이
+ *           rop (DWORD) - 섞는 방법(래스터 연산 코드) (받기만 하고 쓰지 않는다)
+ *  반환   : W32_BOOL - 성공하면 1, 실패하면 0
+ *  콜스택 : Win32 앱 → [gs_vGuiExports] w32_PatBlt()
+ *  등록된 표 : gs_vGuiExports
+ *  호출하는 함수 : Win32_GetCurrentProcess(), hdc_to_idx(), dc_fill_rect(), Win32_ColorRefToJG()
+ */
 static W32_BOOL WIN32_ABI w32_PatBlt(W32_HDC hdc, int x, int y, int w, int h, DWORD rop)
 {
     (void)rop;
@@ -983,6 +1444,16 @@ static W32_BOOL WIN32_ABI w32_PatBlt(W32_HDC hdc, int x, int y, int w, int h, DW
     return 1;
 }
 
+/**
+ *  DC의 글자색 바꾸기
+ *
+ *  입력   : hdc (W32_HDC) - 그리기 대상(DC) 핸들
+ *           color (W32_COLORREF) - 색(0x00BBGGRR)
+ *  반환   : W32_COLORREF - 이전 글자색
+ *  콜스택 : Win32 앱 → [gs_vGuiExports] w32_SetTextColor()
+ *  등록된 표 : gs_vGuiExports
+ *  호출하는 함수 : Win32_GetCurrentProcess(), hdc_to_idx()
+ */
 static W32_COLORREF WIN32_ABI w32_SetTextColor(W32_HDC hdc, W32_COLORREF color)
 {
     WIN32_PROCESS* pProc = Win32_GetCurrentProcess();
@@ -993,6 +1464,16 @@ static W32_COLORREF WIN32_ABI w32_SetTextColor(W32_HDC hdc, W32_COLORREF color)
     return prev;
 }
 
+/**
+ *  DC의 글자 배경색 바꾸기
+ *
+ *  입력   : hdc (W32_HDC) - 그리기 대상(DC) 핸들
+ *           color (W32_COLORREF) - 색(0x00BBGGRR)
+ *  반환   : W32_COLORREF - 이전 배경색
+ *  콜스택 : Win32 앱 → [gs_vGuiExports] w32_SetBkColor()
+ *  등록된 표 : gs_vGuiExports
+ *  호출하는 함수 : Win32_GetCurrentProcess(), hdc_to_idx()
+ */
 static W32_COLORREF WIN32_ABI w32_SetBkColor(W32_HDC hdc, W32_COLORREF color)
 {
     WIN32_PROCESS* pProc = Win32_GetCurrentProcess();
@@ -1003,6 +1484,16 @@ static W32_COLORREF WIN32_ABI w32_SetBkColor(W32_HDC hdc, W32_COLORREF color)
     return prev;
 }
 
+/**
+ *  글자의 배경을 칠할지 정하기
+ *
+ *  입력   : hdc (W32_HDC) - 그리기 대상(DC) 핸들
+ *           mode (int) - 1 투명, 2 배경색으로 칠함
+ *  반환   : int - 이전 값
+ *  콜스택 : Win32 앱 → [gs_vGuiExports] w32_SetBkMode()
+ *  등록된 표 : gs_vGuiExports
+ *  호출하는 함수 : Win32_GetCurrentProcess(), hdc_to_idx()
+ */
 static int WIN32_ABI w32_SetBkMode(W32_HDC hdc, int mode)
 {
     WIN32_PROCESS* pProc = Win32_GetCurrentProcess();
@@ -1013,6 +1504,20 @@ static int WIN32_ABI w32_SetBkMode(W32_HDC hdc, int mode)
     return prev;
 }
 
+/**
+ *  글자 그리기
+ *
+ *  입력   : hdc (W32_HDC) - 그리기 대상(DC) 핸들
+ *           x (int) - X 좌표
+ *           y (int) - Y 좌표
+ *           lpStr (const char*) - 글자
+ *           c (int) - 바이트 수
+ *  반환   : W32_BOOL - 성공하면 1, 실패하면 0
+ *  콜스택 : Win32 앱 → [gs_vGuiExports] w32_TextOutA()
+ *  등록된 표 : gs_vGuiExports
+ *  호출하는 곳 : w32_TextOutW(), w32_DrawTextA()
+ *  호출하는 함수 : Win32_GetCurrentProcess(), hdc_to_idx(), dc_draw_text()
+ */
 static W32_BOOL WIN32_ABI w32_TextOutA(W32_HDC hdc, int x, int y, const char* lpStr, int c)
 {
     WIN32_PROCESS* pProc = Win32_GetCurrentProcess();
@@ -1022,6 +1527,16 @@ static W32_BOOL WIN32_ABI w32_TextOutA(W32_HDC hdc, int x, int y, const char* lp
     return 1;
 }
 
+/**
+ *  글자를 그릴 때의 너비 재기
+ *
+ *  기능   : 영문은 8픽셀, 한글은 16픽셀로 센다. UTF-8과 완성형을 모두 받는다.
+ *  입력   : str (const char*) - 글자
+ *           len (int) - 바이트 수
+ *  반환   : int - 너비(픽셀)
+ *  콜스택 : Win32 앱 → [gs_vGuiExports] w32_DrawTextA() → dc_measure_text_width()
+ *  호출하는 곳 : w32_GetTextExtentPoint32A(), w32_DrawTextA()
+ */
 static int dc_measure_text_width(const char* str, int len)
 {
     if (!str || len <= 0) return 0;
@@ -1033,16 +1548,20 @@ static int dc_measure_text_width(const char* str, int len)
         {
             px += FONT_ENGLISHWIDTH;
         }
+        // [비트] 비트 7~4만 쓴다
         else if ((ch & 0xF0u) == 0xE0u && i + 2 < len &&
+                 // [비트] 비트 7~6만 쓴다
                  ((BYTE)str[i + 1] & 0xC0u) == 0x80u &&
                  ((BYTE)str[i + 2] & 0xC0u) == 0x80u)
         {
+            // [비트] 앞 바이트의 아래 4비트와 다음 두 바이트의 아래 6비트씩을 이어 붙여 유니코드 번호를 만든다
             DWORD cpVal = ((DWORD)(ch & 0x0Fu) << 12) |
                           ((DWORD)((BYTE)str[i + 1] & 0x3Fu) << 6) |
                           (DWORD)((BYTE)str[i + 2] & 0x3Fu);
             px += jg_ucs_to_euckr(cpVal) ? FONT_HANGULWIDTH : FONT_ENGLISHWIDTH;
             i += 2;
         }
+        // [비트] 비트 7~5만 쓴다
         else if ((ch & 0xE0u) == 0xC0u && i + 1 < len)
         {
             px += FONT_ENGLISHWIDTH;
@@ -1061,6 +1580,19 @@ static int dc_measure_text_width(const char* str, int len)
     return px;
 }
 
+/**
+ *  UTF-16 글자 그리기(최대 511글자)
+ *
+ *  입력   : hdc (W32_HDC) - 그리기 대상(DC) 핸들
+ *           x (int) - X 좌표
+ *           y (int) - Y 좌표
+ *           lpStr (const W32_WCHAR*) - 글자
+ *           c (int) - 글자 수. 음수이면 끝까지
+ *  반환   : W32_BOOL - 성공하면 1, 실패하면 0
+ *  콜스택 : Win32 앱 → [gs_vGuiExports] w32_TextOutW()
+ *  등록된 표 : gs_vGuiExports
+ *  호출하는 함수 : Win32_WideToAscii(), w32_TextOutA(), strlen()
+ */
 static W32_BOOL WIN32_ABI w32_TextOutW(W32_HDC hdc, int x, int y, const W32_WCHAR* lpStr, int c)
 {
     if (!lpStr) return 0;
@@ -1075,6 +1607,18 @@ static W32_BOOL WIN32_ABI w32_TextOutW(W32_HDC hdc, int x, int y, const W32_WCHA
     return w32_TextOutA(hdc, x, y, buf, (int)strlen(buf));
 }
 
+/**
+ *  글자의 너비와 높이 재기
+ *
+ *  입력   : hdc (W32_HDC) - 그리기 대상(DC) 핸들 (받기만 하고 쓰지 않는다)
+ *           lpStr (const char*) - 글자
+ *           c (int) - 바이트 수. 음수이면 끝까지
+ *  출력   : psizl (W32_SIZE*) - 너비와 높이
+ *  반환   : W32_BOOL - 성공하면 1, 실패하면 0
+ *  콜스택 : Win32 앱 → [gs_vGuiExports] w32_GetTextExtentPoint32A()
+ *  등록된 표 : gs_vGuiExports
+ *  호출하는 함수 : strlen(), dc_measure_text_width()
+ */
 static W32_BOOL WIN32_ABI w32_GetTextExtentPoint32A(W32_HDC hdc, const char* lpStr, int c, W32_SIZE* psizl)
 {
     (void)hdc;
@@ -1085,6 +1629,20 @@ static W32_BOOL WIN32_ABI w32_GetTextExtentPoint32A(W32_HDC hdc, const char* lpS
     return 1;
 }
 
+/**
+ *  사각형 그리기. 안은 붓, 테두리는 펜으로 칠한다
+ *
+ *  입력   : hdc (W32_HDC) - 그리기 대상(DC) 핸들
+ *           left (int) - 왼쪽
+ *           top (int) - 위
+ *           right (int) - 오른쪽(제외)
+ *           bottom (int) - 아래(제외)
+ *  반환   : W32_BOOL - 성공하면 1, 실패하면 0
+ *  콜스택 : Win32 앱 → [gs_vGuiExports] w32_Rectangle()
+ *  등록된 표 : gs_vGuiExports
+ *  호출하는 곳 : w32_RoundRect()
+ *  호출하는 함수 : Win32_GetCurrentProcess(), hdc_to_idx(), dc_fill_rect(), Win32_ColorRefToJG(), dc_draw_line()
+ */
 static W32_BOOL WIN32_ABI w32_Rectangle(W32_HDC hdc, int left, int top, int right, int bottom)
 {
     WIN32_PROCESS* pProc = Win32_GetCurrentProcess();
@@ -1104,12 +1662,41 @@ static W32_BOOL WIN32_ABI w32_Rectangle(W32_HDC hdc, int left, int top, int righ
     return 1;
 }
 
+/**
+ *  모서리가 둥근 사각형 그리기. 여기서는 둥글리지 않는다
+ *
+ *  입력   : hdc (W32_HDC) - 그리기 대상(DC) 핸들
+ *           l (int) - 왼쪽
+ *           t (int) - 위
+ *           r (int) - 오른쪽
+ *           b (int) - 아래
+ *           rw (int) - 모서리의 너비 (받기만 하고 쓰지 않는다)
+ *           rh (int) - 모서리의 높이 (받기만 하고 쓰지 않는다)
+ *  반환   : W32_BOOL - 성공하면 1, 실패하면 0
+ *  콜스택 : Win32 앱 → [gs_vGuiExports] w32_RoundRect()
+ *  등록된 표 : gs_vGuiExports
+ *  호출하는 함수 : w32_Rectangle()
+ */
 static W32_BOOL WIN32_ABI w32_RoundRect(W32_HDC hdc, int l, int t, int r, int b, int rw, int rh)
 {
     (void)rw; (void)rh;
     return w32_Rectangle(hdc, l, t, r, b);
 }
 
+/**
+ *  타원 그리기
+ *
+ *  기능   : 타원의 식 x²·ry² + y²·rx² ≤ rx²·ry²에 맞는 픽셀을 칠하고, 경계에 가까운 픽셀은 펜 색으로 칠한다.
+ *  입력   : hdc (W32_HDC) - 그리기 대상(DC) 핸들
+ *           left (int) - 왼쪽
+ *           top (int) - 위
+ *           right (int) - 오른쪽
+ *           bottom (int) - 아래
+ *  반환   : W32_BOOL - 성공하면 1, 실패하면 0
+ *  콜스택 : Win32 앱 → [gs_vGuiExports] w32_Ellipse()
+ *  등록된 표 : gs_vGuiExports
+ *  호출하는 함수 : Win32_GetCurrentProcess(), hdc_to_idx(), Win32_ColorRefToJG(), dc_put_pixel()
+ */
 static W32_BOOL WIN32_ABI w32_Ellipse(W32_HDC hdc, int left, int top, int right, int bottom)
 {
     WIN32_PROCESS* pProc = Win32_GetCurrentProcess();
@@ -1145,6 +1732,19 @@ static W32_BOOL WIN32_ABI w32_Ellipse(W32_HDC hdc, int left, int top, int right,
     return 1;
 }
 
+/**
+ *  펜의 위치 옮기기
+ *
+ *  입력   : hdc (W32_HDC) - 그리기 대상(DC) 핸들
+ *           x (int) - X 좌표
+ *           y (int) - Y 좌표
+ *  출력   : lpPrev (W32_POINT*) - 이전 위치(NULL 가능)
+ *  반환   : W32_BOOL - 성공하면 1, 실패하면 0
+ *  콜스택 : Win32 앱 → [gs_vGuiExports] w32_MoveToEx()
+ *  등록된 표 : gs_vGuiExports
+ *  호출하는 곳 : w32_Polyline()
+ *  호출하는 함수 : Win32_GetCurrentProcess(), hdc_to_idx()
+ */
 static W32_BOOL WIN32_ABI w32_MoveToEx(W32_HDC hdc, int x, int y, W32_POINT* lpPrev)
 {
     WIN32_PROCESS* pProc = Win32_GetCurrentProcess();
@@ -1156,6 +1756,18 @@ static W32_BOOL WIN32_ABI w32_MoveToEx(W32_HDC hdc, int x, int y, W32_POINT* lpP
     return 1;
 }
 
+/**
+ *  지금 펜 위치에서 직선을 긋고 펜을 그 끝으로 옮기기
+ *
+ *  입력   : hdc (W32_HDC) - 그리기 대상(DC) 핸들
+ *           x (int) - X 좌표
+ *           y (int) - Y 좌표
+ *  반환   : W32_BOOL - 성공하면 1, 실패하면 0
+ *  콜스택 : Win32 앱 → [gs_vGuiExports] w32_LineTo()
+ *  등록된 표 : gs_vGuiExports
+ *  호출하는 곳 : w32_Polyline(), w32_Polygon()
+ *  호출하는 함수 : Win32_GetCurrentProcess(), hdc_to_idx(), dc_draw_line(), Win32_ColorRefToJG()
+ */
 static W32_BOOL WIN32_ABI w32_LineTo(W32_HDC hdc, int x, int y)
 {
     WIN32_PROCESS* pProc = Win32_GetCurrentProcess();
@@ -1168,6 +1780,18 @@ static W32_BOOL WIN32_ABI w32_LineTo(W32_HDC hdc, int x, int y)
     return 1;
 }
 
+/**
+ *  점들을 차례로 잇는 선 그리기
+ *
+ *  입력   : hdc (W32_HDC) - 그리기 대상(DC) 핸들
+ *           apt (const W32_POINT*) - 점들의 배열
+ *           cpt (int) - 점의 수
+ *  반환   : W32_BOOL - 성공하면 1, 실패하면 0
+ *  콜스택 : Win32 앱 → [gs_vGuiExports] w32_Polyline()
+ *  등록된 표 : gs_vGuiExports
+ *  호출하는 곳 : w32_Polygon()
+ *  호출하는 함수 : w32_MoveToEx(), w32_LineTo()
+ */
 static W32_BOOL WIN32_ABI w32_Polyline(W32_HDC hdc, const W32_POINT* apt, int cpt)
 {
     if (!apt || cpt < 2) return 0;
@@ -1177,6 +1801,17 @@ static W32_BOOL WIN32_ABI w32_Polyline(W32_HDC hdc, const W32_POINT* apt, int cp
     return 1;
 }
 
+/**
+ *  다각형의 테두리 그리기. 안은 칠하지 않는다
+ *
+ *  입력   : hdc (W32_HDC) - 그리기 대상(DC) 핸들
+ *           apt (const W32_POINT*) - 점들의 배열
+ *           cpt (int) - 점의 수
+ *  반환   : W32_BOOL - 성공하면 1, 실패하면 0
+ *  콜스택 : Win32 앱 → [gs_vGuiExports] w32_Polygon()
+ *  등록된 표 : gs_vGuiExports
+ *  호출하는 함수 : w32_Polyline(), w32_LineTo()
+ */
 static W32_BOOL WIN32_ABI w32_Polygon(W32_HDC hdc, const W32_POINT* apt, int cpt)
 {
     if (!apt || cpt < 3) return 0;
@@ -1185,6 +1820,18 @@ static W32_BOOL WIN32_ABI w32_Polygon(W32_HDC hdc, const W32_POINT* apt, int cpt
     return 1;
 }
 
+/**
+ *  픽셀 하나 찍기
+ *
+ *  입력   : hdc (W32_HDC) - 그리기 대상(DC) 핸들
+ *           x (int) - X 좌표
+ *           y (int) - Y 좌표
+ *           color (W32_COLORREF) - 색(0x00BBGGRR)
+ *  반환   : W32_COLORREF - color 그대로
+ *  콜스택 : Win32 앱 → [gs_vGuiExports] w32_SetPixel()
+ *  등록된 표 : gs_vGuiExports
+ *  호출하는 함수 : Win32_GetCurrentProcess(), hdc_to_idx(), dc_put_pixel(), Win32_ColorRefToJG()
+ */
 static W32_COLORREF WIN32_ABI w32_SetPixel(W32_HDC hdc, int x, int y, W32_COLORREF color)
 {
     WIN32_PROCESS* pProc = Win32_GetCurrentProcess();
@@ -1194,12 +1841,24 @@ static W32_COLORREF WIN32_ABI w32_SetPixel(W32_HDC hdc, int x, int y, W32_COLORR
     return color;
 }
 
+/**
+ *  픽셀 하나 읽기
+ *
+ *  입력   : hdc (W32_HDC) - 그리기 대상(DC) 핸들
+ *           x (int) - X 좌표
+ *           y (int) - Y 좌표
+ *  반환   : W32_COLORREF - 색(0x00BBGGRR)
+ *  콜스택 : Win32 앱 → [gs_vGuiExports] w32_GetPixel()
+ *  등록된 표 : gs_vGuiExports
+ *  호출하는 함수 : Win32_GetCurrentProcess(), hdc_to_idx(), dc_get_pixel()
+ */
 static W32_COLORREF WIN32_ABI w32_GetPixel(W32_HDC hdc, int x, int y)
 {
     WIN32_PROCESS* pProc = Win32_GetCurrentProcess();
     int dci = hdc_to_idx(hdc);
     if (!pProc || dci < 0) return 0;
     COLOR c = dc_get_pixel(pProc, &pProc->dcs[dci], x, y);
+    // [비트] 커널 색 0x00RRGGBB를 빨강, 초록, 파랑으로 나눠 Windows 색 0x00BBGGRR로 다시 합친다
     BYTE r = (BYTE)((c >> 16) & 0xFF), g = (BYTE)((c >> 8) & 0xFF), b = (BYTE)(c & 0xFF);
     return (DWORD)r | ((DWORD)g << 8) | ((DWORD)b << 16);
 }
@@ -1207,6 +1866,16 @@ static W32_COLORREF WIN32_ABI w32_GetPixel(W32_HDC hdc, int x, int y)
 // ============================================================================
 // USER32.DLL Implementations (Full Controls, Unicode *W, Capture, Keyboard)
 // ============================================================================
+/**
+ *  창 종류(이름과 창 프로시저) 등록하기
+ *
+ *  입력   : lpWC (const W32_WNDCLASSA*) - 창 종류의 정보(이름, 창 프로시저, 배경 등)
+ *  반환   : WORD - 등록 번호. 자리가 없으면 0
+ *  콜스택 : Win32 앱 → [gs_vGuiExports] w32_RegisterClassA()
+ *  등록된 표 : gs_vGuiExports
+ *  호출하는 곳 : w32_RegisterClassW(), w32_RegisterClassExA(), w32_RegisterClassExW()
+ *  호출하는 함수 : Win32_GetCurrentProcess(), g_strncpy()
+ */
 static WORD WIN32_ABI w32_RegisterClassA(const W32_WNDCLASSA* lpWC)
 {
     WIN32_PROCESS* pProc = Win32_GetCurrentProcess();
@@ -1226,6 +1895,15 @@ static WORD WIN32_ABI w32_RegisterClassA(const W32_WNDCLASSA* lpWC)
     return 0;
 }
 
+/**
+ *  창 종류 등록하기(UTF-16 이름)
+ *
+ *  입력   : lpWC (const W32_WNDCLASSW*) - 창 종류의 정보(이름, 창 프로시저, 배경 등)
+ *  반환   : WORD - 등록 번호. 자리가 없으면 0
+ *  콜스택 : Win32 앱 → [gs_vGuiExports] w32_RegisterClassW()
+ *  등록된 표 : gs_vGuiExports
+ *  호출하는 함수 : Win32_WideToAscii(), memset(), w32_RegisterClassA()
+ */
 static WORD WIN32_ABI w32_RegisterClassW(const W32_WNDCLASSW* lpWC)
 {
     if (!lpWC || !lpWC->lpszClassName) return 0;
@@ -1239,6 +1917,15 @@ static WORD WIN32_ABI w32_RegisterClassW(const W32_WNDCLASSW* lpWC)
     return w32_RegisterClassA(&a);
 }
 
+/**
+ *  창 종류 등록하기(확장)
+ *
+ *  입력   : lpWC (const W32_WNDCLASSEXA*) - 창 종류의 정보(이름, 창 프로시저, 배경 등)
+ *  반환   : WORD - 등록 번호. 자리가 없으면 0
+ *  콜스택 : Win32 앱 → [gs_vGuiExports] w32_RegisterClassExA()
+ *  등록된 표 : gs_vGuiExports
+ *  호출하는 함수 : memset(), w32_RegisterClassA()
+ */
 static WORD WIN32_ABI w32_RegisterClassExA(const W32_WNDCLASSEXA* lpWC)
 {
     if (!lpWC) return 0;
@@ -1250,6 +1937,15 @@ static WORD WIN32_ABI w32_RegisterClassExA(const W32_WNDCLASSEXA* lpWC)
     return w32_RegisterClassA(&wc);
 }
 
+/**
+ *  창 종류 등록하기(확장, UTF-16 이름)
+ *
+ *  입력   : lpWC (const W32_WNDCLASSEXW*) - 창 종류의 정보(이름, 창 프로시저, 배경 등)
+ *  반환   : WORD - 등록 번호. 자리가 없으면 0
+ *  콜스택 : Win32 앱 → [gs_vGuiExports] w32_RegisterClassExW()
+ *  등록된 표 : gs_vGuiExports
+ *  호출하는 함수 : Win32_WideToAscii(), memset(), w32_RegisterClassA()
+ */
 static WORD WIN32_ABI w32_RegisterClassExW(const W32_WNDCLASSEXW* lpWC)
 {
     if (!lpWC || !lpWC->lpszClassName) return 0;
@@ -1266,6 +1962,21 @@ static WORD WIN32_ABI w32_RegisterClassExW(const W32_WNDCLASSEXW* lpWC)
 static W32_LRESULT WIN32_ABI w32_DefWindowProcA(W32_HWND hwnd, W32_UINT msg,
                                                 W32_WPARAM wParam, W32_LPARAM lParam);
 
+/**
+ *  프로그램의 창 프로시저 부르기
+ *
+ *  기능   : 32비트 프로그램이면 64비트에서 32비트로 넘어가는 WoW64_CallWndProc32()를 거친다.
+ *  입력   : pProc (WIN32_PROCESS*) - 프로그램 하나의 상태(WIN32_PROCESS)
+ *           fn (W32_WNDPROC) - 창 프로시저의 주소
+ *           hwnd (W32_HWND) - 창 핸들
+ *           msg (W32_UINT) - 창 메시지 번호
+ *           wParam (W32_WPARAM) - 메시지의 첫 번째 값
+ *           lParam (W32_LPARAM) - 메시지의 두 번째 값
+ *  반환   : W32_LRESULT - 창 프로시저가 돌려준 값
+ *  콜스택 : Win32 앱 → [gs_vGuiExports] w32_CreateWindowExA() → invoke_wndproc()
+ *  호출하는 곳 : w32_DefWindowProcA(), w32_CreateWindowExA(), w32_UpdateWindow(), w32_DestroyWindow(), w32_MoveWindow(), w32_SendMessageA(), w32_DispatchMessageA()
+ *  호출하는 함수 : w32_DefWindowProcA()(주소를 넘김), WoW64_CallWndProc32()
+ */
 static W32_LRESULT invoke_wndproc(WIN32_PROCESS* pProc, W32_WNDPROC fn, W32_HWND hwnd,
                                   W32_UINT msg, W32_WPARAM wParam, W32_LPARAM lParam)
 {
@@ -1275,6 +1986,20 @@ static W32_LRESULT invoke_wndproc(WIN32_PROCESS* pProc, W32_WNDPROC fn, W32_HWND
     return fn(hwnd, msg, wParam, lParam);
 }
 
+/**
+ *  창 메시지의 기본 처리
+ *
+ *  기능   : WM_CLOSE이면 WM_DESTROY를 보낸 뒤 창을 없앤다. 나머지는 아무 일도 하지 않는다.
+ *  입력   : hwnd (W32_HWND) - 창 핸들
+ *           msg (W32_UINT) - 창 메시지 번호
+ *           wParam (W32_WPARAM) - 메시지의 첫 번째 값 (받기만 하고 쓰지 않는다)
+ *           lParam (W32_LPARAM) - 메시지의 두 번째 값 (받기만 하고 쓰지 않는다)
+ *  반환   : W32_LRESULT - 항상 0
+ *  콜스택 : Win32 앱 → [gs_vGuiExports] w32_DefWindowProcA()
+ *  등록된 표 : gs_vGuiExports
+ *  호출하는 곳 : invoke_wndproc()(주소를 넘김), w32_CreateWindowExA()(주소를 넘김), w32_DispatchMessageA()
+ *  호출하는 함수 : Win32_GetCurrentProcess(), hwnd_to_idx(), invoke_wndproc(), DeleteWindow()
+ */
 static W32_LRESULT WIN32_ABI w32_DefWindowProcA(W32_HWND hwnd, W32_UINT msg,
                                                 W32_WPARAM wParam, W32_LPARAM lParam)
 {
@@ -1302,6 +2027,30 @@ static W32_LRESULT WIN32_ABI w32_DefWindowProcA(W32_HWND hwnd, W32_UINT msg,
 #define PSP_MIN_W   (960 + 16 + 4)
 #define PSP_MIN_H   (544 + 72 + WINDOW_TITLEBAR_HEIGHT + 2)
 
+/**
+ *  창이나 컨트롤 만들기
+ *
+ *  기능   : 종류 이름이 BUTTON, STATIC, EDIT, LISTBOX이고 부모가 있으면 컨트롤을 만든다. 아니면 등록된 종류를 찾아 커널 창을 만들고
+ *           WM_CREATE를 보낸다(32비트 프로그램에는 그 전에 WM_NCCREATE도 보내고, 거절하면 창을 없앤다). 크기를 정하지 않으면 520x380으로
+ *           화면 가운데에 놓는다. "JG PPSSPP" 창은 너무 작으면 PSP 화면의 두 배가 들어가게 키운다.
+ *  입력   : dwExStyle (DWORD) - 확장 창 모양 비트 (받기만 하고 쓰지 않는다)
+ *           lpClassName (const char*) - 창 종류의 이름
+ *           lpWindowName (const char*) - 제목이나 컨트롤의 글자
+ *           dwStyle (DWORD) - 창 모양 비트
+ *           x (int) - X 좌표
+ *           y (int) - Y 좌표
+ *           w (int) - 너비
+ *           h (int) - 높이
+ *           hParent (W32_HWND) - 부모 창
+ *           hMenu (W32_HMENU) - 컨트롤이면 ID, 아니면 메뉴
+ *           hInst (W32_HINSTANCE) - 프로그램의 인스턴스 핸들 (받기만 하고 쓰지 않는다)
+ *           lpParam (void*) - WM_CREATE에 실어 보낼 값
+ *  반환   : W32_HWND - 창 핸들. 실패하면 NULL
+ *  콜스택 : Win32 앱 → [gs_vGuiExports] w32_CreateWindowExA() → CreateWindow() → (창이 생긴 뒤) invoke_wndproc() → 앱의 창 프로시저(WM_CREATE)
+ *  등록된 표 : gs_vGuiExports
+ *  호출하는 곳 : w32_CreateWindowExW()
+ *  호출하는 함수 : Win32_GetCurrentProcess(), g_stricmp(), hwnd_to_idx(), memset(), g_strncpy(), AllocateMemory(), idx_to_hwnd(), w32_DefWindowProcA()(주소를 넘김), resolve_brush_color(), GetScreenArea() 외 11개
+ */
 static W32_HWND WIN32_ABI w32_CreateWindowExA(DWORD dwExStyle, const char* lpClassName,
                                               const char* lpWindowName, DWORD dwStyle,
                                               int x, int y, int w, int h,
@@ -1342,6 +2091,7 @@ static W32_HWND WIN32_ABI w32_CreateWindowExA(DWORD dwExStyle, const char* lpCla
         c->lbSelected = -1;
         g_strncpy(c->text, lpWindowName ? lpWindowName : "", sizeof(c->text));
 
+        // [비트] W32_ES_MULTILINE 표시가 있는지 확인한다
         if (ctrlType == 3 && (dwStyle & W32_ES_MULTILINE))
         {
             c->multiText = (char*)AllocateMemory(WIN32_EDIT_MAX_BYTES);
@@ -1395,6 +2145,7 @@ static W32_HWND WIN32_ABI w32_CreateWindowExA(DWORD dwExStyle, const char* lpCla
     pWin->clientW = w - 4; pWin->clientH = h - WINDOW_TITLEBAR_HEIGHT - 2;
     pWin->bgColor = bgCol;
     pWin->style = dwStyle;
+    // [비트] W32_WS_VISIBLE 표시가 있는지 확인한다
     pWin->visible = (dwStyle & W32_WS_VISIBLE) ? TRUE : FALSE;
     pWin->needsPaint = TRUE;
     g_strncpy(pWin->title, lpWindowName ? lpWindowName : "Win32 Application", sizeof(pWin->title));
@@ -1427,6 +2178,26 @@ static W32_HWND WIN32_ABI w32_CreateWindowExA(DWORD dwExStyle, const char* lpCla
     return hwnd;
 }
 
+/**
+ *  창이나 컨트롤 만들기(UTF-16 이름)
+ *
+ *  입력   : ex (DWORD) - 확장 창 모양 비트
+ *           clsW (const W32_WCHAR*) - 창 종류의 이름
+ *           nameW (const W32_WCHAR*) - 제목
+ *           style (DWORD) - 창 모양 비트
+ *           x (int) - X 좌표
+ *           y (int) - Y 좌표
+ *           w (int) - 너비
+ *           h (int) - 높이
+ *           par (W32_HWND) - 부모 창
+ *           menu (W32_HMENU) - 컨트롤의 ID나 메뉴
+ *           inst (W32_HINSTANCE) - 프로그램의 인스턴스 핸들
+ *           param (void*) - WM_CREATE에 실어 보낼 값
+ *  반환   : W32_HWND - 창 핸들. 실패하면 NULL
+ *  콜스택 : Win32 앱 → [gs_vGuiExports] w32_CreateWindowExW()
+ *  등록된 표 : gs_vGuiExports
+ *  호출하는 함수 : Win32_WideToAscii(), w32_CreateWindowExA()
+ */
 static W32_HWND WIN32_ABI w32_CreateWindowExW(DWORD ex, const W32_WCHAR* clsW, const W32_WCHAR* nameW,
                                               DWORD style, int x, int y, int w, int h,
                                               W32_HWND par, W32_HMENU menu, W32_HINSTANCE inst, void* param)
@@ -1437,6 +2208,16 @@ static W32_HWND WIN32_ABI w32_CreateWindowExW(DWORD ex, const W32_WCHAR* clsW, c
     return w32_CreateWindowExA(ex, cls, name, style, x, y, w, h, par, menu, inst, param);
 }
 
+/**
+ *  창 보이기 또는 숨기기
+ *
+ *  입력   : hwnd (W32_HWND) - 창 핸들
+ *           nCmdShow (int) - 0이면 숨기고, 아니면 보인다
+ *  반환   : W32_BOOL - 성공하면 1, 실패하면 0
+ *  콜스택 : Win32 앱 → [gs_vGuiExports] w32_ShowWindow()
+ *  등록된 표 : gs_vGuiExports
+ *  호출하는 함수 : Win32_GetCurrentProcess(), hwnd_to_idx(), ShowWindow()
+ */
 static W32_BOOL WIN32_ABI w32_ShowWindow(W32_HWND hwnd, int nCmdShow)
 {
     WIN32_PROCESS* pProc = Win32_GetCurrentProcess();
@@ -1452,6 +2233,15 @@ static W32_BOOL WIN32_ABI w32_ShowWindow(W32_HWND hwnd, int nCmdShow)
     return 1;
 }
 
+/**
+ *  다시 그릴 것이 있으면 WM_PAINT를 바로 보내기
+ *
+ *  입력   : hwnd (W32_HWND) - 창 핸들
+ *  반환   : W32_BOOL - 성공하면 1, 실패하면 0
+ *  콜스택 : Win32 앱 → [gs_vGuiExports] w32_UpdateWindow()
+ *  등록된 표 : gs_vGuiExports
+ *  호출하는 함수 : Win32_GetCurrentProcess(), hwnd_to_idx(), invoke_wndproc(), Win32_DrawWindowControls(), UpdateScreenByID()
+ */
 static W32_BOOL WIN32_ABI w32_UpdateWindow(W32_HWND hwnd)
 {
     WIN32_PROCESS* pProc = Win32_GetCurrentProcess();
@@ -1468,6 +2258,15 @@ static W32_BOOL WIN32_ABI w32_UpdateWindow(W32_HWND hwnd)
     return 1;
 }
 
+/**
+ *  창 없애기. WM_DESTROY를 보낸 뒤 커널 창을 지운다
+ *
+ *  입력   : hwnd (W32_HWND) - 창 핸들
+ *  반환   : W32_BOOL - 성공하면 1, 실패하면 0
+ *  콜스택 : Win32 앱 → [gs_vGuiExports] w32_DestroyWindow()
+ *  등록된 표 : gs_vGuiExports
+ *  호출하는 함수 : Win32_GetCurrentProcess(), hwnd_to_idx(), invoke_wndproc(), DeleteWindow()
+ */
 static W32_BOOL WIN32_ABI w32_DestroyWindow(W32_HWND hwnd)
 {
     WIN32_PROCESS* pProc = Win32_GetCurrentProcess();
@@ -1484,6 +2283,17 @@ static W32_BOOL WIN32_ABI w32_DestroyWindow(W32_HWND hwnd)
     return 1;
 }
 
+/**
+ *  창의 제목이나 컨트롤의 글자 바꾸기
+ *
+ *  입력   : hwnd (W32_HWND) - 창 핸들
+ *           lpText (const char*) - 글자
+ *  반환   : W32_BOOL - 성공하면 1, 실패하면 0
+ *  콜스택 : Win32 앱 → [gs_vGuiExports] w32_SetWindowTextA()
+ *  등록된 표 : gs_vGuiExports
+ *  호출하는 곳 : w32_SetWindowTextW(), w32_SetDlgItemTextA(), w32_SendMessageA()
+ *  호출하는 함수 : Win32_GetCurrentProcess(), hwnd_to_idx(), g_strncpy(), Win32_DrawWindowControls(), UpdateScreenByID(), DrawWindowTitle(), w32_to_kr()
+ */
 static W32_BOOL WIN32_ABI w32_SetWindowTextA(W32_HWND hwnd, const char* lpText)
 {
     WIN32_PROCESS* pProc = Win32_GetCurrentProcess();
@@ -1493,6 +2303,7 @@ static W32_BOOL WIN32_ABI w32_SetWindowTextA(W32_HWND hwnd, const char* lpText)
     if (pWin->isChild)
     {
         WIN32_CONTROL* c = &pProc->controls[pWin->ctrlIdx];
+        // [비트] W32_ES_MULTILINE 표시가 있는지 확인한다
         if (c->ctrlType == 3 && (c->style & W32_ES_MULTILINE) && c->multiText)
             g_strncpy(c->multiText, lpText ? lpText : "", WIN32_EDIT_MAX_BYTES);
         else
@@ -1515,6 +2326,16 @@ static W32_BOOL WIN32_ABI w32_SetWindowTextA(W32_HWND hwnd, const char* lpText)
     return 1;
 }
 
+/**
+ *  창의 제목이나 컨트롤의 글자 바꾸기(UTF-16)
+ *
+ *  입력   : hwnd (W32_HWND) - 창 핸들
+ *           lpText (const W32_WCHAR*) - 글자
+ *  반환   : W32_BOOL - 성공하면 1, 실패하면 0
+ *  콜스택 : Win32 앱 → [gs_vGuiExports] w32_SetWindowTextW()
+ *  등록된 표 : gs_vGuiExports
+ *  호출하는 함수 : Win32_WideToAscii(), w32_SetWindowTextA()
+ */
 static W32_BOOL WIN32_ABI w32_SetWindowTextW(W32_HWND hwnd, const W32_WCHAR* lpText)
 {
     char buf[256];
@@ -1522,6 +2343,18 @@ static W32_BOOL WIN32_ABI w32_SetWindowTextW(W32_HWND hwnd, const W32_WCHAR* lpT
     return w32_SetWindowTextA(hwnd, buf);
 }
 
+/**
+ *  창의 제목이나 컨트롤의 글자 읽기
+ *
+ *  입력   : hwnd (W32_HWND) - 창 핸들
+ *           nMax (int) - 버퍼 크기
+ *  출력   : lpBuf (char*) - 결과 글자를 받을 버퍼
+ *  반환   : int - 읽은 바이트 수
+ *  콜스택 : Win32 앱 → [gs_vGuiExports] w32_GetWindowTextA()
+ *  등록된 표 : gs_vGuiExports
+ *  호출하는 곳 : w32_GetWindowTextW(), w32_GetDlgItemTextA(), w32_SendMessageA()
+ *  호출하는 함수 : Win32_GetCurrentProcess(), hwnd_to_idx(), g_strncpy(), strlen()
+ */
 static int WIN32_ABI w32_GetWindowTextA(W32_HWND hwnd, char* lpBuf, int nMax)
 {
     WIN32_PROCESS* pProc = Win32_GetCurrentProcess();
@@ -1532,6 +2365,7 @@ static int WIN32_ABI w32_GetWindowTextA(W32_HWND hwnd, char* lpBuf, int nMax)
     if (pWin->isChild)
     {
         WIN32_CONTROL* c = &pProc->controls[pWin->ctrlIdx];
+        // [비트] W32_ES_MULTILINE 표시가 있는지 확인한다
         src = (c->ctrlType == 3 && (c->style & W32_ES_MULTILINE) && c->multiText) ? c->multiText : c->text;
     }
     else src = pWin->title;
@@ -1539,6 +2373,17 @@ static int WIN32_ABI w32_GetWindowTextA(W32_HWND hwnd, char* lpBuf, int nMax)
     return (int)strlen(lpBuf);
 }
 
+/**
+ *  창의 제목이나 컨트롤의 글자 읽기(UTF-16)
+ *
+ *  입력   : hwnd (W32_HWND) - 창 핸들
+ *           nMax (int) - 버퍼 크기(글자 수)
+ *  출력   : lpBuf (W32_WCHAR*) - 결과 글자(UTF-16)를 받을 버퍼
+ *  반환   : int - 글자 수
+ *  콜스택 : Win32 앱 → [gs_vGuiExports] w32_GetWindowTextW()
+ *  등록된 표 : gs_vGuiExports
+ *  호출하는 함수 : w32_GetWindowTextA(), Win32_AsciiToWide()
+ */
 static int WIN32_ABI w32_GetWindowTextW(W32_HWND hwnd, W32_WCHAR* lpBuf, int nMax)
 {
     char tmp[256];
@@ -1547,6 +2392,16 @@ static int WIN32_ABI w32_GetWindowTextW(W32_HWND hwnd, W32_WCHAR* lpBuf, int nMa
     return (n < nMax) ? n : (nMax - 1);
 }
 
+/**
+ *  창의 제목이나 컨트롤의 글자 길이 얻기
+ *
+ *  입력   : hwnd (W32_HWND) - 창 핸들
+ *  반환   : int - 바이트 수
+ *  콜스택 : Win32 앱 → [gs_vGuiExports] w32_GetWindowTextLengthA()
+ *  등록된 표 : gs_vGuiExports
+ *  호출하는 곳 : w32_SendMessageA()
+ *  호출하는 함수 : Win32_GetCurrentProcess(), hwnd_to_idx(), strlen()
+ */
 static int WIN32_ABI w32_GetWindowTextLengthA(W32_HWND hwnd)
 {
     WIN32_PROCESS* pProc = Win32_GetCurrentProcess();
@@ -1556,12 +2411,24 @@ static int WIN32_ABI w32_GetWindowTextLengthA(W32_HWND hwnd)
     if (pWin->isChild)
     {
         WIN32_CONTROL* c = &pProc->controls[pWin->ctrlIdx];
+        // [비트] W32_ES_MULTILINE 표시가 있는지 확인한다
         const char* s = (c->ctrlType == 3 && (c->style & W32_ES_MULTILINE) && c->multiText) ? c->multiText : c->text;
         return (int)strlen(s);
     }
     return (int)strlen(pWin->title);
 }
 
+/**
+ *  부모 창에서 ID로 컨트롤 찾기
+ *
+ *  입력   : hDlg (W32_HWND) - 대화 상자 역할을 하는 창의 핸들
+ *           nID (int) - 컨트롤의 ID
+ *  반환   : W32_HWND - 컨트롤 핸들. 없으면 NULL
+ *  콜스택 : Win32 앱 → [gs_vGuiExports] w32_GetDlgItem()
+ *  등록된 표 : gs_vGuiExports
+ *  호출하는 곳 : w32_SetDlgItemTextA(), w32_GetDlgItemTextA()
+ *  호출하는 함수 : Win32_GetCurrentProcess(), hwnd_to_idx(), idx_to_hwnd()
+ */
 static W32_HWND WIN32_ABI w32_GetDlgItem(W32_HWND hDlg, int nID)
 {
     WIN32_PROCESS* pProc = Win32_GetCurrentProcess();
@@ -1580,16 +2447,49 @@ static W32_HWND WIN32_ABI w32_GetDlgItem(W32_HWND hDlg, int nID)
     return NULL;
 }
 
+/**
+ *  ID로 찾은 컨트롤의 글자 바꾸기
+ *
+ *  입력   : hDlg (W32_HWND) - 대화 상자 역할을 하는 창의 핸들
+ *           nID (int) - 컨트롤의 ID
+ *           lpText (const char*) - 글자
+ *  반환   : W32_BOOL - 성공하면 1, 실패하면 0
+ *  콜스택 : Win32 앱 → [gs_vGuiExports] w32_SetDlgItemTextA()
+ *  등록된 표 : gs_vGuiExports
+ *  호출하는 함수 : w32_SetWindowTextA(), w32_GetDlgItem()
+ */
 static W32_BOOL WIN32_ABI w32_SetDlgItemTextA(W32_HWND hDlg, int nID, const char* lpText)
 {
     return w32_SetWindowTextA(w32_GetDlgItem(hDlg, nID), lpText);
 }
 
+/**
+ *  ID로 찾은 컨트롤의 글자 읽기
+ *
+ *  입력   : hDlg (W32_HWND) - 대화 상자 역할을 하는 창의 핸들
+ *           nID (int) - 컨트롤의 ID
+ *           nMax (int) - 버퍼 크기
+ *  출력   : lpBuf (char*) - 결과 글자를 받을 버퍼
+ *  반환   : W32_UINT - 읽은 바이트 수
+ *  콜스택 : Win32 앱 → [gs_vGuiExports] w32_GetDlgItemTextA()
+ *  등록된 표 : gs_vGuiExports
+ *  호출하는 함수 : w32_GetWindowTextA(), w32_GetDlgItem()
+ */
 static W32_UINT WIN32_ABI w32_GetDlgItemTextA(W32_HWND hDlg, int nID, char* lpBuf, int nMax)
 {
     return (W32_UINT)w32_GetWindowTextA(w32_GetDlgItem(hDlg, nID), lpBuf, nMax);
 }
 
+/**
+ *  컨트롤을 쓸 수 있게 하거나 막기
+ *
+ *  입력   : hwnd (W32_HWND) - 창 핸들
+ *           bEnable (W32_BOOL) - 1이면 쓸 수 있게
+ *  반환   : W32_BOOL - 성공하면 1, 실패하면 0
+ *  콜스택 : Win32 앱 → [gs_vGuiExports] w32_EnableWindow()
+ *  등록된 표 : gs_vGuiExports
+ *  호출하는 함수 : Win32_GetCurrentProcess(), hwnd_to_idx(), Win32_DrawWindowControls(), UpdateScreenByID()
+ */
 static W32_BOOL WIN32_ABI w32_EnableWindow(W32_HWND hwnd, W32_BOOL bEnable)
 {
     WIN32_PROCESS* pProc = Win32_GetCurrentProcess();
@@ -1605,6 +2505,20 @@ static W32_BOOL WIN32_ABI w32_EnableWindow(W32_HWND hwnd, W32_BOOL bEnable)
     return 1;
 }
 
+/**
+ *  창이나 컨트롤의 위치와 크기 바꾸기. 창의 크기가 바뀌면 WM_SIZE를 보낸다
+ *
+ *  입력   : hwnd (W32_HWND) - 창 핸들
+ *           x (int) - 새 X
+ *           y (int) - 새 Y
+ *           w (int) - 너비
+ *           h (int) - 높이
+ *           bRepaint (W32_BOOL) - 바로 다시 그릴지
+ *  반환   : W32_BOOL - 성공하면 1, 실패하면 0
+ *  콜스택 : Win32 앱 → [gs_vGuiExports] w32_MoveWindow()
+ *  등록된 표 : gs_vGuiExports
+ *  호출하는 함수 : Win32_GetCurrentProcess(), hwnd_to_idx(), Win32_DrawWindowControls(), UpdateScreenByID(), resize_top_window(), invoke_wndproc(), MoveWindow()
+ */
 static W32_BOOL WIN32_ABI w32_MoveWindow(W32_HWND hwnd, int x, int y, int w, int h, W32_BOOL bRepaint)
 {
     WIN32_PROCESS* pProc = Win32_GetCurrentProcess();
@@ -1626,6 +2540,7 @@ static W32_BOOL WIN32_ABI w32_MoveWindow(W32_HWND hwnd, int x, int y, int w, int
         if (!resize_top_window(pWin, x, y, w, h)) return 0;
         if (pWin->wndProc)
             invoke_wndproc(pProc, pWin->wndProc, hwnd, W32_WM_SIZE, 0,
+                           // [비트] 비트를 나누어 하나로 합친다: 비트 16부터 pWin->clientH, 비트 0부터 pWin->clientW
                            (W32_LPARAM)(((pWin->clientH & 0xFFFF) << 16) | (pWin->clientW & 0xFFFF)));
         if (bRepaint) pWin->needsPaint = TRUE;
     }
@@ -1637,7 +2552,19 @@ static W32_BOOL WIN32_ABI w32_MoveWindow(W32_HWND hwnd, int x, int y, int w, int
     return 1;
 }
 
-// The user may change the size of this window (title buttons, lower right corner). The program gets WM_SIZE.
+/**
+ *  사용자가 이 창의 크기를 바꿀 수 있게 하기(JG OS 전용)
+ *
+ *  기능   : The user may change the size of this window (title buttons, lower right corner). The program gets WM_SIZE.
+ *           제목 줄의 버튼과 오른쪽 아래 모서리로 크기를 바꾸면 프로그램이 WM_SIZE를 받는다.
+ *  입력   : hwnd (W32_HWND) - 창 핸들
+ *           minClientW (int) - 안쪽의 최소 너비
+ *           minClientH (int) - 안쪽의 최소 높이
+ *  반환   : W32_BOOL - 성공하면 1, 실패하면 0
+ *  콜스택 : Win32 앱 → [gs_vGuiExports] w32_JG_SetResizable()
+ *  등록된 표 : gs_vGuiExports
+ *  호출하는 함수 : Win32_GetWindowByHwnd(), Win32_GetCurrentProcess(), SetWindowResizable(), UpdateScreenByID()
+ */
 static W32_BOOL WIN32_ABI w32_JG_SetResizable(W32_HWND hwnd, int minClientW, int minClientH)
 {
     WIN32_WINDOW* pWin = Win32_GetWindowByHwnd(Win32_GetCurrentProcess(), hwnd);
@@ -1647,7 +2574,18 @@ static W32_BOOL WIN32_ABI w32_JG_SetResizable(W32_HWND hwnd, int minClientW, int
     return 1;
 }
 
-// A message in the corner of the screen. A click brings the window to the front.
+/**
+ *  화면 구석에 알림 띄우기(JG OS 전용). 누르면 이 창이 앞으로 나온다
+ *
+ *  기능   : A message in the corner of the screen. A click brings the window to the front.
+ *  입력   : hwnd (W32_HWND) - 창 핸들
+ *           title (const char*) - 제목
+ *           text (const char*) - 내용
+ *  반환   : W32_BOOL - 성공하면 1, 실패하면 0
+ *  콜스택 : Win32 앱 → [gs_vGuiExports] w32_JG_Notify()
+ *  등록된 표 : gs_vGuiExports
+ *  호출하는 함수 : Win32_GetWindowByHwnd(), Win32_GetCurrentProcess(), Notify_Post()
+ */
 static W32_BOOL WIN32_ABI w32_JG_Notify(W32_HWND hwnd, const char* title, const char* text)
 {
     WIN32_WINDOW* pWin = Win32_GetWindowByHwnd(Win32_GetCurrentProcess(), hwnd);
@@ -1656,6 +2594,16 @@ static W32_BOOL WIN32_ABI w32_JG_Notify(W32_HWND hwnd, const char* title, const 
     return 1;
 }
 
+/**
+ *  창 안쪽의 크기 얻기. 전체 화면 흉내 중이면 게임의 화면 크기를 준다
+ *
+ *  입력   : hwnd (W32_HWND) - 창 핸들
+ *  출력   : lpRect (W32_RECT*) - 사각형
+ *  반환   : W32_BOOL - 성공하면 1, 실패하면 0
+ *  콜스택 : Win32 앱 → [gs_vGuiExports] w32_GetClientRect()
+ *  등록된 표 : gs_vGuiExports
+ *  호출하는 함수 : Win32_GetCurrentProcess(), hwnd_to_idx()
+ */
 static W32_BOOL WIN32_ABI w32_GetClientRect(W32_HWND hwnd, W32_RECT* lpRect)
 {
     WIN32_PROCESS* pProc = Win32_GetCurrentProcess();
@@ -1668,6 +2616,16 @@ static W32_BOOL WIN32_ABI w32_GetClientRect(W32_HWND hwnd, W32_RECT* lpRect)
     return 1;
 }
 
+/**
+ *  창 전체의 화면 위치 얻기
+ *
+ *  입력   : hwnd (W32_HWND) - 창 핸들
+ *  출력   : lpRect (W32_RECT*) - 사각형
+ *  반환   : W32_BOOL - 성공하면 1, 실패하면 0
+ *  콜스택 : Win32 앱 → [gs_vGuiExports] w32_GetWindowRect()
+ *  등록된 표 : gs_vGuiExports
+ *  호출하는 함수 : Win32_GetCurrentProcess(), hwnd_to_idx()
+ */
 static W32_BOOL WIN32_ABI w32_GetWindowRect(W32_HWND hwnd, W32_RECT* lpRect)
 {
     WIN32_PROCESS* pProc = Win32_GetCurrentProcess();
@@ -1685,6 +2643,18 @@ static W32_BOOL WIN32_ABI w32_GetWindowRect(W32_HWND hwnd, W32_RECT* lpRect)
     return 1;
 }
 
+/**
+ *  창을 다시 그려야 한다고 표시하기. 늘 창 전체다
+ *
+ *  입력   : hwnd (W32_HWND) - 창 핸들
+ *           lpRect (const W32_RECT*) - 사각형 (받기만 하고 쓰지 않는다)
+ *           bErase (W32_BOOL) - 배경을 먼저 지울지 (받기만 하고 쓰지 않는다)
+ *  반환   : W32_BOOL - 항상 1 (늘 성공했다고 답한다)
+ *  콜스택 : Win32 앱 → [gs_vGuiExports] w32_InvalidateRect()
+ *  등록된 표 : gs_vGuiExports
+ *  호출하는 곳 : w32_InvalidateRgn()
+ *  호출하는 함수 : Win32_GetCurrentProcess(), hwnd_to_idx()
+ */
 static W32_BOOL WIN32_ABI w32_InvalidateRect(W32_HWND hwnd, const W32_RECT* lpRect, W32_BOOL bErase)
 {
     (void)lpRect; (void)bErase;
@@ -1695,6 +2665,15 @@ static W32_BOOL WIN32_ABI w32_InvalidateRect(W32_HWND hwnd, const W32_RECT* lpRe
     return 1;
 }
 
+/**
+ *  키 입력을 받을 창이나 컨트롤 정하기
+ *
+ *  입력   : hwnd (W32_HWND) - 창 핸들
+ *  반환   : W32_HWND - 이전에 받던 창
+ *  콜스택 : Win32 앱 → [gs_vGuiExports] w32_SetFocus()
+ *  등록된 표 : gs_vGuiExports
+ *  호출하는 함수 : Win32_GetCurrentProcess(), hwnd_to_idx(), Win32_DrawWindowControls(), UpdateScreenByID()
+ */
 static W32_HWND WIN32_ABI w32_SetFocus(W32_HWND hwnd)
 {
     WIN32_PROCESS* pProc = Win32_GetCurrentProcess();
@@ -1716,12 +2695,30 @@ static W32_HWND WIN32_ABI w32_SetFocus(W32_HWND hwnd)
     return prev;
 }
 
+/**
+ *  키 입력을 받는 창 얻기
+ *
+ *  입력   : 없음
+ *  반환   : W32_HWND - 창 핸들
+ *  콜스택 : Win32 앱 → [gs_vGuiExports] w32_GetFocus()
+ *  등록된 표 : gs_vGuiExports
+ *  호출하는 함수 : Win32_GetCurrentProcess()
+ */
 static W32_HWND WIN32_ABI w32_GetFocus(void)
 {
     WIN32_PROCESS* pProc = Win32_GetCurrentProcess();
     return pProc ? pProc->focusHwnd : NULL;
 }
 
+/**
+ *  마우스 입력을 독차지할 창 정하기. 기억만 한다
+ *
+ *  입력   : hwnd (W32_HWND) - 창 핸들
+ *  반환   : W32_HWND - 이전 창
+ *  콜스택 : Win32 앱 → [gs_vGuiExports] w32_SetCapture()
+ *  등록된 표 : gs_vGuiExports
+ *  호출하는 함수 : Win32_GetCurrentProcess()
+ */
 static W32_HWND WIN32_ABI w32_SetCapture(W32_HWND hwnd)
 {
     WIN32_PROCESS* pProc = Win32_GetCurrentProcess();
@@ -1731,6 +2728,15 @@ static W32_HWND WIN32_ABI w32_SetCapture(W32_HWND hwnd)
     return prev;
 }
 
+/**
+ *  마우스 독차지 끝내기
+ *
+ *  입력   : 없음
+ *  반환   : W32_BOOL - 항상 1 (늘 성공했다고 답한다)
+ *  콜스택 : Win32 앱 → [gs_vGuiExports] w32_ReleaseCapture()
+ *  등록된 표 : gs_vGuiExports
+ *  호출하는 함수 : Win32_GetCurrentProcess()
+ */
 static W32_BOOL WIN32_ABI w32_ReleaseCapture(void)
 {
     WIN32_PROCESS* pProc = Win32_GetCurrentProcess();
@@ -1738,6 +2744,15 @@ static W32_BOOL WIN32_ABI w32_ReleaseCapture(void)
     return 1;
 }
 
+/**
+ *  키가 지금 눌려 있는지 묻기
+ *
+ *  입력   : vKey (int) - 가상 키 번호
+ *  반환   : short - 눌려 있으면 0x8001, 아니면 0
+ *  콜스택 : Win32 앱 → [gs_vGuiExports] w32_GetAsyncKeyState()
+ *  등록된 표 : gs_vGuiExports
+ *  호출하는 함수 : Win32_GetCurrentProcess()
+ */
 static short WIN32_ABI w32_GetAsyncKeyState(int vKey)
 {
     WIN32_PROCESS* pProc = Win32_GetCurrentProcess();
@@ -1745,6 +2760,17 @@ static short WIN32_ABI w32_GetAsyncKeyState(int vKey)
     return pProc->keyState[vKey] ? (short)0x8001 : 0;
 }
 
+/**
+ *  창에 그릴 DC 얻기
+ *
+ *  기능   : hwnd가 NULL이면 화면 전체의 DC다(화면을 캡처할 때만 쓸 수 있다).
+ *  입력   : hwnd (W32_HWND) - 창 핸들
+ *  반환   : W32_HDC - DC 핸들. 자리가 없으면 NULL
+ *  콜스택 : Win32 앱 → [gs_vGuiExports] w32_GetDC()
+ *  등록된 표 : gs_vGuiExports
+ *  호출하는 곳 : w32_BeginPaint()
+ *  호출하는 함수 : Win32_GetCurrentProcess(), hwnd_to_idx(), memset()
+ */
 static W32_HDC WIN32_ABI w32_GetDC(W32_HWND hwnd)
 {
     WIN32_PROCESS* pProc = Win32_GetCurrentProcess();
@@ -1772,6 +2798,17 @@ static W32_HDC WIN32_ABI w32_GetDC(W32_HWND hwnd)
     return NULL;
 }
 
+/**
+ *  DC 돌려주기. 창 DC이면 그린 내용을 화면에 내보낸다
+ *
+ *  입력   : hwnd (W32_HWND) - 창 핸들 (받기만 하고 쓰지 않는다)
+ *           hdc (W32_HDC) - 그리기 대상(DC) 핸들
+ *  반환   : int - 항상 1
+ *  콜스택 : Win32 앱 → [gs_vGuiExports] w32_ReleaseDC()
+ *  등록된 표 : gs_vGuiExports
+ *  호출하는 곳 : w32_EndPaint()
+ *  호출하는 함수 : Win32_GetCurrentProcess(), hdc_to_idx(), UpdateScreenByID()
+ */
 static int WIN32_ABI w32_ReleaseDC(W32_HWND hwnd, W32_HDC hdc)
 {
     (void)hwnd;
@@ -1797,6 +2834,16 @@ static int WIN32_ABI w32_ReleaseDC(W32_HWND hwnd, W32_HDC hdc)
     return 1;
 }
 
+/**
+ *  WM_PAINT 처리 시작하기
+ *
+ *  입력   : hwnd (W32_HWND) - 창 핸들
+ *  출력   : lpPaint (W32_PAINTSTRUCT*) - DC와 다시 그릴 범위(창 전체)
+ *  반환   : W32_HDC - DC 핸들
+ *  콜스택 : Win32 앱 → [gs_vGuiExports] w32_BeginPaint()
+ *  등록된 표 : gs_vGuiExports
+ *  호출하는 함수 : Win32_GetCurrentProcess(), hwnd_to_idx(), memset(), w32_GetDC(), DrawRect(), Win32_ColorRefToJG()
+ */
 static W32_HDC WIN32_ABI w32_BeginPaint(W32_HWND hwnd, W32_PAINTSTRUCT* lpPaint)
 {
     WIN32_PROCESS* pProc = Win32_GetCurrentProcess();
@@ -1819,6 +2866,16 @@ static W32_HDC WIN32_ABI w32_BeginPaint(W32_HWND hwnd, W32_PAINTSTRUCT* lpPaint)
     return lpPaint->hdc;
 }
 
+/**
+ *  WM_PAINT 처리 끝내기. 컨트롤을 그 위에 그리고 화면에 내보낸다
+ *
+ *  입력   : hwnd (W32_HWND) - 창 핸들
+ *           lpPaint (const W32_PAINTSTRUCT*) - 그리기 정보
+ *  반환   : W32_BOOL - 항상 1 (늘 성공했다고 답한다)
+ *  콜스택 : Win32 앱 → [gs_vGuiExports] w32_EndPaint()
+ *  등록된 표 : gs_vGuiExports
+ *  호출하는 함수 : Win32_GetCurrentProcess(), hwnd_to_idx(), Win32_DrawWindowControls(), w32_ReleaseDC(), UpdateScreenByID()
+ */
 static W32_BOOL WIN32_ABI w32_EndPaint(W32_HWND hwnd, const W32_PAINTSTRUCT* lpPaint)
 {
     WIN32_PROCESS* pProc = Win32_GetCurrentProcess();
@@ -1833,6 +2890,18 @@ static W32_BOOL WIN32_ABI w32_EndPaint(W32_HWND hwnd, const W32_PAINTSTRUCT* lpP
     return 1;
 }
 
+/**
+ *  붓의 색으로 사각형 채우기
+ *
+ *  입력   : hdc (W32_HDC) - 그리기 대상(DC) 핸들
+ *           lprc (const W32_RECT*) - 사각형
+ *           hbr (W32_HBRUSH) - 붓 핸들. 0~31이면 시스템 색 번호 + 1
+ *  반환   : int - 성공하면 1
+ *  콜스택 : Win32 앱 → [gs_vGuiExports] w32_FillRect()
+ *  등록된 표 : gs_vGuiExports
+ *  호출하는 곳 : w32_InvertRect()
+ *  호출하는 함수 : Win32_GetCurrentProcess(), hdc_to_idx(), resolve_brush_color(), dc_fill_rect(), Win32_ColorRefToJG()
+ */
 static int WIN32_ABI w32_FillRect(W32_HDC hdc, const W32_RECT* lprc, W32_HBRUSH hbr)
 {
     WIN32_PROCESS* pProc = Win32_GetCurrentProcess();
@@ -1844,6 +2913,23 @@ static int WIN32_ABI w32_FillRect(W32_HDC hdc, const W32_RECT* lprc, W32_HBRUSH 
     return 1;
 }
 
+/**
+ *  사각형 안에 글자 그리기
+ *
+ *  기능   : 줄바꿈에서 줄을 나누고(DT_SINGLELINE이면 나누지 않는다), 가운데/오른쪽/세로 가운데로 맞춘다. DT_CALCRECT이면 그리지 않고
+ *           크기만 잰다.
+ *  입력   : hdc (W32_HDC) - 그리기 대상(DC) 핸들
+ *           lpStr (const char*) - 글자
+ *           cch (int) - 바이트 수. 음수이면 끝까지
+ *           lprc (W32_RECT*) - 그릴 곳. DT_CALCRECT이면 크기가 채워진다
+ *           format (W32_UINT) - 맞추는 방법 비트(DT_…)
+ *  출력   : lprc (W32_RECT*) - 그릴 곳. DT_CALCRECT이면 크기가 채워진다
+ *  반환   : int - 글자의 전체 높이
+ *  콜스택 : Win32 앱 → [gs_vGuiExports] w32_DrawTextA()
+ *  등록된 표 : gs_vGuiExports
+ *  호출하는 곳 : w32_DrawTextW()
+ *  호출하는 함수 : strlen(), dc_measure_text_width(), w32_TextOutA()
+ */
 static int WIN32_ABI w32_DrawTextA(W32_HDC hdc, const char* lpStr, int cch,
                                    W32_RECT* lprc, W32_UINT format)
 {
@@ -1853,14 +2939,19 @@ static int WIN32_ABI w32_DrawTextA(W32_HDC hdc, const char* lpStr, int cch,
     while (pos < len || lines == 0)
     {
         int end = pos;
+        // [비트] W32_DT_SINGLELINE 표시가 있는지 확인한다
         while (end < len && ((format & W32_DT_SINGLELINE) || (lpStr[end] != '\n' && lpStr[end] != '\r'))) end++;
         int textW = dc_measure_text_width(lpStr + pos, end - pos);
         if (textW > maxW) maxW = textW;
+        // [비트] W32_DT_CALCRECT 표시가 없는지 확인한다
         if (!(format & W32_DT_CALCRECT))
         {
             int x = lprc->left;
+            // [비트] W32_DT_CENTER 표시가 있는지 확인한다
             if (format & W32_DT_CENTER) x = lprc->left + ((lprc->right - lprc->left) - textW) / 2;
+            // [비트] W32_DT_RIGHT 표시가 있는지 확인한다
             else if (format & W32_DT_RIGHT) x = lprc->right - textW;
+            // [비트] W32_DT_VCENTER 표시가 있는지 확인한다
             if ((format & W32_DT_VCENTER) && lines == 0 && end >= len)
                 y = lprc->top + ((lprc->bottom - lprc->top) - FONT_ENGLISHHEIGHT) / 2;
             w32_TextOutA(hdc, x, y, lpStr + pos, end - pos);
@@ -1870,6 +2961,7 @@ static int WIN32_ABI w32_DrawTextA(W32_HDC hdc, const char* lpStr, int cch,
         pos = end + 1;
         if (pos < len && lpStr[end] == '\r' && lpStr[pos] == '\n') pos++;
     }
+    // [비트] W32_DT_CALCRECT 표시가 있는지 확인한다
     if (format & W32_DT_CALCRECT)
     {
         lprc->right = lprc->left + maxW;
@@ -1878,6 +2970,21 @@ static int WIN32_ABI w32_DrawTextA(W32_HDC hdc, const char* lpStr, int cch,
     return lines * FONT_ENGLISHHEIGHT;
 }
 
+/**
+ *  사각형 안에 글자 그리기(UTF-16, 최대 511글자)
+ *
+ *  입력   : hdc (W32_HDC) - 그리기 대상(DC) 핸들
+ *           lpStr (const W32_WCHAR*) - 글자
+ *           cch (int) - 글자 수. 음수이면 0으로 끝나는 글자
+ *           lprc (W32_RECT*) - 그릴 곳
+ *           format (W32_UINT) - 맞추는 방법 비트(DT_…)
+ *  출력   : lprc (W32_RECT*) - 그릴 곳
+ *  반환   : int - 글자의 전체 높이
+ *  콜스택 : Win32 앱 → [gs_vGuiExports] w32_DrawTextW()
+ *  등록된 표 : gs_vGuiExports
+ *  호출하는 곳 : w32_DrawTextExW()
+ *  호출하는 함수 : Win32_WideToAscii(), w32_DrawTextA()
+ */
 static int WIN32_ABI w32_DrawTextW(W32_HDC hdc, const W32_WCHAR* lpStr, int cch,
                                    W32_RECT* lprc, W32_UINT format)
 {
@@ -1893,6 +3000,15 @@ static int WIN32_ABI w32_DrawTextW(W32_HDC hdc, const W32_WCHAR* lpStr, int cch,
     return w32_DrawTextA(hdc, buf, -1, lprc, format);
 }
 
+/**
+ *  메시지 고리를 끝내라는 WM_QUIT 넣기
+ *
+ *  입력   : nExitCode (int) - 종료 코드
+ *  반환   : 없음
+ *  콜스택 : Win32 앱 → [gs_vGuiExports] w32_PostQuitMessage()
+ *  등록된 표 : gs_vGuiExports
+ *  호출하는 함수 : Win32_GetCurrentProcess(), memset(), Win32_PostQueueMsg()
+ */
 static void WIN32_ABI w32_PostQuitMessage(int nExitCode)
 {
     WIN32_PROCESS* pProc = Win32_GetCurrentProcess();
@@ -1903,6 +3019,19 @@ static void WIN32_ABI w32_PostQuitMessage(int nExitCode)
     Win32_PostQueueMsg(pProc, &m);
 }
 
+/**
+ *  메시지를 큐에 넣고 바로 돌아오기
+ *
+ *  입력   : hwnd (W32_HWND) - 창 핸들
+ *           msg (W32_UINT) - 창 메시지 번호
+ *           wParam (W32_WPARAM) - 메시지의 첫 번째 값
+ *           lParam (W32_LPARAM) - 메시지의 두 번째 값
+ *  반환   : W32_BOOL - 성공하면 1, 실패하면 0
+ *  콜스택 : Win32 앱 → [gs_vGuiExports] w32_PostMessageA()
+ *  등록된 표 : gs_vGuiExports
+ *  호출하는 곳 : w32_TrackPopupMenu()
+ *  호출하는 함수 : Win32_GetCurrentProcess(), memset(), GetTickCount(), Win32_PostQueueMsg()
+ */
 static W32_BOOL WIN32_ABI w32_PostMessageA(W32_HWND hwnd, W32_UINT msg,
                                            W32_WPARAM wParam, W32_LPARAM lParam)
 {
@@ -1916,6 +3045,19 @@ static W32_BOOL WIN32_ABI w32_PostMessageA(W32_HWND hwnd, W32_UINT msg,
     return 1;
 }
 
+/**
+ *  메시지를 창에 바로 보내고 결과 기다리기
+ *
+ *  기능   : 컨트롤이면 글자 읽기/쓰기와 목록(LB_ADDSTRING, LB_GETCURSEL 등) 메시지를 여기서 처리하고, 창이면 창 프로시저를 부른다.
+ *  입력   : hwnd (W32_HWND) - 창 핸들
+ *           msg (W32_UINT) - 창 메시지 번호
+ *           wParam (W32_WPARAM) - 메시지의 첫 번째 값
+ *           lParam (W32_LPARAM) - 메시지의 두 번째 값
+ *  반환   : W32_LRESULT - 메시지를 처리한 결과
+ *  콜스택 : Win32 앱 → [gs_vGuiExports] w32_SendMessageA()
+ *  등록된 표 : gs_vGuiExports
+ *  호출하는 함수 : Win32_GetCurrentProcess(), hwnd_to_idx(), w32_SetWindowTextA(), w32_GetWindowTextA(), w32_GetWindowTextLengthA(), g_strncpy(), Win32_DrawWindowControls(), UpdateScreenByID(), strcpy(), strlen(), invoke_wndproc()
+ */
 static W32_LRESULT WIN32_ABI w32_SendMessageA(W32_HWND hwnd, W32_UINT msg,
                                               W32_WPARAM wParam, W32_LPARAM lParam)
 {
@@ -1988,6 +3130,18 @@ static W32_LRESULT WIN32_ABI w32_SendMessageA(W32_HWND hwnd, W32_UINT msg,
     return 0;
 }
 
+/**
+ *  정해진 시간마다 WM_TIMER를 받도록 하기
+ *
+ *  입력   : hwnd (W32_HWND) - 창 핸들
+ *           nIDEvent (QWORD) - 타이머 번호
+ *           uElapse (W32_UINT) - 간격(밀리초). 0이면 20
+ *           lpTimerFunc (void*) - 부를 함수. 지원하지 않는다 (받기만 하고 쓰지 않는다)
+ *  반환   : QWORD - 타이머 번호. 자리가 없으면 0
+ *  콜스택 : Win32 앱 → [gs_vGuiExports] w32_SetTimer()
+ *  등록된 표 : gs_vGuiExports
+ *  호출하는 함수 : Win32_GetCurrentProcess(), GetTickCount()
+ */
 static QWORD WIN32_ABI w32_SetTimer(W32_HWND hwnd, QWORD nIDEvent, W32_UINT uElapse, void* lpTimerFunc)
 {
     (void)lpTimerFunc;
@@ -2009,6 +3163,16 @@ static QWORD WIN32_ABI w32_SetTimer(W32_HWND hwnd, QWORD nIDEvent, W32_UINT uEla
     return 0;
 }
 
+/**
+ *  타이머 없애기
+ *
+ *  입력   : hwnd (W32_HWND) - 창 핸들
+ *           nIDEvent (QWORD) - 타이머 번호
+ *  반환   : W32_BOOL - 성공하면 1, 실패하면 0
+ *  콜스택 : Win32 앱 → [gs_vGuiExports] w32_KillTimer()
+ *  등록된 표 : gs_vGuiExports
+ *  호출하는 함수 : Win32_GetCurrentProcess()
+ */
 static W32_BOOL WIN32_ABI w32_KillTimer(W32_HWND hwnd, QWORD nIDEvent)
 {
     WIN32_PROCESS* pProc = Win32_GetCurrentProcess();
@@ -2025,6 +3189,20 @@ static W32_BOOL WIN32_ABI w32_KillTimer(W32_HWND hwnd, QWORD nIDEvent)
     return 0;
 }
 
+/**
+ *  다음 창 메시지 하나를 만들어 내기
+ *
+ *  기능   : 메시지 큐 → 창마다 커널 이벤트(닫기, 크기, 휠, 마우스, 키) → 다시 그리기 → 타이머 차례로 본다. 타이머가 무거워도 입력이 밀리지
+ *           않도록 입력을 먼저 본다. 버튼을 누르고 떼면 WM_COMMAND, 입력칸이 선택돼 있으면 글자를 직접 넣어 준다. 글자 키는 WM_KEYDOWN
+ *           다음에 WM_CHAR도 큐에 넣는다. 전체 화면 흉내 중에는 이동 이벤트를 모아 한 번만 알리고, 창 밖에서 뗀 버튼도 알아챈다.
+ *  입력   : pProc (WIN32_PROCESS*) - 프로그램 하나의 상태(WIN32_PROCESS)
+ *           bRemove (BOOL) - FALSE이면 꺼낸 메시지를 큐에 다시 넣는다(다음 호출 때 또 나온다)
+ *  출력   : outMsg (W32_MSG*) - 메시지
+ *  반환   : BOOL - 메시지가 있으면 TRUE
+ *  콜스택 : Win32 앱의 메시지 고리 → [gs_vGuiExports] w32_GetMessageA() 또는 w32_PeekMessageA() → w32_poll_jg_events() → ReceiveEventFromWindowQueue()
+ *  호출하는 곳 : w32_GetMessageA(), w32_PeekMessageA()
+ *  호출하는 함수 : Win32_PeekQueueMsg(), GetTickCount(), idx_to_hwnd(), ReceiveEventFromWindowQueue(), fs_mouse(), GetWindowManager(), memset(), Win32_PostQueueMsg(), GetWindow(), GetWindowArea() 외 6개
+ */
 static BOOL w32_poll_jg_events(WIN32_PROCESS* pProc, W32_MSG* outMsg, BOOL bRemove)
 {
     if (Win32_PeekQueueMsg(pProc, outMsg, bRemove))
@@ -2049,6 +3227,7 @@ static BOOL w32_poll_jg_events(WIN32_PROCESS* pProc, W32_MSG* outMsg, BOOL bRemo
             int fx, fy;
             fs_mouse(pProc, &fx, &fy);
             // A button that was released outside of the window
+            // [비트] 비트 0 = 왼쪽 버튼. 프로그램은 눌린 줄 아는데 실제로는 떼어져 있으면 창 밖에서 뗀 것이다
             BOOL up = !got && pProc->keyState[W32_VK_LBUTTON] && !(GetWindowManager()->bPreviousButtonStatus & 1);
             if (!got && (up || fx != pProc->fsLastX || fy != pProc->fsLastY))
             {
@@ -2058,6 +3237,7 @@ static BOOL w32_poll_jg_events(WIN32_PROCESS* pProc, W32_MSG* outMsg, BOOL bRemo
                 outMsg->hwnd = idx_to_hwnd(i);
                 outMsg->message = up ? W32_WM_LBUTTONUP : W32_WM_MOUSEMOVE;
                 outMsg->time = (DWORD)now;
+                // [비트] 눌린 버튼과 Shift, Ctrl을 MK_… 비트로 합친다
                 outMsg->wParam = (pProc->keyState[W32_VK_LBUTTON] ? W32_MK_LBUTTON : 0) | (pProc->keyState[W32_VK_RBUTTON] ? W32_MK_RBUTTON : 0) |
                                  (pProc->keyState[W32_VK_SHIFT] ? W32_MK_SHIFT : 0) | (pProc->keyState[W32_VK_CONTROL] ? W32_MK_CONTROL : 0);
                 outMsg->lParam = (W32_LPARAM)((fy << 16) | fx);
@@ -2089,7 +3269,9 @@ static BOOL w32_poll_jg_events(WIN32_PROCESS* pProc, W32_MSG* outMsg, BOOL bRemo
                 pWin->clientW = pWin->w - 4; pWin->clientH = pWin->h - WINDOW_TITLEBAR_HEIGHT - 2;
                 pWin->needsPaint = TRUE;
                 outMsg->message = W32_WM_SIZE;
+                // [비트] WINDOW_FLAGS_MAXIMIZED 표시가 있는지 확인한다
                 outMsg->wParam = (pstWindow->dwFlags & WINDOW_FLAGS_MAXIMIZED) ? 2 : 0;
+                // [비트] lParam에 두 값을 싣는다 : 아래 16비트 = 너비, 위 16비트 = 높이
                 outMsg->lParam = (W32_LPARAM)(((pWin->clientH & 0xFFFF) << 16) | (pWin->clientW & 0xFFFF));
                 if (!bRemove) Win32_PostQueueMsg(pProc, outMsg);
                 return TRUE;
@@ -2104,6 +3286,7 @@ static BOOL w32_poll_jg_events(WIN32_PROCESS* pProc, W32_MSG* outMsg, BOOL bRemo
                 if (delta > 3600) delta = 3600;
                 if (delta < -3600) delta = -3600;
                 outMsg->message = W32_WM_MOUSEWHEEL;
+                // [비트] 휠이 돈 양은 wParam의 위 16비트에 부호 있는 값으로 싣는다(한 칸 = 120)
                 outMsg->wParam = ((W32_WPARAM)(WORD)(short)delta) << 16;
                 outMsg->lParam = (W32_LPARAM)(((cy & 0xFFFF) << 16) | (cx & 0xFFFF));
                 outMsg->pt.x = cx; outMsg->pt.y = cy;
@@ -2132,13 +3315,18 @@ static BOOL w32_poll_jg_events(WIN32_PROCESS* pProc, W32_MSG* outMsg, BOOL bRemo
                     pProc->cursorY = pWin->y + WINDOW_TITLEBAR_HEIGHT + cy;
                 }
                 BYTE bstat = ev.stMouseEvent.bButtonStatus;
+                // [비트] 버튼 상태의 비트 0 = 왼쪽, 비트 1 = 오른쪽 버튼
                 pProc->keyState[W32_VK_LBUTTON] = (bstat & 1) ? 1 : 0;
                 pProc->keyState[W32_VK_RBUTTON] = (bstat & 2) ? 1 : 0;
                 W32_WPARAM mk = 0;
                 if (bstat & 1) mk |= W32_MK_LBUTTON;
+                // [비트] W32_MK_RBUTTON 표시를 켠다 (다른 비트는 그대로)
                 if (bstat & 2) mk |= W32_MK_RBUTTON;
+                // [비트] W32_MK_SHIFT 표시를 켠다 (다른 비트는 그대로)
                 if (pProc->keyState[W32_VK_SHIFT])   mk |= W32_MK_SHIFT;
+                // [비트] W32_MK_CONTROL 표시를 켠다 (다른 비트는 그대로)
                 if (pProc->keyState[W32_VK_CONTROL]) mk |= W32_MK_CONTROL;
+                // [비트] lParam의 아래 16비트 = X, 위 16비트 = Y
                 outMsg->lParam = (W32_LPARAM)(((cy & 0xFFFF) << 16) | (cx & 0xFFFF));
                 outMsg->wParam = mk;
                 outMsg->pt.x = cx; outMsg->pt.y = cy;
@@ -2167,6 +3355,7 @@ static BOOL w32_poll_jg_events(WIN32_PROCESS* pProc, W32_MSG* outMsg, BOOL bRemo
                                 if (inside)
                                 {
                                     outMsg->message = W32_WM_COMMAND;
+                                    // [비트] 아래 16비트만 쓴다
                                     outMsg->wParam = (W32_WPARAM)(c->ctrlId & 0xFFFF);
                                     if (!bRemove) Win32_PostQueueMsg(pProc, outMsg);
                                     return TRUE;
@@ -2188,6 +3377,7 @@ static BOOL w32_poll_jg_events(WIN32_PROCESS* pProc, W32_MSG* outMsg, BOOL bRemo
                                 Win32_DrawWindowControls(pProc, i);
                                 UpdateScreenByID(pWin->jgWinId);
                                 outMsg->message = W32_WM_COMMAND;
+                                // [비트] wParam의 위 16비트 = 알림 종류 1(LBN_SELCHANGE), 아래 16비트 = 목록의 ID
                                 outMsg->wParam = (W32_WPARAM)((1 << 16) | (c->ctrlId & 0xFFFF)); // LBN_SELCHANGE
                                 if (!bRemove) Win32_PostQueueMsg(pProc, outMsg);
                                 return TRUE;
@@ -2216,8 +3406,10 @@ static BOOL w32_poll_jg_events(WIN32_PROCESS* pProc, W32_MSG* outMsg, BOOL bRemo
                     for (ci = 0; ci < WIN32_MAX_CONTROLS; ci++)
                     {
                         WIN32_CONTROL* c = &pProc->controls[ci];
+                        // [비트] W32_ES_READONLY 표시가 없는지 확인한다
                         if (c->used && c->parentIdx == i && c->ctrlType == 3 && c->focused && !(c->style & W32_ES_READONLY))
                         {
+                            // [비트] W32_ES_MULTILINE에 해당하는 비트만 꺼낸다
                             BOOL isMulti = (c->style & W32_ES_MULTILINE) && c->multiText;
                             char* buf = isMulti ? c->multiText : c->text;
                             int cap = isMulti ? (WIN32_EDIT_MAX_BYTES - 1) : ((int)sizeof(c->text) - 1);
@@ -2245,6 +3437,7 @@ static BOOL w32_poll_jg_events(WIN32_PROCESS* pProc, W32_MSG* outMsg, BOOL bRemo
                     }
                     outMsg->message = W32_WM_KEYDOWN;
                     outMsg->wParam = (W32_WPARAM)vk;
+                    // [비트] lParam의 비트 16~22 = 키보드 스캔 코드, 아래 16비트 = 되풀이 횟수 1
                     outMsg->lParam = (W32_LPARAM)(((QWORD)(ev.stKeyEvent.bScanCode & 0x7FU) << 16) | 1ULL);
                     if (ch >= 0x20 && ch < 0x7F)
                     {
@@ -2258,6 +3451,7 @@ static BOOL w32_poll_jg_events(WIN32_PROCESS* pProc, W32_MSG* outMsg, BOOL bRemo
                 {
                     outMsg->message = W32_WM_KEYUP;
                     outMsg->wParam = (W32_WPARAM)vk;
+                    // [비트] 비트 31(뗐다)과 비트 30(전에는 눌려 있었다)을 켜고, 비트 16~22에 스캔 코드를 싣는다
                     outMsg->lParam = (W32_LPARAM)(0xC0000001ULL | ((QWORD)(ev.stKeyEvent.bScanCode & 0x7FU) << 16));
                 }
                 if (!bRemove) Win32_PostQueueMsg(pProc, outMsg);
@@ -2293,6 +3487,19 @@ static BOOL w32_poll_jg_events(WIN32_PROCESS* pProc, W32_MSG* outMsg, BOOL bRemo
     return FALSE;
 }
 
+/**
+ *  다음 메시지가 올 때까지 기다리기
+ *
+ *  기능   : 4밀리초마다 확인한다. 만들었던 창이 모두 닫혔으면 WM_QUIT을 만들어 프로그램이 끝나게 한다.
+ *  입력   : hwnd (W32_HWND) - 창 핸들 (받기만 하고 쓰지 않는다)
+ *           minF (W32_UINT) - 받을 메시지 번호의 범위 (받기만 하고 쓰지 않는다)
+ *           maxF (W32_UINT) - 받을 메시지 번호의 범위 (받기만 하고 쓰지 않는다)
+ *  출력   : lpMsg (W32_MSG*) - 메시지
+ *  반환   : W32_BOOL - WM_QUIT이면 0, 아니면 1
+ *  콜스택 : Win32 앱 → [gs_vGuiExports] w32_GetMessageA()
+ *  등록된 표 : gs_vGuiExports
+ *  호출하는 함수 : Win32_GetCurrentProcess(), w32_poll_jg_events(), memset(), Sleep()
+ */
 static W32_BOOL WIN32_ABI w32_GetMessageA(W32_MSG* lpMsg, W32_HWND hwnd, W32_UINT minF, W32_UINT maxF)
 {
     (void)hwnd; (void)minF; (void)maxF;
@@ -2327,17 +3534,48 @@ static W32_BOOL WIN32_ABI w32_GetMessageA(W32_MSG* lpMsg, W32_HWND hwnd, W32_UIN
     }
 }
 
+/**
+ *  메시지가 있는지 기다리지 않고 확인하기
+ *
+ *  입력   : hwnd (W32_HWND) - 창 핸들 (받기만 하고 쓰지 않는다)
+ *           minF (W32_UINT) - 받을 메시지 번호의 범위 (받기만 하고 쓰지 않는다)
+ *           maxF (W32_UINT) - 받을 메시지 번호의 범위 (받기만 하고 쓰지 않는다)
+ *           wRemove (W32_UINT) - 비트 0이 켜져 있으면 큐에서 꺼낸다
+ *  출력   : lpMsg (W32_MSG*) - 메시지
+ *  반환   : W32_BOOL - 있으면 1
+ *  콜스택 : Win32 앱 → [gs_vGuiExports] w32_PeekMessageA()
+ *  등록된 표 : gs_vGuiExports
+ *  호출하는 함수 : Win32_GetCurrentProcess(), w32_poll_jg_events()
+ */
 static W32_BOOL WIN32_ABI w32_PeekMessageA(W32_MSG* lpMsg, W32_HWND hwnd, W32_UINT minF,
                                            W32_UINT maxF, W32_UINT wRemove)
 {
     (void)hwnd; (void)minF; (void)maxF;
     WIN32_PROCESS* pProc = Win32_GetCurrentProcess();
     if (!pProc || !lpMsg) return 0;
+    // [비트] 비트 0을 확인한다
     return w32_poll_jg_events(pProc, lpMsg, (wRemove & 1) ? TRUE : FALSE) ? 1 : 0;
 }
 
+/**
+ *  키 메시지에서 글자 메시지 만들기. 이미 만들어 두었으므로 할 일이 없다
+ *
+ *  입력   : lpMsg (const W32_MSG*) - 메시지 (받기만 하고 쓰지 않는다)
+ *  반환   : W32_BOOL - 항상 1 (늘 성공했다고 답한다)
+ *  콜스택 : Win32 앱 → [gs_vGuiExports] w32_TranslateMessage()
+ *  등록된 표 : gs_vGuiExports
+ */
 static W32_BOOL WIN32_ABI w32_TranslateMessage(const W32_MSG* lpMsg) { (void)lpMsg; return 1; }
 
+/**
+ *  메시지를 그 창의 창 프로시저로 보내기
+ *
+ *  입력   : lpMsg (const W32_MSG*) - 메시지
+ *  반환   : W32_LRESULT - 창 프로시저가 돌려준 값
+ *  콜스택 : Win32 앱 → [gs_vGuiExports] w32_DispatchMessageA()
+ *  등록된 표 : gs_vGuiExports
+ *  호출하는 함수 : Win32_GetCurrentProcess(), hwnd_to_idx(), invoke_wndproc(), w32_DefWindowProcA()
+ */
 static W32_LRESULT WIN32_ABI w32_DispatchMessageA(const W32_MSG* lpMsg)
 {
     WIN32_PROCESS* pProc = Win32_GetCurrentProcess();
@@ -2349,6 +3587,20 @@ static W32_LRESULT WIN32_ABI w32_DispatchMessageA(const W32_MSG* lpMsg)
     return w32_DefWindowProcA(lpMsg->hwnd, lpMsg->message, lpMsg->wParam, lpMsg->lParam);
 }
 
+/**
+ *  알림 창을 띄우고 답 기다리기
+ *
+ *  기능   : 글은 42칸씩 네 줄까지 보인다. Enter나 빈칸은 첫 번째 버튼, Esc나 닫기는 두 번째 버튼이다.
+ *  입력   : hwnd (W32_HWND) - 창 핸들 (받기만 하고 쓰지 않는다)
+ *           lpText (const char*) - 글자
+ *           lpCaption (const char*) - 제목
+ *           uType (W32_UINT) - 버튼 구성(0 확인, 1 확인/취소, 3 예/아니요/취소, 4 예/아니요)
+ *  반환   : int - 누른 버튼의 번호(1 확인, 2 취소, 6 예, 7 아니요)
+ *  콜스택 : Win32 앱 → [gs_vGuiExports] w32_MessageBoxA()
+ *  등록된 표 : gs_vGuiExports
+ *  호출하는 곳 : w32_MessageBoxW()
+ *  호출하는 함수 : w32_to_kr(), GetScreenArea(), GetRectangleWidth(), GetRectangleHeight(), CreateWindow(), DrawRect(), DrawLine(), DrawCircle(), DrawText(), SetRectangleData() 외 6개
+ */
 static int WIN32_ABI w32_MessageBoxA(W32_HWND hwnd, const char* lpText,
                                      const char* lpCaption, W32_UINT uType)
 {
@@ -2363,6 +3615,7 @@ static int WIN32_ABI w32_MessageBoxA(W32_HWND hwnd, const char* lpText,
     int x = (GetRectangleWidth(&stScreen) - winW) / 2;
     int y = (GetRectangleHeight(&stScreen) - winH) / 2;
 
+    // [비트] WINDOW_FLAGS_DEFAULT, WINDOW_FLAGS_MODAL 표시를 함께 쓴다
     QWORD wid = CreateWindow(x, y, winW, winH, WINDOW_FLAGS_DEFAULT | WINDOW_FLAGS_MODAL, title);
     if (wid == WINDOW_INVALIDID) return W32_IDOK;
 
@@ -2390,6 +3643,7 @@ static int WIN32_ABI w32_MessageBoxA(W32_HWND hwnd, const char* lpText,
         line++;
     }
 
+    // [비트] 아래 4비트가 버튼 구성(확인, 확인/취소, 예/아니요 등)이다
     W32_UINT btnType = uType & 0x0F;
     RECT rBtn1, rBtn2;
     BOOL hasBtn2 = FALSE;
@@ -2438,6 +3692,18 @@ static int WIN32_ABI w32_MessageBoxA(W32_HWND hwnd, const char* lpText,
     return result;
 }
 
+/**
+ *  알림 창을 띄우고 답 기다리기(UTF-16)
+ *
+ *  입력   : hwnd (W32_HWND) - 창 핸들
+ *           txtW (const W32_WCHAR*) - 내용
+ *           capW (const W32_WCHAR*) - 제목
+ *           type (W32_UINT) - 버튼 구성
+ *  반환   : int - 누른 버튼의 번호
+ *  콜스택 : Win32 앱 → [gs_vGuiExports] w32_MessageBoxW()
+ *  등록된 표 : gs_vGuiExports
+ *  호출하는 함수 : Win32_WideToAscii(), w32_MessageBoxA()
+ */
 static int WIN32_ABI w32_MessageBoxW(W32_HWND hwnd, const W32_WCHAR* txtW, const W32_WCHAR* capW, W32_UINT type)
 {
     char txt[256], cap[128];
@@ -2446,6 +3712,15 @@ static int WIN32_ABI w32_MessageBoxW(W32_HWND hwnd, const W32_WCHAR* txtW, const
     return w32_MessageBoxA(hwnd, txt, cap, type);
 }
 
+/**
+ *  화면 크기 등 얻기
+ *
+ *  입력   : nIndex (int) - 0 화면 너비, 1 화면 높이. 나머지는 0을 준다
+ *  반환   : int - 값
+ *  콜스택 : Win32 앱 → [gs_vGuiExports] w32_GetSystemMetrics()
+ *  등록된 표 : gs_vGuiExports
+ *  호출하는 함수 : Win32_GetCurrentProcess(), GetScreenArea(), GetRectangleWidth(), GetRectangleHeight()
+ */
 static int WIN32_ABI w32_GetSystemMetrics(int nIndex)
 {
     WIN32_PROCESS* pProc = Win32_GetCurrentProcess();
@@ -2457,8 +3732,35 @@ static int WIN32_ABI w32_GetSystemMetrics(int nIndex)
     return 0;
 }
 
+/**
+ *  마우스 모양 얻기. 흉내만 낸다
+ *
+ *  입력   : h (W32_HINSTANCE) - 프로그램의 인스턴스 핸들 (받기만 하고 쓰지 않는다)
+ *           name (const char*) - 이름 (받기만 하고 쓰지 않는다)
+ *  반환   : W32_HCURSOR - 정해진 핸들(1)
+ *  콜스택 : Win32 앱 → [gs_vGuiExports] w32_LoadCursorA()
+ *  등록된 표 : gs_vGuiExports
+ */
 static W32_HCURSOR WIN32_ABI w32_LoadCursorA(W32_HINSTANCE h, const char* name) { (void)h; (void)name; return (W32_HCURSOR)1; }
+/**
+ *  아이콘 얻기. 흉내만 낸다
+ *
+ *  입력   : h (W32_HINSTANCE) - 프로그램의 인스턴스 핸들 (받기만 하고 쓰지 않는다)
+ *           name (const char*) - 이름 (받기만 하고 쓰지 않는다)
+ *  반환   : W32_HICON - 정해진 핸들(1)
+ *  콜스택 : Win32 앱 → [gs_vGuiExports] w32_LoadIconA()
+ *  등록된 표 : gs_vGuiExports
+ */
 static W32_HICON   WIN32_ABI w32_LoadIconA(W32_HINSTANCE h, const char* name)   { (void)h; (void)name; return (W32_HICON)1; }
+/**
+ *  삑 소리 내기. 있는 사운드 장치로 800Hz를 70밀리초 낸다
+ *
+ *  입력   : u (W32_UINT) - 소리 종류 (받기만 하고 쓰지 않는다)
+ *  반환   : W32_BOOL - 항상 1 (늘 성공했다고 답한다)
+ *  콜스택 : Win32 앱 → [gs_vGuiExports] w32_MessageBeep()
+ *  등록된 표 : gs_vGuiExports
+ *  호출하는 함수 : HDA_IsAvailable(), HDA_PlayTone(), AC97_IsAvailable(), AC97_PlayTone(), USB_Audio_IsAvailable(), USB_Audio_PlayTone()
+ */
 static W32_BOOL    WIN32_ABI w32_MessageBeep(W32_UINT u)
 {
     (void)u;
@@ -2472,6 +3774,16 @@ static W32_BOOL    WIN32_ABI w32_MessageBeep(W32_UINT u)
 // COMDLG32.DLL — Interactive VFS File Open / Save Dialogs!
 // ============================================================================
 // Text of the window manager (two-byte Korean) as UTF-8
+/**
+ *  창 관리자의 글자(완성형 한글)를 UTF-8로 바꾸기
+ *
+ *  입력   : s (const char*) - 글자(0으로 끝남)
+ *           cap (int) - 결과 버퍼의 크기
+ *  출력   : out (char*) - 결과
+ *  반환   : 없음
+ *  콜스택 : Win32 앱 → [gs_vGuiExports] w32_GetOpenFileNameA() → w32_run_file_dialog() → w32_from_kr()
+ *  호출하는 곳 : w32_run_file_dialog()
+ */
 static void w32_from_kr(const char* s, char* out, int cap)
 {
     int o = 0;
@@ -2481,12 +3793,14 @@ static void w32_from_kr(const char* s, char* out, int cap)
         WORD u = c;
         if (c >= 0x80)
         {
+            // [비트] 2바이트 완성형 글자를 유니코드로 바꾼다
             u = *s ? jg_euckr_to_ucs((WORD)(c << 8 | (BYTE)*s++)) : 0;
             if (!u) u = '_';
         }
         if (u < 0x80) out[o++] = (char)u;
         else
         {
+            // [비트] UTF-8로 만들기 : 0x800 이상이면 3바이트(1110xxxx 10xxxxxx 10xxxxxx), 아니면 2바이트(110xxxxx 10xxxxxx)
             if (u >= 0x800) { out[o++] = (char)(0xE0 | u >> 12); out[o++] = (char)(0x80 | (u >> 6 & 63)); }
             else out[o++] = (char)(0xC0 | u >> 6);
             out[o++] = (char)(0x80 | (u & 63));
@@ -2495,7 +3809,22 @@ static void w32_from_kr(const char* s, char* out, int cap)
     out[o] = '\0';
 }
 
-// Korean text cut to `width` pixels
+/**
+ *  대화 상자에 한글이 섞인 글자를 정해진 너비만큼만 그리기
+ *
+ *  기능   : Korean text cut to `width` pixels
+ *  입력   : wid (QWORD) - 대화 상자의 커널 창 번호
+ *           x (int) - X 좌표
+ *           y (int) - Y 좌표
+ *           width (int) - 최대 너비(픽셀)
+ *           fg (COLOR) - 글자색
+ *           bg (COLOR) - 배경색
+ *           utf8 (const char*) - 글자
+ *  반환   : 없음
+ *  콜스택 : Win32 앱 → [gs_vGuiExports] w32_GetOpenFileNameA() → w32_run_file_dialog() → dlg_text()
+ *  호출하는 곳 : w32_run_file_dialog()
+ *  호출하는 함수 : w32_to_kr(), strlen(), DrawText()
+ */
 static void dlg_text(QWORD wid, int x, int y, int width, COLOR fg, COLOR bg, const char* utf8)
 {
     char kr[VFS_MAX_PATH + 64];
@@ -2505,6 +3834,15 @@ static void dlg_text(QWORD wid, int x, int y, int width, COLOR fg, COLOR bg, con
     DrawText(wid, x, y, fg, bg, kr, n);
 }
 
+/**
+ *  파일 목록의 순서 비교. 폴더가 먼저이고, 그다음은 이름순(영문 대소문자 무시)
+ *
+ *  입력   : a (const VFS_DIRENTRY*) - 첫 번째 항목
+ *           b (const VFS_DIRENTRY*) - 두 번째 항목
+ *  반환   : int - a가 앞이면 음수, 뒤이면 양수
+ *  콜스택 : Win32 앱 → [gs_vGuiExports] w32_GetOpenFileNameA() → w32_run_file_dialog() → dlg_open_dir() → dlg_sort() → dlg_name_cmp()
+ *  호출하는 곳 : dlg_sort()
+ */
 static int dlg_name_cmp(const VFS_DIRENTRY* a, const VFS_DIRENTRY* b)
 {
     if (a->isDir != b->isDir) return a->isDir ? -1 : 1;
@@ -2516,7 +3854,20 @@ static int dlg_name_cmp(const VFS_DIRENTRY* a, const VFS_DIRENTRY* b)
     }
 }
 
-// Folders first, then by name (heap sort: folders can hold thousands of files). `order` holds indices.
+/**
+ *  파일 목록 정렬하기(힙 정렬)
+ *
+ *  기능   : Folders first, then by name (heap sort: folders can hold thousands of files). `order` holds indices.
+ *           폴더에 파일이 수천 개 있어도 빠르도록 힙 정렬을 쓴다. 항목 자체는 옮기지 않고 순서 번호만 바꾼다.
+ *  입력   : e (const VFS_DIRENTRY*) - 폴더의 항목들
+ *           order (int*) - 항목 번호의 순서
+ *           n (int) - 항목 수
+ *  출력   : order (int*) - 항목 번호의 순서
+ *  반환   : 없음
+ *  콜스택 : Win32 앱 → [gs_vGuiExports] w32_GetOpenFileNameA() → w32_run_file_dialog() → dlg_open_dir() → dlg_sort()
+ *  호출하는 곳 : dlg_open_dir()
+ *  호출하는 함수 : dlg_name_cmp()
+ */
 static void dlg_sort(const VFS_DIRENTRY* e, int* order, int n)
 {
     int start = n / 2, end = n;
@@ -2537,6 +3888,18 @@ static void dlg_sort(const VFS_DIRENTRY* e, int* order, int n)
 
 typedef struct { VFS_DIRENTRY* ents; int* order; int count, top, sel; char dir[VFS_MAX_PATH]; } DLG_LIST;
 
+/**
+ *  파일 대화 상자가 보여 줄 폴더 바꾸기
+ *
+ *  기능   : 옛 목록을 돌려주고 새 폴더의 목록을 읽어 정렬한다.
+ *  입력   : l (DLG_LIST*) - 파일 대화 상자의 목록
+ *           dir (const char*) - 폴더 경로
+ *  출력   : l (DLG_LIST*) - 파일 대화 상자의 목록
+ *  반환   : 없음
+ *  콜스택 : Win32 앱 → [gs_vGuiExports] w32_GetOpenFileNameA() → w32_run_file_dialog() → dlg_open_dir()
+ *  호출하는 곳 : w32_run_file_dialog()
+ *  호출하는 함수 : FreeMemory(), g_strncpy(), VFS_ListDirAll(), AllocateMemory(), dlg_sort()
+ */
 static void dlg_open_dir(DLG_LIST* l, const char* dir)
 {
     if (l->ents) FreeMemory(l->ents);
@@ -2550,6 +3913,19 @@ static void dlg_open_dir(DLG_LIST* l, const char* dir)
     dlg_sort(l->ents, l->order, l->count);
 }
 
+/**
+ *  파일 열기/저장 대화 상자 띄우기
+ *
+ *  기능   : 드라이브 버튼, 위로 버튼, 파일 목록, 이름 입력칸이 있는 창을 열고, 닫힐 때까지 여기서 입력을 처리한다. 이름은 한글로도 칠 수
+ *           있다(HangulIME). 열기에서는 있는 파일만 고를 수 있고, 폴더를 고르면 그 안으로 들어간다.
+ *  입력   : ofn (W32_OPENFILENAMEA*) - 대화 상자의 설정. 고른 파일의 경로가 lpstrFile에 채워진다
+ *           isSave (BOOL) - TRUE이면 저장, FALSE이면 열기
+ *  출력   : ofn (W32_OPENFILENAMEA*) - 대화 상자의 설정. 고른 파일의 경로가 lpstrFile에 채워진다
+ *  반환   : W32_BOOL - 골랐으면 1, 취소했으면 0
+ *  콜스택 : Win32 앱 → [gs_vGuiExports] w32_GetOpenFileNameA() → w32_run_file_dialog()
+ *  호출하는 곳 : w32_GetOpenFileNameA(), w32_GetSaveFileNameA()
+ *  호출하는 함수 : GetScreenArea(), CreateWindow(), GetRectangleWidth(), GetRectangleHeight(), w32_to_kr(), AllocateMemory(), DeleteWindow(), memset(), Win32_NormalizePath(), g_strncpy() 외 21개
+ */
 static W32_BOOL w32_run_file_dialog(W32_OPENFILENAMEA* ofn, BOOL isSave)
 {
     if (!ofn || !ofn->lpstrFile || ofn->nMaxFile < 16) return 0;
@@ -2559,6 +3935,7 @@ static W32_BOOL w32_run_file_dialog(W32_OPENFILENAMEA* ofn, BOOL isSave)
     const COLOR back = RGB(242, 245, 250), dark = RGB(18, 24, 34), blue = RGB(0, 120, 215), white = RGB(255, 255, 255);
     RECT scr; GetScreenArea(&scr);
     char title[W32_TITLE_BUF];
+    // [비트] WINDOW_FLAGS_DEFAULT, WINDOW_FLAGS_MODAL 표시를 함께 쓴다
     QWORD wid = CreateWindow((GetRectangleWidth(&scr) - winW) / 2, (GetRectangleHeight(&scr) - winH) / 2, winW, winH, WINDOW_FLAGS_DEFAULT | WINDOW_FLAGS_MODAL,
                              w32_to_kr((ofn->lpstrTitle && ofn->lpstrTitle[0]) ? ofn->lpstrTitle : (isSave ? "Save File" : "Open File"), title, sizeof(title)));
     if (wid == WINDOW_INVALIDID) return 0;
@@ -2635,6 +4012,7 @@ static W32_BOOL w32_run_file_dialog(W32_OPENFILENAMEA* ofn, BOOL isSave)
                 if (!e->isDir)
                 {
                     if (e->size < 10240) sprintf(size, "%d B", (int)e->size);
+                    // [비트] 10비트를 밀면 1024로 나눈 값(KB), 20비트를 밀면 1024×1024로 나눈 값(MB)이다
                     else if (e->size < (10240ULL << 10)) sprintf(size, "%d KB", (int)(e->size >> 10));
                     else sprintf(size, "%d MB", (int)(e->size >> 20));
                 }
@@ -2791,12 +4169,42 @@ static W32_BOOL w32_run_file_dialog(W32_OPENFILENAMEA* ofn, BOOL isSave)
     return accepted;
 }
 
+/**
+ *  파일 열기 대화 상자
+ *
+ *  입력   : ofn (W32_OPENFILENAMEA*) - 대화 상자의 설정. 고른 파일의 경로가 lpstrFile에 채워진다
+ *  출력   : ofn (W32_OPENFILENAMEA*) - 대화 상자의 설정. 고른 파일의 경로가 lpstrFile에 채워진다
+ *  반환   : W32_BOOL - 골랐으면 1, 취소했으면 0
+ *  콜스택 : Win32 앱 → [gs_vGuiExports] w32_GetOpenFileNameA()
+ *  등록된 표 : gs_vGuiExports
+ *  호출하는 함수 : w32_run_file_dialog()
+ */
 static W32_BOOL WIN32_ABI w32_GetOpenFileNameA(W32_OPENFILENAMEA* ofn) { return w32_run_file_dialog(ofn, FALSE); }
+/**
+ *  파일 저장 대화 상자
+ *
+ *  입력   : ofn (W32_OPENFILENAMEA*) - 대화 상자의 설정. 고른 파일의 경로가 lpstrFile에 채워진다
+ *  출력   : ofn (W32_OPENFILENAMEA*) - 대화 상자의 설정. 고른 파일의 경로가 lpstrFile에 채워진다
+ *  반환   : W32_BOOL - 골랐으면 1, 취소했으면 0
+ *  콜스택 : Win32 앱 → [gs_vGuiExports] w32_GetSaveFileNameA()
+ *  등록된 표 : gs_vGuiExports
+ *  호출하는 함수 : w32_run_file_dialog()
+ */
 static W32_BOOL WIN32_ABI w32_GetSaveFileNameA(W32_OPENFILENAMEA* ofn) { return w32_run_file_dialog(ofn, TRUE); }
 
 // ============================================================================
 // Game Input & Window Management Extensions (StarCraft / DirectDraw Games)
 // ============================================================================
+/**
+ *  마우스의 화면 위치 얻기. 전체 화면 흉내 중이면 게임 화면 안의 위치다
+ *
+ *  입력   : 없음
+ *  출력   : lpPt (W32_POINT*) - 위치
+ *  반환   : W32_BOOL - 성공하면 1, 실패하면 0
+ *  콜스택 : Win32 앱 → [gs_vGuiExports] w32_GetCursorPos()
+ *  등록된 표 : gs_vGuiExports
+ *  호출하는 함수 : Win32_GetCurrentProcess(), fs_mouse(), GetCursorPosition()
+ */
 static W32_BOOL WIN32_ABI w32_GetCursorPos(W32_POINT* lpPt)
 {
     if (!lpPt) return 0;
@@ -2809,6 +4217,17 @@ static W32_BOOL WIN32_ABI w32_GetCursorPos(W32_POINT* lpPt)
     return 1;
 }
 
+/**
+ *  마우스 옮기기
+ *
+ *  기능   : 전체 화면 흉내 중이면 게임 좌표를 화면 좌표로 바꾸고, 그 창이 맨 앞이 아니면 옮기지 않는다.
+ *  입력   : x (int) - X 좌표
+ *           y (int) - Y 좌표
+ *  반환   : W32_BOOL - 항상 1 (늘 성공했다고 답한다)
+ *  콜스택 : Win32 앱 → [gs_vGuiExports] w32_SetCursorPos()
+ *  등록된 표 : gs_vGuiExports
+ *  호출하는 함수 : Win32_GetCurrentProcess(), Win32_GetWindowByHwnd(), GetTopWindowID(), GetWindowArea(), MoveCursor()
+ */
 static W32_BOOL WIN32_ABI w32_SetCursorPos(int x, int y)
 {
     WIN32_PROCESS* pProc = Win32_GetCurrentProcess();
@@ -2824,6 +4243,17 @@ static W32_BOOL WIN32_ABI w32_SetCursorPos(int x, int y)
     return 1;
 }
 
+/**
+ *  화면 좌표를 창 안쪽 좌표로 바꾸기
+ *
+ *  입력   : hwnd (W32_HWND) - 창 핸들
+ *           lpPt (W32_POINT*) - 좌표
+ *  출력   : lpPt (W32_POINT*) - 좌표
+ *  반환   : W32_BOOL - 성공하면 1, 실패하면 0
+ *  콜스택 : Win32 앱 → [gs_vGuiExports] w32_ScreenToClient()
+ *  등록된 표 : gs_vGuiExports
+ *  호출하는 함수 : Win32_GetCurrentProcess(), Win32_GetWindowByHwnd(), GetWindowArea()
+ */
 static W32_BOOL WIN32_ABI w32_ScreenToClient(W32_HWND hwnd, W32_POINT* lpPt)
 {
     WIN32_PROCESS* pProc = Win32_GetCurrentProcess();
@@ -2844,6 +4274,17 @@ static W32_BOOL WIN32_ABI w32_ScreenToClient(W32_HWND hwnd, W32_POINT* lpPt)
     return 1;
 }
 
+/**
+ *  창 안쪽 좌표를 화면 좌표로 바꾸기
+ *
+ *  입력   : hwnd (W32_HWND) - 창 핸들
+ *           lpPt (W32_POINT*) - 좌표
+ *  출력   : lpPt (W32_POINT*) - 좌표
+ *  반환   : W32_BOOL - 성공하면 1, 실패하면 0
+ *  콜스택 : Win32 앱 → [gs_vGuiExports] w32_ClientToScreen()
+ *  등록된 표 : gs_vGuiExports
+ *  호출하는 함수 : Win32_GetCurrentProcess(), Win32_GetWindowByHwnd(), GetWindowArea()
+ */
 static W32_BOOL WIN32_ABI w32_ClientToScreen(W32_HWND hwnd, W32_POINT* lpPt)
 {
     WIN32_PROCESS* pProc = Win32_GetCurrentProcess();
@@ -2864,6 +4305,15 @@ static W32_BOOL WIN32_ABI w32_ClientToScreen(W32_HWND hwnd, W32_POINT* lpPt)
     return 1;
 }
 
+/**
+ *  마우스 표시 횟수 바꾸기. 횟수만 세고 실제로 숨기지는 않는다
+ *
+ *  입력   : bShow (W32_BOOL) - 1이면 더하고 0이면 뺀다
+ *  반환   : int - 바뀐 횟수
+ *  콜스택 : Win32 앱 → [gs_vGuiExports] w32_ShowCursor()
+ *  등록된 표 : gs_vGuiExports
+ *  호출하는 함수 : Win32_GetCurrentProcess()
+ */
 static int WIN32_ABI w32_ShowCursor(W32_BOOL bShow)
 {
     WIN32_PROCESS* pProc = Win32_GetCurrentProcess();
@@ -2872,9 +4322,37 @@ static int WIN32_ABI w32_ShowCursor(W32_BOOL bShow)
     return pProc->cursorShowCount;
 }
 
+/**
+ *  마우스가 움직일 범위 정하기. 흉내만 낸다
+ *
+ *  입력   : lpRect (const W32_RECT*) - 사각형 (받기만 하고 쓰지 않는다)
+ *  반환   : W32_BOOL - 항상 1 (늘 성공했다고 답한다)
+ *  콜스택 : Win32 앱 → [gs_vGuiExports] w32_ClipCursor()
+ *  등록된 표 : gs_vGuiExports
+ */
 static W32_BOOL WIN32_ABI w32_ClipCursor(const W32_RECT* lpRect) { (void)lpRect; return 1; }
+/**
+ *  마우스 모양 바꾸기. 흉내만 낸다
+ *
+ *  입력   : hCur (W32_HCURSOR) - 마우스 모양 핸들
+ *  반환   : W32_HCURSOR - hCur 그대로
+ *  콜스택 : Win32 앱 → [gs_vGuiExports] w32_SetCursor()
+ *  등록된 표 : gs_vGuiExports
+ */
 static W32_HCURSOR WIN32_ABI w32_SetCursor(W32_HCURSOR hCur) { return hCur; }
 
+/**
+ *  안쪽 크기에서 창 전체의 크기 계산하기
+ *
+ *  입력   : lpRect (W32_RECT*) - 안쪽 사각형. 창 전체의 사각형으로 바뀐다
+ *           dwStyle (DWORD) - 창 모양 비트 (받기만 하고 쓰지 않는다)
+ *           bMenu (W32_BOOL) - 메뉴가 있는지 (받기만 하고 쓰지 않는다)
+ *  출력   : lpRect (W32_RECT*) - 안쪽 사각형. 창 전체의 사각형으로 바뀐다
+ *  반환   : W32_BOOL - 성공하면 1, 실패하면 0
+ *  콜스택 : Win32 앱 → [gs_vGuiExports] w32_AdjustWindowRect()
+ *  등록된 표 : gs_vGuiExports
+ *  호출하는 곳 : w32_AdjustWindowRectEx()
+ */
 static W32_BOOL WIN32_ABI w32_AdjustWindowRect(W32_RECT* lpRect, DWORD dwStyle, W32_BOOL bMenu)
 {
     (void)dwStyle; (void)bMenu;
@@ -2886,9 +4364,32 @@ static W32_BOOL WIN32_ABI w32_AdjustWindowRect(W32_RECT* lpRect, DWORD dwStyle, 
     return 1;
 }
 
+/**
+ *  안쪽 크기에서 창 전체의 크기 계산하기(확장)
+ *
+ *  입력   : lpRect (W32_RECT*) - 안쪽 사각형. 창 전체의 사각형으로 바뀐다
+ *           dwStyle (DWORD) - 창 모양 비트
+ *           bMenu (W32_BOOL) - 메뉴가 있는지
+ *           dwExStyle (DWORD) - 확장 창 모양 비트 (받기만 하고 쓰지 않는다)
+ *  출력   : lpRect (W32_RECT*) - 안쪽 사각형. 창 전체의 사각형으로 바뀐다
+ *  반환   : W32_BOOL - 성공하면 1, 실패하면 0
+ *  콜스택 : Win32 앱 → [gs_vGuiExports] w32_AdjustWindowRectEx()
+ *  등록된 표 : gs_vGuiExports
+ *  호출하는 함수 : w32_AdjustWindowRect()
+ */
 static W32_BOOL WIN32_ABI w32_AdjustWindowRectEx(W32_RECT* lpRect, DWORD dwStyle, W32_BOOL bMenu, DWORD dwExStyle)
 { (void)dwExStyle; return w32_AdjustWindowRect(lpRect, dwStyle, bMenu); }
 
+/**
+ *  창에 붙은 값 읽기
+ *
+ *  입력   : hwnd (W32_HWND) - 창 핸들
+ *           nIndex (int) - -21 프로그램이 붙인 값(GWLP_USERDATA), -16 창 모양(GWL_STYLE)
+ *  반환   : long long - 값. 모르는 번호이면 0
+ *  콜스택 : Win32 앱 → [gs_vGuiExports] w32_GetWindowLongPtrA()
+ *  등록된 표 : gs_vGuiExports
+ *  호출하는 함수 : Win32_GetCurrentProcess(), Win32_GetWindowByHwnd()
+ */
 static long long WIN32_ABI w32_GetWindowLongPtrA(W32_HWND hwnd, int nIndex)
 {
     WIN32_PROCESS* pProc = Win32_GetCurrentProcess();
@@ -2899,6 +4400,17 @@ static long long WIN32_ABI w32_GetWindowLongPtrA(W32_HWND hwnd, int nIndex)
     return 0;
 }
 
+/**
+ *  창에 붙은 값 바꾸기
+ *
+ *  입력   : hwnd (W32_HWND) - 창 핸들
+ *           nIndex (int) - -21 프로그램이 붙이는 값, -16 창 모양
+ *           dwNew (long long) - 새 값
+ *  반환   : long long - 이전 값
+ *  콜스택 : Win32 앱 → [gs_vGuiExports] w32_SetWindowLongPtrA()
+ *  등록된 표 : gs_vGuiExports
+ *  호출하는 함수 : Win32_GetCurrentProcess(), Win32_GetWindowByHwnd()
+ */
 static long long WIN32_ABI w32_SetWindowLongPtrA(W32_HWND hwnd, int nIndex, long long dwNew)
 {
     WIN32_PROCESS* pProc = Win32_GetCurrentProcess();
@@ -2910,12 +4422,31 @@ static long long WIN32_ABI w32_SetWindowLongPtrA(W32_HWND hwnd, int nIndex, long
     return prev;
 }
 
+/**
+ *  이 프로그램의 활성 창 얻기
+ *
+ *  입력   : 없음
+ *  반환   : W32_HWND - 창 핸들
+ *  콜스택 : Win32 앱 → [gs_vGuiExports] w32_GetActiveWindow()
+ *  등록된 표 : gs_vGuiExports
+ *  호출하는 함수 : Win32_GetCurrentProcess()
+ */
 static W32_HWND WIN32_ABI w32_GetActiveWindow(void)
 {
     WIN32_PROCESS* pProc = Win32_GetCurrentProcess();
     return pProc ? pProc->activeHwnd : NULL;
 }
 
+/**
+ *  창을 맨 앞으로 가져오기
+ *
+ *  입력   : hwnd (W32_HWND) - 창 핸들
+ *  반환   : W32_BOOL - 성공하면 1, 실패하면 0
+ *  콜스택 : Win32 앱 → [gs_vGuiExports] w32_SetForegroundWindow()
+ *  등록된 표 : gs_vGuiExports
+ *  호출하는 곳 : w32_BringWindowToTop()
+ *  호출하는 함수 : Win32_GetCurrentProcess(), Win32_GetWindowByHwnd(), MoveWindowToTop()
+ */
 static W32_BOOL WIN32_ABI w32_SetForegroundWindow(W32_HWND hwnd)
 {
     WIN32_PROCESS* pProc = Win32_GetCurrentProcess();
@@ -2926,20 +4457,55 @@ static W32_BOOL WIN32_ABI w32_SetForegroundWindow(W32_HWND hwnd)
     return 1;
 }
 
+/**
+ *  창의 위치와 크기 바꾸기. 앞뒤 순서는 바꾸지 않는다
+ *
+ *  입력   : hwnd (W32_HWND) - 창 핸들
+ *           hAfter (W32_HWND) - 앞뒤 순서의 기준이 될 창 (받기만 하고 쓰지 않는다)
+ *           x (int) - X 좌표
+ *           y (int) - Y 좌표
+ *           cx (int) - 새 너비
+ *           cy (int) - 새 높이
+ *           flags (W32_UINT) - 옵션 비트
+ *  반환   : W32_BOOL - 성공하면 1, 실패하면 0
+ *  콜스택 : Win32 앱 → [gs_vGuiExports] w32_SetWindowPos()
+ *  등록된 표 : gs_vGuiExports
+ *  호출하는 함수 : Win32_GetCurrentProcess(), Win32_GetWindowByHwnd(), MoveWindow(), Win32_ResizeWindowClient()
+ */
 static W32_BOOL WIN32_ABI w32_SetWindowPos(W32_HWND hwnd, W32_HWND hAfter, int x, int y, int cx, int cy, W32_UINT flags)
 {
     (void)hAfter;
     WIN32_PROCESS* pProc = Win32_GetCurrentProcess();
     WIN32_WINDOW* pWin = Win32_GetWindowByHwnd(pProc, hwnd);
     if (!pWin || pWin->isChild || pWin->jgWinId == WINDOW_INVALIDID) return 0;
+    // [비트] 비트 1을 확인한다
     if (!(flags & 0x0002)) MoveWindow(pWin->jgWinId, x, y); // SWP_NOMOVE
+    // [비트] 비트 0을 확인한다
     if (!(flags & 0x0001) && cx > 4 && cy > WINDOW_TITLEBAR_HEIGHT + 2)
         Win32_ResizeWindowClient(pProc, hwnd, cx - 4, cy - WINDOW_TITLEBAR_HEIGHT - 2);
     return 1;
 }
 
+/**
+ *  바탕화면 창 얻기. 항상 NULL(화면 전체)
+ *
+ *  입력   : 없음
+ *  반환   : W32_HWND - 항상 NULL
+ *  콜스택 : Win32 앱 → [gs_vGuiExports] w32_GetDesktopWindow()
+ *  등록된 표 : gs_vGuiExports
+ */
 static W32_HWND WIN32_ABI w32_GetDesktopWindow(void) { return NULL; }
 
+/**
+ *  모든 키의 상태 얻기
+ *
+ *  입력   : 없음
+ *  출력   : lpKeyState (BYTE*) - 키마다 1바이트(눌려 있으면 0x80), 256바이트
+ *  반환   : W32_BOOL - 성공하면 1, 실패하면 0
+ *  콜스택 : Win32 앱 → [gs_vGuiExports] w32_GetKeyboardState()
+ *  등록된 표 : gs_vGuiExports
+ *  호출하는 함수 : Win32_GetCurrentProcess()
+ */
 static W32_BOOL WIN32_ABI w32_GetKeyboardState(BYTE* lpKeyState)
 {
     WIN32_PROCESS* pProc = Win32_GetCurrentProcess();
@@ -2949,9 +4515,29 @@ static W32_BOOL WIN32_ABI w32_GetKeyboardState(BYTE* lpKeyState)
     return 1;
 }
 
+/**
+ *  가상 키와 스캔 코드 바꾸기. 바꾸지 않고 그대로 준다
+ *
+ *  입력   : uCode (W32_UINT) - 키 번호
+ *           uMapType (W32_UINT) - 바꾸는 방향 (받기만 하고 쓰지 않는다)
+ *  반환   : W32_UINT - uCode 그대로
+ *  콜스택 : Win32 앱 → [gs_vGuiExports] w32_MapVirtualKeyA()
+ *  등록된 표 : gs_vGuiExports
+ */
 static W32_UINT WIN32_ABI w32_MapVirtualKeyA(W32_UINT uCode, W32_UINT uMapType)
 { (void)uMapType; return uCode; }
 
+/**
+ *  창을 다시 그려야 한다고 표시하기
+ *
+ *  입력   : hwnd (W32_HWND) - 창 핸들
+ *           hRgn (void*) - 범위 (받기만 하고 쓰지 않는다)
+ *           bErase (W32_BOOL) - 배경을 먼저 지울지
+ *  반환   : W32_BOOL - 성공하면 1, 실패하면 0
+ *  콜스택 : Win32 앱 → [gs_vGuiExports] w32_InvalidateRgn()
+ *  등록된 표 : gs_vGuiExports
+ *  호출하는 함수 : w32_InvalidateRect()
+ */
 static W32_BOOL WIN32_ABI w32_InvalidateRgn(W32_HWND hwnd, void* hRgn, W32_BOOL bErase)
 { (void)hRgn; return w32_InvalidateRect(hwnd, NULL, bErase); }
 
@@ -2970,6 +4556,15 @@ static BOOL      gs_bClipHasData = FALSE;
 static BOOL      gs_bClipLockInit = FALSE;
 static MUTEX     gs_stClipLock;
 
+/**
+ *  클립보드의 잠금을 처음 한 번 만들기
+ *
+ *  입력   : 없음
+ *  반환   : 없음
+ *  콜스택 : Win32 앱 → [gs_vGuiExports] w32_OpenClipboard() → clip_ensure_init()
+ *  호출하는 곳 : w32_OpenClipboard(), w32_EmptyClipboard(), w32_SetClipboardData(), w32_GetClipboardData()
+ *  호출하는 함수 : InitializeMutex()
+ */
 static void clip_ensure_init(void)
 {
     if (!gs_bClipLockInit)
@@ -2979,13 +4574,39 @@ static void clip_ensure_init(void)
     }
 }
 
+/**
+ *  클립보드 열기. 준비만 하고 독차지하지는 않는다
+ *
+ *  입력   : hwnd (W32_HWND) - 창 핸들 (받기만 하고 쓰지 않는다)
+ *  반환   : W32_BOOL - 항상 1 (늘 성공했다고 답한다)
+ *  콜스택 : Win32 앱 → [gs_vGuiExports] w32_OpenClipboard()
+ *  등록된 표 : gs_vGuiExports
+ *  호출하는 함수 : clip_ensure_init()
+ */
 static W32_BOOL WIN32_ABI w32_OpenClipboard(W32_HWND hwnd)
 {
     (void)hwnd;
     clip_ensure_init();
     return 1;
 }
+/**
+ *  클립보드 닫기. 할 일이 없다
+ *
+ *  입력   : 없음
+ *  반환   : W32_BOOL - 항상 1 (늘 성공했다고 답한다)
+ *  콜스택 : Win32 앱 → [gs_vGuiExports] w32_CloseClipboard()
+ *  등록된 표 : gs_vGuiExports
+ */
 static W32_BOOL WIN32_ABI w32_CloseClipboard(void) { return 1; }
+/**
+ *  클립보드 비우기
+ *
+ *  입력   : 없음
+ *  반환   : W32_BOOL - 항상 1 (늘 성공했다고 답한다)
+ *  콜스택 : Win32 앱 → [gs_vGuiExports] w32_EmptyClipboard()
+ *  등록된 표 : gs_vGuiExports
+ *  호출하는 함수 : clip_ensure_init(), Lock(), Unlock()
+ */
 static W32_BOOL WIN32_ABI w32_EmptyClipboard(void)
 {
     clip_ensure_init();
@@ -2996,6 +4617,17 @@ static W32_BOOL WIN32_ABI w32_EmptyClipboard(void)
     Unlock(&gs_stClipLock);
     return 1;
 }
+/**
+ *  클립보드에 글자 넣기
+ *
+ *  기능   : 내용을 복사해 두며, 8비트 글자와 UTF-16 글자를 모두 만들어 둔다. 모든 프로그램이 함께 쓴다.
+ *  입력   : uFormat (W32_UINT) - 자료의 종류(1 글자, 13 유니코드 글자)
+ *           hMem (W32_HANDLE) - 글자
+ *  반환   : W32_HANDLE - hMem. 실패하면 NULL
+ *  콜스택 : Win32 앱 → [gs_vGuiExports] w32_SetClipboardData()
+ *  등록된 표 : gs_vGuiExports
+ *  호출하는 함수 : clip_ensure_init(), Lock(), AllocateMemory(), g_strncpy(), Win32_AsciiToWide(), Win32_WideToAscii(), Unlock()
+ */
 static W32_HANDLE WIN32_ABI w32_SetClipboardData(W32_UINT uFormat, W32_HANDLE hMem)
 {
     clip_ensure_init();
@@ -3021,6 +4653,15 @@ static W32_HANDLE WIN32_ABI w32_SetClipboardData(W32_UINT uFormat, W32_HANDLE hM
     Unlock(&gs_stClipLock);
     return hMem;
 }
+/**
+ *  클립보드의 글자 얻기
+ *
+ *  입력   : uFormat (W32_UINT) - 자료의 종류(1 글자, 13 유니코드 글자)
+ *  반환   : W32_HANDLE - 글자의 주소. 없거나 모르는 종류이면 NULL
+ *  콜스택 : Win32 앱 → [gs_vGuiExports] w32_GetClipboardData()
+ *  등록된 표 : gs_vGuiExports
+ *  호출하는 함수 : clip_ensure_init()
+ */
 static W32_HANDLE WIN32_ABI w32_GetClipboardData(W32_UINT uFormat)
 {
     clip_ensure_init();
@@ -3029,11 +4670,27 @@ static W32_HANDLE WIN32_ABI w32_GetClipboardData(W32_UINT uFormat)
     if (uFormat == W32_CF_UNICODETEXT) return (W32_HANDLE)gs_pwClipUni;
     return NULL;
 }
+/**
+ *  클립보드에 그 종류의 자료가 있는지 묻기
+ *
+ *  입력   : uFormat (W32_UINT) - 자료의 종류(1 글자, 13 유니코드 글자)
+ *  반환   : W32_BOOL - 있으면 1
+ *  콜스택 : Win32 앱 → [gs_vGuiExports] w32_IsClipboardFormatAvailable()
+ *  등록된 표 : gs_vGuiExports
+ */
 static W32_BOOL WIN32_ABI w32_IsClipboardFormatAvailable(W32_UINT uFormat)
 {
     if (!gs_bClipHasData) return 0;
     return (uFormat == W32_CF_TEXT || uFormat == W32_CF_UNICODETEXT) ? 1 : 0;
 }
+/**
+ *  클립보드에 있는 자료의 종류를 차례로 얻기
+ *
+ *  입력   : uFormat (W32_UINT) - 자료의 종류(1 글자, 13 유니코드 글자)
+ *  반환   : W32_UINT - 다음 종류. 더 없으면 0
+ *  콜스택 : Win32 앱 → [gs_vGuiExports] w32_EnumClipboardFormats()
+ *  등록된 표 : gs_vGuiExports
+ */
 static W32_UINT WIN32_ABI w32_EnumClipboardFormats(W32_UINT uFormat)
 {
     if (!gs_bClipHasData) return 0;
@@ -3064,6 +4721,15 @@ typedef struct {
 static W32_MENU_OBJ* gs_pMenuPool = NULL;
 static QWORD gs_vWinMenuHandle[WIN32_MAX_WINDOWS];
 
+/**
+ *  메뉴 목록 얻기. 처음 부를 때 만든다
+ *
+ *  입력   : 없음
+ *  반환   : W32_MENU_OBJ* - 메뉴 목록. 메모리가 없으면 NULL
+ *  콜스택 : Win32 앱 → [gs_vGuiExports] w32_DestroyMenu() → menu_pool()
+ *  호출하는 곳 : menu_alloc(), w32_DestroyMenu(), w32_AppendMenuA(), w32_GetSubMenu(), w32_EnableMenuItem(), w32_CheckMenuItem(), w32_TrackPopupMenu()
+ *  호출하는 함수 : AllocateMemory(), memset()
+ */
 static W32_MENU_OBJ* menu_pool(void)
 {
     if (!gs_pMenuPool)
@@ -3074,6 +4740,14 @@ static W32_MENU_OBJ* menu_pool(void)
     return gs_pMenuPool;
 }
 
+/**
+ *  메뉴 핸들을 칸 번호로 바꾸기
+ *
+ *  입력   : hMenu (W32_HANDLE) - 메뉴 핸들
+ *  반환   : int - 칸 번호. 메뉴 핸들이 아니면 -1
+ *  콜스택 : Win32 앱 → [gs_vGuiExports] w32_DestroyMenu() → hmenu_to_idx()
+ *  호출하는 곳 : w32_DestroyMenu(), w32_AppendMenuA(), w32_GetSubMenu(), w32_EnableMenuItem(), w32_CheckMenuItem(), w32_TrackPopupMenu()
+ */
 static int hmenu_to_idx(W32_HANDLE hMenu)
 {
     QWORD v = (QWORD)hMenu;
@@ -3082,6 +4756,15 @@ static int hmenu_to_idx(W32_HANDLE hMenu)
     return -1;
 }
 
+/**
+ *  빈 메뉴 하나 만들기
+ *
+ *  입력   : isPopup (BOOL) - 튀어나오는 메뉴인지
+ *  반환   : W32_HANDLE - 메뉴 핸들. 자리(32개)가 없으면 NULL
+ *  콜스택 : Win32 앱 → [gs_vGuiExports] w32_CreateMenu() → menu_alloc()
+ *  호출하는 곳 : w32_CreateMenu(), w32_CreatePopupMenu()
+ *  호출하는 함수 : menu_pool(), memset()
+ */
 static W32_HANDLE menu_alloc(BOOL isPopup)
 {
     W32_MENU_OBJ* pool = menu_pool();
@@ -3099,8 +4782,35 @@ static W32_HANDLE menu_alloc(BOOL isPopup)
     return NULL;
 }
 
+/**
+ *  창의 메뉴 줄 만들기
+ *
+ *  입력   : 없음
+ *  반환   : W32_HANDLE - 메뉴 핸들. 실패하면 NULL
+ *  콜스택 : Win32 앱 → [gs_vGuiExports] w32_CreateMenu()
+ *  등록된 표 : gs_vGuiExports
+ *  호출하는 함수 : menu_alloc()
+ */
 static W32_HANDLE WIN32_ABI w32_CreateMenu(void)      { return menu_alloc(FALSE); }
+/**
+ *  튀어나오는 메뉴 만들기
+ *
+ *  입력   : 없음
+ *  반환   : W32_HANDLE - 메뉴 핸들. 실패하면 NULL
+ *  콜스택 : Win32 앱 → [gs_vGuiExports] w32_CreatePopupMenu()
+ *  등록된 표 : gs_vGuiExports
+ *  호출하는 함수 : menu_alloc()
+ */
 static W32_HANDLE WIN32_ABI w32_CreatePopupMenu(void) { return menu_alloc(TRUE); }
+/**
+ *  메뉴 없애기
+ *
+ *  입력   : hMenu (W32_HANDLE) - 메뉴 핸들
+ *  반환   : W32_BOOL - 성공하면 1, 실패하면 0
+ *  콜스택 : Win32 앱 → [gs_vGuiExports] w32_DestroyMenu()
+ *  등록된 표 : gs_vGuiExports
+ *  호출하는 함수 : menu_pool(), hmenu_to_idx()
+ */
 static W32_BOOL WIN32_ABI w32_DestroyMenu(W32_HANDLE hMenu)
 {
     W32_MENU_OBJ* pool = menu_pool();
@@ -3109,6 +4819,19 @@ static W32_BOOL WIN32_ABI w32_DestroyMenu(W32_HANDLE hMenu)
     pool[idx].used = FALSE;
     return 1;
 }
+/**
+ *  메뉴 끝에 항목 더하기(메뉴 하나에 16개까지)
+ *
+ *  입력   : hMenu (W32_HANDLE) - 메뉴 핸들
+ *           uFlags (W32_UINT) - 옵션 비트
+ *           uIDNewItem (QWORD) - 새 항목의 ID나 딸린 메뉴의 핸들
+ *           lpNewItem (const char*) - 새 항목의 글자
+ *  반환   : W32_BOOL - 성공하면 1, 실패하면 0
+ *  콜스택 : Win32 앱 → [gs_vGuiExports] w32_AppendMenuA()
+ *  등록된 표 : gs_vGuiExports
+ *  호출하는 곳 : w32_AppendMenuW(), w32_InsertMenuA()
+ *  호출하는 함수 : menu_pool(), hmenu_to_idx(), g_strncpy(), strcpy()
+ */
 static W32_BOOL WIN32_ABI w32_AppendMenuA(W32_HANDLE hMenu, W32_UINT uFlags, QWORD uIDNewItem, const char* lpNewItem)
 {
     W32_MENU_OBJ* pool = menu_pool();
@@ -3118,12 +4841,25 @@ static W32_BOOL WIN32_ABI w32_AppendMenuA(W32_HANDLE hMenu, W32_UINT uFlags, QWO
     it->used = TRUE;
     it->flags = uFlags;
     it->idOrSubMenu = uIDNewItem;
+    // [비트] 비트 11을 확인한다
     if (lpNewItem && !(uFlags & 0x0800)) // !MF_SEPARATOR
         g_strncpy(it->text, lpNewItem, sizeof(it->text));
     else
         strcpy(it->text, "---");
     return 1;
 }
+/**
+ *  메뉴 끝에 항목 더하기(UTF-16)
+ *
+ *  입력   : hMenu (W32_HANDLE) - 메뉴 핸들
+ *           uFlags (W32_UINT) - 옵션 비트
+ *           uIDNewItem (QWORD) - 새 항목의 ID나 딸린 메뉴의 핸들
+ *           lpNewItemW (const W32_WCHAR*) - 새 항목의 글자(UTF-16)
+ *  반환   : W32_BOOL - 성공하면 1, 실패하면 0
+ *  콜스택 : Win32 앱 → [gs_vGuiExports] w32_AppendMenuW()
+ *  등록된 표 : gs_vGuiExports
+ *  호출하는 함수 : Win32_WideToAscii(), w32_AppendMenuA()
+ */
 static W32_BOOL WIN32_ABI w32_AppendMenuW(W32_HANDLE hMenu, W32_UINT uFlags, QWORD uIDNewItem, const W32_WCHAR* lpNewItemW)
 {
     char tmp[48];
@@ -3131,11 +4867,34 @@ static W32_BOOL WIN32_ABI w32_AppendMenuW(W32_HANDLE hMenu, W32_UINT uFlags, QWO
     if (lpNewItemW && !(uFlags & 0x0800)) Win32_WideToAscii(lpNewItemW, tmp, sizeof(tmp));
     return w32_AppendMenuA(hMenu, uFlags, uIDNewItem, tmp[0] ? tmp : NULL);
 }
+/**
+ *  메뉴에 항목 끼워 넣기. 여기서는 늘 끝에 더한다
+ *
+ *  입력   : hMenu (W32_HANDLE) - 메뉴 핸들
+ *           uPos (W32_UINT) - 끼워 넣을 위치 (받기만 하고 쓰지 않는다)
+ *           uFlags (W32_UINT) - 옵션 비트
+ *           uIDNewItem (QWORD) - 새 항목의 ID나 딸린 메뉴의 핸들
+ *           lpNewItem (const char*) - 새 항목의 글자
+ *  반환   : W32_BOOL - 성공하면 1, 실패하면 0
+ *  콜스택 : Win32 앱 → [gs_vGuiExports] w32_InsertMenuA()
+ *  등록된 표 : gs_vGuiExports
+ *  호출하는 함수 : w32_AppendMenuA()
+ */
 static W32_BOOL WIN32_ABI w32_InsertMenuA(W32_HANDLE hMenu, W32_UINT uPos, W32_UINT uFlags, QWORD uIDNewItem, const char* lpNewItem)
 {
     (void)uPos;
     return w32_AppendMenuA(hMenu, uFlags, uIDNewItem, lpNewItem);
 }
+/**
+ *  창에 메뉴 붙이기. 기억만 하고 그리지는 않는다
+ *
+ *  입력   : hwnd (W32_HWND) - 창 핸들
+ *           hMenu (W32_HANDLE) - 메뉴 핸들
+ *  반환   : W32_BOOL - 성공하면 1, 실패하면 0
+ *  콜스택 : Win32 앱 → [gs_vGuiExports] w32_SetMenu()
+ *  등록된 표 : gs_vGuiExports
+ *  호출하는 함수 : hwnd_to_idx()
+ */
 static W32_BOOL WIN32_ABI w32_SetMenu(W32_HWND hwnd, W32_HANDLE hMenu)
 {
     int wi = hwnd_to_idx(hwnd);
@@ -3143,12 +4902,39 @@ static W32_BOOL WIN32_ABI w32_SetMenu(W32_HWND hwnd, W32_HANDLE hMenu)
     gs_vWinMenuHandle[wi] = (QWORD)hMenu;
     return 1;
 }
+/**
+ *  창에 붙은 메뉴 얻기
+ *
+ *  입력   : hwnd (W32_HWND) - 창 핸들
+ *  반환   : W32_HANDLE - 메뉴 핸들
+ *  콜스택 : Win32 앱 → [gs_vGuiExports] w32_GetMenu()
+ *  등록된 표 : gs_vGuiExports
+ *  호출하는 함수 : hwnd_to_idx()
+ */
 static W32_HANDLE WIN32_ABI w32_GetMenu(W32_HWND hwnd)
 {
     int wi = hwnd_to_idx(hwnd);
     return (wi >= 0) ? (W32_HANDLE)gs_vWinMenuHandle[wi] : NULL;
 }
+/**
+ *  메뉴 줄 다시 그리기. 할 일이 없다
+ *
+ *  입력   : hwnd (W32_HWND) - 창 핸들 (받기만 하고 쓰지 않는다)
+ *  반환   : W32_BOOL - 항상 1 (늘 성공했다고 답한다)
+ *  콜스택 : Win32 앱 → [gs_vGuiExports] w32_DrawMenuBar()
+ *  등록된 표 : gs_vGuiExports
+ */
 static W32_BOOL WIN32_ABI w32_DrawMenuBar(W32_HWND hwnd) { (void)hwnd; return 1; }
+/**
+ *  메뉴 항목에 딸린 메뉴 얻기
+ *
+ *  입력   : hMenu (W32_HANDLE) - 메뉴 핸들
+ *           nPos (int) - 항목의 순서
+ *  반환   : W32_HANDLE - 딸린 메뉴의 핸들. 없으면 NULL
+ *  콜스택 : Win32 앱 → [gs_vGuiExports] w32_GetSubMenu()
+ *  등록된 표 : gs_vGuiExports
+ *  호출하는 함수 : menu_pool(), hmenu_to_idx()
+ */
 static W32_HANDLE WIN32_ABI w32_GetSubMenu(W32_HANDLE hMenu, int nPos)
 {
     W32_MENU_OBJ* pool = menu_pool();
@@ -3156,6 +4942,17 @@ static W32_HANDLE WIN32_ABI w32_GetSubMenu(W32_HANDLE hMenu, int nPos)
     if (!pool || idx < 0 || !pool[idx].used || nPos < 0 || nPos >= pool[idx].itemCount) return NULL;
     return (W32_HANDLE)pool[idx].items[nPos].idOrSubMenu;
 }
+/**
+ *  메뉴 항목을 고를 수 있게 하거나 막기
+ *
+ *  입력   : hMenu (W32_HANDLE) - 메뉴 핸들
+ *           uID (W32_UINT) - 메뉴 항목의 ID
+ *           uEnable (W32_UINT) - 비트 0이나 1이 켜져 있으면 막는다
+ *  반환   : W32_BOOL - 성공하면 1, 실패하면 0
+ *  콜스택 : Win32 앱 → [gs_vGuiExports] w32_EnableMenuItem()
+ *  등록된 표 : gs_vGuiExports
+ *  호출하는 함수 : menu_pool(), hmenu_to_idx()
+ */
 static W32_BOOL WIN32_ABI w32_EnableMenuItem(W32_HANDLE hMenu, W32_UINT uID, W32_UINT uEnable)
 {
     W32_MENU_OBJ* pool = menu_pool();
@@ -3165,6 +4962,7 @@ static W32_BOOL WIN32_ABI w32_EnableMenuItem(W32_HANDLE hMenu, W32_UINT uID, W32
     {
         if (pool[idx].items[i].idOrSubMenu == uID)
         {
+            // [비트] 비트 0(MF_GRAYED), 비트 1(MF_DISABLED) : 고를 수 없는 메뉴
             if (uEnable & 0x0003) pool[idx].items[i].flags |= 0x0001; // MF_GRAYED
             else pool[idx].items[i].flags &= ~0x0003U;
             return 1;
@@ -3172,6 +4970,17 @@ static W32_BOOL WIN32_ABI w32_EnableMenuItem(W32_HANDLE hMenu, W32_UINT uID, W32
     }
     return 0;
 }
+/**
+ *  메뉴 항목에 체크 표시 붙이거나 떼기
+ *
+ *  입력   : hMenu (W32_HANDLE) - 메뉴 핸들
+ *           uID (W32_UINT) - 메뉴 항목의 ID
+ *           uCheck (W32_UINT) - 비트 3이 켜져 있으면 붙인다
+ *  반환   : DWORD - 이전 상태(8 또는 0). 없는 항목이면 0xFFFFFFFF
+ *  콜스택 : Win32 앱 → [gs_vGuiExports] w32_CheckMenuItem()
+ *  등록된 표 : gs_vGuiExports
+ *  호출하는 함수 : menu_pool(), hmenu_to_idx()
+ */
 static DWORD WIN32_ABI w32_CheckMenuItem(W32_HANDLE hMenu, W32_UINT uID, W32_UINT uCheck)
 {
     W32_MENU_OBJ* pool = menu_pool();
@@ -3181,6 +4990,7 @@ static DWORD WIN32_ABI w32_CheckMenuItem(W32_HANDLE hMenu, W32_UINT uID, W32_UIN
     {
         if (pool[idx].items[i].idOrSubMenu == uID)
         {
+            // [비트] 비트 3(MF_CHECKED) : 체크 표시가 붙은 메뉴
             DWORD prev = pool[idx].items[i].flags & 0x0008;
             if (uCheck & 0x0008) pool[idx].items[i].flags |= 0x0008;
             else pool[idx].items[i].flags &= ~0x0008U;
@@ -3189,6 +4999,22 @@ static DWORD WIN32_ABI w32_CheckMenuItem(W32_HANDLE hMenu, W32_UINT uID, W32_UIN
     }
     return 0xFFFFFFFFU;
 }
+/**
+ *  메뉴를 띄우고 고를 때까지 기다리기
+ *
+ *  기능   : 제목 없는 작은 커널 창을 만들어 직접 그린다. 다른 곳을 누르거나 Esc를 누르면 닫힌다.
+ *  입력   : hMenu (W32_HANDLE) - 메뉴 핸들
+ *           uFlags (W32_UINT) - 옵션 비트
+ *           x (int) - 화면의 X
+ *           y (int) - 화면의 Y
+ *           nReserved (int) - 예약된 인자 (받기만 하고 쓰지 않는다)
+ *           hWnd (W32_HWND) - 창 핸들
+ *           prcRect (const W32_RECT*) - 닫지 않을 범위 (받기만 하고 쓰지 않는다)
+ *  반환   : W32_BOOL - 비트 8(TPM_RETURNCMD)이면 고른 ID, 아니면 1(WM_COMMAND를 보냈다). 고르지 않았으면 0
+ *  콜스택 : Win32 앱 → [gs_vGuiExports] w32_TrackPopupMenu()
+ *  등록된 표 : gs_vGuiExports
+ *  호출하는 함수 : menu_pool(), hmenu_to_idx(), GetScreenArea(), CreateWindow(), DrawRect(), DrawLine(), sprintf(), DrawText(), strlen(), UpdateScreenByID() 외 4개
+ */
 static W32_BOOL WIN32_ABI w32_TrackPopupMenu(W32_HANDLE hMenu, W32_UINT uFlags, int x, int y,
                                              int nReserved, W32_HWND hWnd, const W32_RECT* prcRect)
 {
@@ -3225,16 +5051,19 @@ static W32_BOOL WIN32_ABI w32_TrackPopupMenu(W32_HANDLE hMenu, W32_UINT uFlags, 
             {
                 int iy = 3 + i * itemH;
                 W32_MENU_ITEM* it = &pool[idx].items[i];
+                // [비트] 비트 11을 확인한다
                 if (it->flags & 0x0800)
                 {
                     DrawLine(wid, 8, iy + itemH / 2, popW - 9, iy + itemH / 2, RGB(190, 198, 210));
                     continue;
                 }
                 COLOR bg = (i == hover) ? RGB(0, 120, 215) : RGB(244, 246, 250);
+                // [비트] 비트 0을 확인한다
                 COLOR fg = (it->flags & 0x0001) ? RGB(140, 148, 160) :
                            ((i == hover) ? RGB(255, 255, 255) : RGB(20, 26, 36));
                 DrawRect(wid, 2, iy, popW - 3, iy + itemH - 1, bg, TRUE);
                 char disp[52];
+                // [비트] 비트 3을 확인한다
                 sprintf(disp, "%s%s", (it->flags & 0x0008) ? "* " : "  ", it->text);
                 DrawText(wid, 6, iy + 3, fg, bg, disp, (int)strlen(disp));
             }
@@ -3255,6 +5084,7 @@ static W32_BOOL WIN32_ABI w32_TrackPopupMenu(W32_HANDLE hMenu, W32_UINT uFlags, 
             if (ci >= 0 && ci < count)
             {
                 W32_MENU_ITEM* it = &pool[idx].items[ci];
+                // [비트] 두 값의 비트를 합친다
                 if (!(it->flags & (0x0800 | 0x0001)))
                 {
                     chosenId = (DWORD)it->idOrSubMenu;
@@ -3266,6 +5096,7 @@ static W32_BOOL WIN32_ABI w32_TrackPopupMenu(W32_HANDLE hMenu, W32_UINT uFlags, 
     DeleteWindow(wid);
     if (chosenId != 0)
     {
+        // [비트] 비트 8을 확인한다
         if (uFlags & 0x0100) return (W32_BOOL)chosenId; // TPM_RETURNCMD
         if (hWnd) w32_PostMessageA(hWnd, W32_WM_COMMAND, (W32_WPARAM)chosenId, 0);
         return 1;
@@ -3286,12 +5117,26 @@ typedef struct {
 
 static W32_SCROLLINFO gs_vWinScroll[WIN32_MAX_WINDOWS][2]; // 0=SB_HORZ, 1=SB_VERT
 
+/**
+ *  스크롤 막대의 범위와 위치 바꾸기. 값만 기억하고 그리지는 않는다
+ *
+ *  입력   : hwnd (W32_HWND) - 창 핸들
+ *           nBar (int) - 스크롤 막대 종류(0 가로, 1 세로, 2 스크롤 컨트롤)
+ *           lpsi (const W32_SCROLLINFO*) - 새 값
+ *           redraw (W32_BOOL) - 바로 다시 그릴지 (받기만 하고 쓰지 않는다)
+ *  반환   : int - 바뀐 위치
+ *  콜스택 : Win32 앱 → [gs_vGuiExports] w32_SetScrollInfo()
+ *  등록된 표 : gs_vGuiExports
+ *  호출하는 곳 : w32_SetScrollRange(), w32_SetScrollPos()
+ *  호출하는 함수 : hwnd_to_idx()
+ */
 static int WIN32_ABI w32_SetScrollInfo(W32_HWND hwnd, int nBar, const W32_SCROLLINFO* lpsi, W32_BOOL redraw)
 {
     (void)redraw;
     int wi = hwnd_to_idx(hwnd);
     if (wi < 0 || !lpsi || (nBar != 0 && nBar != 1)) return 0;
     W32_SCROLLINFO* s = &gs_vWinScroll[wi][nBar];
+    // [비트] fMask는 어느 값을 바꿀지 알려 준다 : 비트 0 범위(SIF_RANGE), 비트 1 쪽 크기(SIF_PAGE), 비트 2 위치(SIF_POS)
     if (lpsi->fMask & 0x0001) { s->nMin = lpsi->nMin; s->nMax = lpsi->nMax; }
     if (lpsi->fMask & 0x0002) { s->nPage = lpsi->nPage; }
     if (lpsi->fMask & 0x0004) { s->nPos = lpsi->nPos; s->nTrackPos = lpsi->nPos; }
@@ -3299,17 +5144,43 @@ static int WIN32_ABI w32_SetScrollInfo(W32_HWND hwnd, int nBar, const W32_SCROLL
     if (s->nMax > s->nMin && s->nPos > s->nMax) s->nPos = s->nMax;
     return s->nPos;
 }
+/**
+ *  스크롤 막대의 범위와 위치 얻기
+ *
+ *  입력   : hwnd (W32_HWND) - 창 핸들
+ *           nBar (int) - 스크롤 막대 종류(0 가로, 1 세로, 2 스크롤 컨트롤)
+ *           lpsi (W32_SCROLLINFO*) - 원하는 항목(fMask)을 넣으면 값이 채워진다
+ *  출력   : lpsi (W32_SCROLLINFO*) - 원하는 항목(fMask)을 넣으면 값이 채워진다
+ *  반환   : W32_BOOL - 성공하면 1, 실패하면 0
+ *  콜스택 : Win32 앱 → [gs_vGuiExports] w32_GetScrollInfo()
+ *  등록된 표 : gs_vGuiExports
+ *  호출하는 함수 : hwnd_to_idx()
+ */
 static W32_BOOL WIN32_ABI w32_GetScrollInfo(W32_HWND hwnd, int nBar, W32_SCROLLINFO* lpsi)
 {
     int wi = hwnd_to_idx(hwnd);
     if (wi < 0 || !lpsi || (nBar != 0 && nBar != 1)) return 0;
     W32_SCROLLINFO* s = &gs_vWinScroll[wi][nBar];
+    // [비트] fMask는 어느 값을 원하는지 알려 준다 : 비트 0 범위, 비트 1 쪽 크기, 비트 2 위치, 비트 4 끌고 있는 위치(SIF_TRACKPOS)
     if (lpsi->fMask & 0x0001) { lpsi->nMin = s->nMin; lpsi->nMax = s->nMax; }
     if (lpsi->fMask & 0x0002) { lpsi->nPage = s->nPage; }
     if (lpsi->fMask & 0x0004) { lpsi->nPos = s->nPos; }
     if (lpsi->fMask & 0x0010) { lpsi->nTrackPos = s->nTrackPos; }
     return 1;
 }
+/**
+ *  스크롤 막대의 범위 바꾸기
+ *
+ *  입력   : hwnd (W32_HWND) - 창 핸들
+ *           nBar (int) - 스크롤 막대 종류(0 가로, 1 세로, 2 스크롤 컨트롤)
+ *           nMin (int) - 최솟값
+ *           nMax (int) - 최댓값
+ *           bRedraw (W32_BOOL) - 바로 다시 그릴지
+ *  반환   : W32_BOOL - 항상 1 (늘 성공했다고 답한다)
+ *  콜스택 : Win32 앱 → [gs_vGuiExports] w32_SetScrollRange()
+ *  등록된 표 : gs_vGuiExports
+ *  호출하는 함수 : memset(), w32_SetScrollInfo()
+ */
 static W32_BOOL WIN32_ABI w32_SetScrollRange(W32_HWND hwnd, int nBar, int nMin, int nMax, W32_BOOL bRedraw)
 {
     W32_SCROLLINFO si; memset(&si, 0, sizeof(si));
@@ -3317,6 +5188,18 @@ static W32_BOOL WIN32_ABI w32_SetScrollRange(W32_HWND hwnd, int nBar, int nMin, 
     w32_SetScrollInfo(hwnd, nBar, &si, bRedraw);
     return 1;
 }
+/**
+ *  스크롤 막대의 범위 얻기
+ *
+ *  입력   : hwnd (W32_HWND) - 창 핸들
+ *           nBar (int) - 스크롤 막대 종류(0 가로, 1 세로, 2 스크롤 컨트롤)
+ *  출력   : lpMin (int*) - 최솟값
+ *           lpMax (int*) - 최댓값
+ *  반환   : W32_BOOL - 성공하면 1, 실패하면 0
+ *  콜스택 : Win32 앱 → [gs_vGuiExports] w32_GetScrollRange()
+ *  등록된 표 : gs_vGuiExports
+ *  호출하는 함수 : hwnd_to_idx()
+ */
 static W32_BOOL WIN32_ABI w32_GetScrollRange(W32_HWND hwnd, int nBar, int* lpMin, int* lpMax)
 {
     int wi = hwnd_to_idx(hwnd);
@@ -3325,6 +5208,18 @@ static W32_BOOL WIN32_ABI w32_GetScrollRange(W32_HWND hwnd, int nBar, int* lpMin
     if (lpMax) *lpMax = gs_vWinScroll[wi][nBar].nMax;
     return 1;
 }
+/**
+ *  스크롤 막대의 위치 바꾸기
+ *
+ *  입력   : hwnd (W32_HWND) - 창 핸들
+ *           nBar (int) - 스크롤 막대 종류(0 가로, 1 세로, 2 스크롤 컨트롤)
+ *           nPos (int) - 새 위치
+ *           bRedraw (W32_BOOL) - 바로 다시 그릴지
+ *  반환   : int - 이전 위치
+ *  콜스택 : Win32 앱 → [gs_vGuiExports] w32_SetScrollPos()
+ *  등록된 표 : gs_vGuiExports
+ *  호출하는 함수 : hwnd_to_idx(), memset(), w32_SetScrollInfo()
+ */
 static int WIN32_ABI w32_SetScrollPos(W32_HWND hwnd, int nBar, int nPos, W32_BOOL bRedraw)
 {
     int wi = hwnd_to_idx(hwnd);
@@ -3335,29 +5230,100 @@ static int WIN32_ABI w32_SetScrollPos(W32_HWND hwnd, int nBar, int nPos, W32_BOO
     w32_SetScrollInfo(hwnd, nBar, &si, bRedraw);
     return old;
 }
+/**
+ *  스크롤 막대의 위치 얻기
+ *
+ *  입력   : hwnd (W32_HWND) - 창 핸들
+ *           nBar (int) - 스크롤 막대 종류(0 가로, 1 세로, 2 스크롤 컨트롤)
+ *  반환   : int - 위치
+ *  콜스택 : Win32 앱 → [gs_vGuiExports] w32_GetScrollPos()
+ *  등록된 표 : gs_vGuiExports
+ *  호출하는 함수 : hwnd_to_idx()
+ */
 static int WIN32_ABI w32_GetScrollPos(W32_HWND hwnd, int nBar)
 {
     int wi = hwnd_to_idx(hwnd);
     if (wi < 0 || (nBar != 0 && nBar != 1)) return 0;
     return gs_vWinScroll[wi][nBar].nPos;
 }
+/**
+ *  스크롤 막대 보이기. 흉내만 낸다
+ *
+ *  입력   : hwnd (W32_HWND) - 창 핸들 (받기만 하고 쓰지 않는다)
+ *           wBar (int) - 막대 종류 (받기만 하고 쓰지 않는다)
+ *           bShow (W32_BOOL) - 보일지 (받기만 하고 쓰지 않는다)
+ *  반환   : W32_BOOL - 항상 1 (늘 성공했다고 답한다)
+ *  콜스택 : Win32 앱 → [gs_vGuiExports] w32_ShowScrollBar()
+ *  등록된 표 : gs_vGuiExports
+ */
 static W32_BOOL WIN32_ABI w32_ShowScrollBar(W32_HWND hwnd, int wBar, W32_BOOL bShow)
 { (void)hwnd; (void)wBar; (void)bShow; return 1; }
 
-// --- GDI DIB & Frame / Metrics Additions ---
+/**
+ *  두 픽셀의 색 평균을 한 번에 구하기
+ *
+ *  기능   : --- GDI DIB & Frame / Metrics Additions ---
+ *  입력   : a (DWORD) - 첫 번째 색
+ *           b (DWORD) - 두 번째 색
+ *  반환   : DWORD - 평균 색
+ *  콜스택 : Win32 앱 → [gs_vGuiExports] w32_StretchDIBits() → w32_avg2_swar()
+ *  호출하는 곳 : w32_StretchDIBits()
+ */
 static inline DWORD w32_avg2_swar(DWORD a, DWORD b)
 {
+    // [비트] 세 색 성분의 평균을 한 번에 구한다. 맨 아래 비트를 지우고 반으로 나눠 이웃 성분을 건드리지 않게 하고, 둘 다 홀수이면 1을 더한다
     return ((a & 0x00FEFEFEU) >> 1) + ((b & 0x00FEFEFEU) >> 1) + (a & b & 0x00010101U);
 }
 
+/**
+ *  두 픽셀의 색을 비율대로 섞기
+ *
+ *  기능   : SWAR : 한 레지스터에 든 여러 값을 한 번의 곱셈과 덧셈으로 함께 계산하는 방법이다.
+ *  입력   : c0 (DWORD) - 첫 번째 색
+ *           c1 (DWORD) - 두 번째 색
+ *           f (DWORD) - c1의 비율(0~255, 256이면 전부)
+ *  반환   : DWORD - 섞은 색
+ *  콜스택 : Win32 앱 → [gs_vGuiExports] w32_StretchDIBits() → w32_lerp_swar()
+ *  호출하는 곳 : w32_StretchDIBits()
+ */
 static inline DWORD w32_lerp_swar(DWORD c0, DWORD c1, DWORD f)
 {
     DWORD inv = 256U - f;
+    // [비트] 빨강과 파랑을 한 번에(사이에 8비트씩 비어 있어 넘쳐도 섞이지 않는다), 초록을 따로 섞는다. 0x80은 반올림이다
     DWORD rb = ((((c0 & 0x00FF00FFU) * inv) + ((c1 & 0x00FF00FFU) * f) + 0x00800080U) >> 8) & 0x00FF00FFU;
     DWORD g  = ((((c0 & 0x0000FF00U) * inv) + ((c1 & 0x0000FF00U) * f) + 0x00008000U) >> 8) & 0x0000FF00U;
     return rb | g;
 }
 
+/**
+ *  메모리의 그림을 늘리거나 줄여 DC에 그리기
+ *
+ *  기능   : 영상, 게임, 브라우저의 그림이 모두 이 길로 나온다. 상황에 따라 빠른 방법을 고른다 :
+ *             1) 32비트 그림 → 메모리 비트맵, 같은 크기 : 줄 단위로 복사
+ *             2) 32비트 그림 → 메모리 비트맵, 1.5배 이상 줄임 : 픽셀마다 원본의 네 곳을 읽어 평균(글자와 선이 깨지지 않는다)
+ *             3) 32비트 그림 → 메모리 비트맵, 나머지 : 이웃한 네 픽셀을 거리의 비율로 섞음(bilinear)
+ *             4) 32비트 그림 → 창 : 창을 한 번만 잠그고 가장 가까운 픽셀로, 같은 원본 줄은 다시 계산하지 않고 복사
+ *             5) 8, 16, 24비트 그림 : 픽셀마다 색을 바꿔 찍음
+ *           높이가 양수이면 맨 아랫줄부터 저장된 그림이고, 음수이면 윗줄부터다.
+ *  입력   : hdc (W32_HDC) - 그리기 대상(DC) 핸들
+ *           xDest (int) - 그릴 곳의 왼쪽
+ *           yDest (int) - 그릴 곳의 위
+ *           dstW (int) - 그릴 너비
+ *           dstH (int) - 그릴 높이
+ *           xSrc (int) - 원본의 왼쪽
+ *           ySrc (int) - 원본의 위
+ *           srcW (int) - 원본의 너비
+ *           srcH (int) - 원본의 높이
+ *           lpBits (const void*) - 픽셀
+ *           lpbmi (const W32_BITMAPINFO*) - 그림의 너비, 높이, 색 수, 팔레트
+ *           iUsage (W32_UINT) - 팔레트의 종류 (받기만 하고 쓰지 않는다)
+ *           rop (DWORD) - 섞는 방법(래스터 연산 코드) (받기만 하고 쓰지 않는다)
+ *  반환   : int - 그린 원본의 줄 수. 실패하면 0
+ *  콜스택 : Win32 앱 → [gs_vGuiExports] w32_StretchDIBits()
+ *  등록된 표 : gs_vGuiExports
+ *  호출하는 곳 : w32_SetDIBitsToDevice()
+ *  호출하는 함수 : Win32_GetCurrentProcess(), hdc_to_idx(), memcpy(), w32_avg2_swar(), w32_lerp_swar(), GetWindowWithWindowLock(), Unlock(), UpdateScreenByWindowArea(), dc_put_pixel()
+ */
 static int WIN32_ABI w32_StretchDIBits(W32_HDC hdc, int xDest, int yDest, int dstW, int dstH,
                                        int xSrc, int ySrc, int srcW, int srcH,
                                        const void* lpBits, const W32_BITMAPINFO* lpbmi,
@@ -3417,6 +5383,7 @@ static int WIN32_ABI w32_StretchDIBits(W32_HDC hdc, int xDest, int yDest, int ds
                     {
                         int sx = xSrc + dx;
                         if ((unsigned)sx < (unsigned)bmW)
+                            // [비트] 위 8비트(투명도)를 지우고 색 24비트만 쓴다
                             dstRow[xDest + dx] = srcRow[sx] & 0x00FFFFFFU;
                     }
                 }
@@ -3427,8 +5394,10 @@ static int WIN32_ABI w32_StretchDIBits(W32_HDC hdc, int xDest, int yDest, int ds
         if (srcW * 2 >= dstW * 3 || srcH * 2 >= dstH * 3)
         {
             /* 4-tap supersampled box downscaler (samples at 0.25 and 0.75 of each dst pixel's src footprint) */
+            // [비트] 16.16 고정 소수점 : 위쪽은 정수, 아래 16비트는 소수. 목적지 한 픽셀마다 원본이 얼마나 나아가는지를 구한다
             QWORD xStep = ((QWORD)srcW << 16) / (QWORD)dstW;
             QWORD yStep = ((QWORD)srcH << 16) / (QWORD)dstH;
+            // [비트] 한 걸음의 1/4 지점(>> 2)과 3/4 지점(1/4 + 1/2)에서 원본을 읽는다
             QWORD xQ1 = xStep >> 2;
             QWORD xQ3 = xQ1 + (xStep >> 1);
             QWORD yQ1 = yStep >> 2;
@@ -3438,6 +5407,7 @@ static int WIN32_ABI w32_StretchDIBits(W32_HDC hdc, int xDest, int yDest, int ds
             for (int dy = dyStart; dy < dyEnd; dy++)
             {
                 QWORD vBase = (QWORD)dy * yStep;
+                // [비트] 아래 16비트(소수)를 버리고 원본의 줄 번호를 얻는다
                 int sy0 = ySrc + (int)((vBase + yQ1) >> 16);
                 int sy1 = ySrc + (int)((vBase + yQ3) >> 16);
                 if (sy0 < 0) sy0 = 0;
@@ -3454,6 +5424,7 @@ static int WIN32_ABI w32_StretchDIBits(W32_HDC hdc, int xDest, int yDest, int ds
                 QWORD uBase = uBaseStart;
                 for (int dx = dxStart; dx < dxEnd; dx++)
                 {
+                    // [비트] 비트 16 위쪽만 꺼낸다
                     int sx0 = xSrc + (int)((uBase + xQ1) >> 16);
                     int sx1 = xSrc + (int)((uBase + xQ3) >> 16);
                     uBase += xStep;
@@ -3462,6 +5433,7 @@ static int WIN32_ABI w32_StretchDIBits(W32_HDC hdc, int xDest, int yDest, int ds
                     if (sx1 < 0) sx1 = 0;
                     else if (sx1 > maxSx) sx1 = maxSx;
 
+                    // [비트] 아래 24비트만 쓴다
                     DWORD topAvg = w32_avg2_swar(srcRow0[sx0] & 0x00FFFFFFU, srcRow0[sx1] & 0x00FFFFFFU);
                     DWORD botAvg = w32_avg2_swar(srcRow1[sx0] & 0x00FFFFFFU, srcRow1[sx1] & 0x00FFFFFFU);
                     dstRow[xDest + dx] = w32_avg2_swar(topAvg, botAvg);
@@ -3471,13 +5443,16 @@ static int WIN32_ABI w32_StretchDIBits(W32_HDC hdc, int xDest, int yDest, int ds
         }
 
         /* Centered-pixel 2x2 SWAR Bilinear Filter for smooth scaling (branchless interior 32-bit fixed point) */
+        // [비트] 비트 16부터의 자리로 올린다
         long long xStep = ((long long)srcW << 16) / (long long)dstW;
         long long yStep = ((long long)srcH << 16) / (long long)dstH;
+        // [비트] 픽셀의 가운데끼리 맞추려고 반 걸음을 더하고 0.5(32768)를 뺀다
         long long uStart = ((long long)dxStart * xStep) + (xStep >> 1) - 32768LL;
 
         int dxLeftEnd = dxStart;
         {
             long long uT = uStart;
+            // [비트] 비트 16 위쪽만 꺼낸다
             while (dxLeftEnd < dxEnd && (xSrc + (int)(uT >> 16)) < 0)
             {
                 uT += xStep;
@@ -3494,7 +5469,9 @@ static int WIN32_ABI w32_StretchDIBits(W32_HDC hdc, int xDest, int yDest, int ds
 
         for (int dy = dyStart; dy < dyEnd; dy++)
         {
+            // [비트] 1비트 내린다 (2로 나눈 몫)
             long long vPos = ((long long)dy * yStep) + (yStep >> 1) - 32768LL;
+            // [비트] 위쪽은 줄 번호, 비트 8~15는 다음 줄과 섞는 비율(0~255)이다
             int sy0 = ySrc + (int)(vPos >> 16);
             DWORD fy = (DWORD)((vPos >> 8) & 0xFF);
             if (vPos < 0) { sy0 = ySrc; fy = 0; }
@@ -3514,16 +5491,19 @@ static int WIN32_ABI w32_StretchDIBits(W32_HDC hdc, int xDest, int yDest, int ds
             for (; dx < dxLeftEnd; dx++)
             {
                 uPos += xStep;
+                // [비트] 아래 24비트만 쓴다
                 DWORD c0 = srcRow0[0] & 0x00FFFFFFU;
                 DWORD c1 = srcRow1[0] & 0x00FFFFFFU;
                 dstRow[xDest + dx] = w32_lerp_swar(c0, c1, fy);
             }
             if (dx < dxFastEnd && xSrc >= 0 && uPos >= 0)
             {
+                // [비트] 비트 16부터의 자리로 올린다
                 DWORD u32 = (DWORD)uPos + ((DWORD)xSrc << 16);
                 DWORD xS32 = (DWORD)xStep;
                 for (; dx < dxFastEnd; dx++)
                 {
+                    // [비트] 위 16비트는 픽셀 번호, 비트 8~15는 오른쪽 픽셀과 섞는 비율이다
                     int sx0 = (int)(u32 >> 16);
                     DWORD fx = (u32 >> 8) & 0xFFU;
                     u32 += xS32;
@@ -3531,13 +5511,16 @@ static int WIN32_ABI w32_StretchDIBits(W32_HDC hdc, int xDest, int yDest, int ds
                     DWORD p10 = srcRow1[sx0], p11 = srcRow1[sx0 + 1];
                     DWORD c0 = w32_lerp_swar(p00, p01, fx);
                     DWORD c1 = w32_lerp_swar(p10, p11, fx);
+                    // [비트] 아래 24비트만 쓴다
                     dstRow[xDest + dx] = w32_lerp_swar(c0, c1, fy) & 0x00FFFFFFU;
                 }
                 uPos = (long long)u32 - ((long long)xSrc << 16);
             }
             for (; dx < dxEnd; dx++)
             {
+                // [비트] 비트 16 위쪽만 꺼낸다
                 int sx0 = xSrc + (int)(uPos >> 16);
+                // [비트] 비트 15~8을 꺼낸다
                 DWORD fx = (DWORD)((uPos >> 8) & 0xFF);
                 uPos += xStep;
                 if (sx0 < 0) { sx0 = 0; fx = 0; }
@@ -3572,6 +5555,7 @@ static int WIN32_ABI w32_StretchDIBits(W32_HDC hdc, int xDest, int yDest, int ds
             int dxEnd = (xDest + dstW > winW) ? (winW - xDest) : dstW;
             if (dyStart < dyEnd && dxStart < dxEnd)
             {
+                // [비트] 16.16 고정 소수점으로 목적지 한 픽셀마다 원본이 나아가는 거리를 구한다
                 QWORD xStep64 = ((QWORD)srcW << 16) / (QWORD)dstW;
                 QWORD yStep64 = ((QWORD)srcH << 16) / (QWORD)dstH;
                 QWORD v = (QWORD)dyStart * yStep64;
@@ -3580,6 +5564,7 @@ static int WIN32_ABI w32_StretchDIBits(W32_HDC hdc, int xDest, int yDest, int ds
                 BOOL exact1to1 = (dstW == srcW && xSrc + dxStart >= 0 && xSrc + dxEnd <= bmW);
                 BOOL fastX = (!exact1to1 && srcW > 0 && dstW > 0 &&
                               xSrc >= 0 &&
+                              // [비트] 비트 16 위쪽만 꺼낸다
                               xSrc + (int)(((QWORD)(dxEnd - 1) * xStep64) >> 16) < bmW &&
                               xStep64 < 0x10000000ULL &&
                               uStart64 < 0x80000000ULL &&
@@ -3614,21 +5599,26 @@ static int WIN32_ABI w32_StretchDIBits(W32_HDC hdc, int xDest, int yDest, int ds
                         DWORD u = uStart32;
                         int dx = dxStart;
                         /* Align first pixel if odd, then write 2 pixels per 64-bit store */
+                        // [비트] 주소의 아래 3비트가 0이 될 때까지(8바이트 경계) 한 픽셀씩 쓴다
                         if (dx < dxEnd && (((QWORD)(dstRow + dx)) & 7ULL))
                         {
                             dstRow[dx++] = srcBase[u >> 16] & 0x00FFFFFFU;
                             u += xStep32;
                         }
                         QWORD* dstQ = (QWORD*)(dstRow + dx);
+                        // [비트] 두 픽셀씩 묶는다. 두 픽셀을 64비트 하나로 합쳐 한 번에 쓴다(아래 32비트가 왼쪽 픽셀)
                         int pairs = (dxEnd - dx) >> 1;
                         for (int p = 0; p < pairs; p++)
                         {
                             QWORD p0 = (QWORD)(srcBase[u >> 16] & 0x00FFFFFFU);
                             u += xStep32;
+                            // [비트] 아래 24비트만 쓴다, 비트 16 위쪽만 꺼낸다
                             QWORD p1 = (QWORD)(srcBase[u >> 16] & 0x00FFFFFFU);
                             u += xStep32;
+                            // [비트] 비트를 나누어 하나로 합친다: 비트 32부터 p1, 비트 0부터 p0
                             dstQ[p] = p0 | (p1 << 32);
                         }
+                        // [비트] 1비트 올린다 (2를 곱한 값)
                         dx += pairs << 1;
                         if (dx < dxEnd)
                             dstRow[dx] = srcBase[u >> 16] & 0x00FFFFFFU;
@@ -3640,9 +5630,11 @@ static int WIN32_ABI w32_StretchDIBits(W32_HDC hdc, int xDest, int yDest, int ds
                         QWORD u = uStart64;
                         for (int dx = dxStart; dx < dxEnd; dx++)
                         {
+                            // [비트] 비트 16 위쪽만 꺼낸다
                             int sx = xSrc + (int)(u >> 16);
                             u += xStep64;
                             if ((unsigned)sx < (unsigned)bmW)
+                                // [비트] 아래 24비트만 쓴다
                                 dstRow[dx] = srcRow[sx] & 0x00FFFFFFU;
                         }
                     }
@@ -3688,13 +5680,16 @@ static int WIN32_ABI w32_StretchDIBits(W32_HDC hdc, int xDest, int yDest, int ds
                 WORD px = ((const WORD*)row)[sx];
                 if (isRgb565)
                 {
+                    // [비트] RGB565 : 비트 11~15 빨강, 5~10 초록, 0~4 파랑
                     BYTE r5 = (BYTE)((px >> 11) & 0x1F);
                     BYTE g6 = (BYTE)((px >> 5)  & 0x3F);
                     BYTE b5 = (BYTE)(px & 0x1F);
+                    // [비트] 5비트를 8비트로 늘린다. 위쪽에 놓고, 빈 아래쪽에는 자기의 위 비트를 다시 넣어 0x1F가 0xFF가 되게 한다
                     col = RGB((r5 << 3) | (r5 >> 2), (g6 << 2) | (g6 >> 4), (b5 << 3) | (b5 >> 2));
                 }
                 else
                 {
+                    // [비트] RGB555 : 비트 10~14 빨강, 5~9 초록, 0~4 파랑
                     BYTE r5 = (BYTE)((px >> 10) & 0x1F);
                     BYTE g5 = (BYTE)((px >> 5)  & 0x1F);
                     BYTE b5 = (BYTE)(px & 0x1F);
@@ -3704,6 +5699,7 @@ static int WIN32_ABI w32_StretchDIBits(W32_HDC hdc, int xDest, int yDest, int ds
             else if (bpp == 8)
             {
                 DWORD pe = pal[row[sx]];
+                // [비트] 팔레트의 색(0x00RRGGBB)을 성분으로 나눈다
                 col = RGB((pe >> 16) & 0xFF, (pe >> 8) & 0xFF, pe & 0xFF);
             }
             dc_put_pixel(pProc, dc, xDest + dx, yDest + dy, col);
@@ -3712,6 +5708,26 @@ static int WIN32_ABI w32_StretchDIBits(W32_HDC hdc, int xDest, int yDest, int ds
     return srcH;
 }
 
+/**
+ *  메모리의 그림을 같은 크기로 DC에 그리기
+ *
+ *  입력   : hdc (W32_HDC) - 그리기 대상(DC) 핸들
+ *           xDest (int) - 그릴 곳의 왼쪽
+ *           yDest (int) - 그릴 곳의 위
+ *           w (DWORD) - 너비
+ *           h (DWORD) - 높이
+ *           xSrc (int) - 원본의 왼쪽
+ *           ySrc (int) - 원본의 위
+ *           startScan (W32_UINT) - 첫 줄 번호 (받기만 하고 쓰지 않는다)
+ *           cLines (W32_UINT) - 줄 수 (받기만 하고 쓰지 않는다)
+ *           lpvBits (const void*) - 픽셀
+ *           lpbmi (const W32_BITMAPINFO*) - 그림의 정보
+ *           colUse (W32_UINT) - 팔레트의 종류
+ *  반환   : int - 그린 줄 수. 실패하면 0
+ *  콜스택 : Win32 앱 → [gs_vGuiExports] w32_SetDIBitsToDevice()
+ *  등록된 표 : gs_vGuiExports
+ *  호출하는 함수 : w32_StretchDIBits()
+ */
 static int WIN32_ABI w32_SetDIBitsToDevice(W32_HDC hdc, int xDest, int yDest, DWORD w, DWORD h,
                                            int xSrc, int ySrc, W32_UINT startScan, W32_UINT cLines,
                                            const void* lpvBits, const W32_BITMAPINFO* lpbmi, W32_UINT colUse)
@@ -3720,6 +5736,18 @@ static int WIN32_ABI w32_SetDIBitsToDevice(W32_HDC hdc, int xDest, int yDest, DW
     return w32_StretchDIBits(hdc, xDest, yDest, (int)w, (int)h, xSrc, ySrc, (int)w, (int)h, lpvBits, lpbmi, colUse, 0);
 }
 
+/**
+ *  붓의 색으로 사각형 테두리 그리기(굵기 1)
+ *
+ *  입력   : hdc (W32_HDC) - 그리기 대상(DC) 핸들
+ *           lprc (const W32_RECT*) - 사각형
+ *           hbr (W32_HBRUSH) - 붓 핸들. 0~31이면 시스템 색 번호 + 1
+ *  반환   : int - 성공하면 1
+ *  콜스택 : Win32 앱 → [gs_vGuiExports] w32_FrameRect()
+ *  등록된 표 : gs_vGuiExports
+ *  호출하는 곳 : w32_DrawFocusRect()
+ *  호출하는 함수 : Win32_GetCurrentProcess(), hdc_to_idx(), Win32_ColorRefToJG(), resolve_brush_color(), dc_draw_line()
+ */
 static int WIN32_ABI w32_FrameRect(W32_HDC hdc, const W32_RECT* lprc, W32_HBRUSH hbr)
 {
     WIN32_PROCESS* pProc = Win32_GetCurrentProcess();
@@ -3734,6 +5762,19 @@ static int WIN32_ABI w32_FrameRect(W32_HDC hdc, const W32_RECT* lprc, W32_HBRUSH
     return 1;
 }
 
+/**
+ *  튀어나오거나 들어가 보이는 테두리 그리기
+ *
+ *  입력   : hdc (W32_HDC) - 그리기 대상(DC) 핸들
+ *           qrc (W32_RECT*) - 사각형
+ *           edge (W32_UINT) - 테두리의 종류 비트
+ *           grfFlags (W32_UINT) - 어느 쪽을 그릴지 (받기만 하고 쓰지 않는다)
+ *  출력   : qrc (W32_RECT*) - 사각형
+ *  반환   : W32_BOOL - 성공하면 1, 실패하면 0
+ *  콜스택 : Win32 앱 → [gs_vGuiExports] w32_DrawEdge()
+ *  등록된 표 : gs_vGuiExports
+ *  호출하는 함수 : Win32_GetCurrentProcess(), hdc_to_idx(), dc_draw_line()
+ */
 static W32_BOOL WIN32_ABI w32_DrawEdge(W32_HDC hdc, W32_RECT* qrc, W32_UINT edge, W32_UINT grfFlags)
 {
     (void)grfFlags;
@@ -3741,6 +5782,7 @@ static W32_BOOL WIN32_ABI w32_DrawEdge(W32_HDC hdc, W32_RECT* qrc, W32_UINT edge
     int dci = hdc_to_idx(hdc);
     if (!pProc || dci < 0 || !qrc) return 0;
     WIN32_DC* dc = &pProc->dcs[dci];
+    // [비트] 비트 1(BDR_SUNKENOUTER)이나 비트 3(BDR_SUNKENINNER)이 켜져 있으면 들어가 보이는 테두리다
     BOOL sunken = (edge & 0x000A) ? TRUE : FALSE;
     COLOR tl = sunken ? RGB(100, 108, 120) : RGB(242, 246, 252);
     COLOR br = sunken ? RGB(242, 246, 252) : RGB(100, 108, 120);
@@ -3751,18 +5793,57 @@ static W32_BOOL WIN32_ABI w32_DrawEdge(W32_HDC hdc, W32_RECT* qrc, W32_UINT edge
     return 1;
 }
 
+/**
+ *  선택된 곳을 알리는 테두리 그리기. 회색 실선으로 그린다
+ *
+ *  입력   : hdc (W32_HDC) - 그리기 대상(DC) 핸들
+ *           lprc (const W32_RECT*) - 사각형
+ *  반환   : W32_BOOL - 성공하면 1, 실패하면 0
+ *  콜스택 : Win32 앱 → [gs_vGuiExports] w32_DrawFocusRect()
+ *  등록된 표 : gs_vGuiExports
+ *  호출하는 함수 : w32_FrameRect()
+ */
 static W32_BOOL WIN32_ABI w32_DrawFocusRect(W32_HDC hdc, const W32_RECT* lprc)
 {
     return w32_FrameRect(hdc, lprc, (W32_HBRUSH)(H_STOCK_BASE + W32_GRAY_BRUSH)) ? 1 : 0;
 }
 
+/**
+ *  사각형의 색 뒤집기. 여기서는 회색으로 채운다
+ *
+ *  입력   : hdc (W32_HDC) - 그리기 대상(DC) 핸들
+ *           lprc (const W32_RECT*) - 사각형
+ *  반환   : W32_BOOL - 성공하면 1, 실패하면 0
+ *  콜스택 : Win32 앱 → [gs_vGuiExports] w32_InvertRect()
+ *  등록된 표 : gs_vGuiExports
+ *  호출하는 함수 : w32_FillRect()
+ */
 static W32_BOOL WIN32_ABI w32_InvertRect(W32_HDC hdc, const W32_RECT* lprc)
 {
     return w32_FillRect(hdc, lprc, (W32_HBRUSH)(H_STOCK_BASE + W32_GRAY_BRUSH)) ? 1 : 0;
 }
 
+/**
+ *  늘려 그릴 때의 방법 정하기. 기억하지 않는다
+ *
+ *  입력   : hdc (W32_HDC) - 그리기 대상(DC) 핸들 (받기만 하고 쓰지 않는다)
+ *           mode (int) - 방법
+ *  반환   : int - mode 그대로
+ *  콜스택 : Win32 앱 → [gs_vGuiExports] w32_SetStretchBltMode()
+ *  등록된 표 : gs_vGuiExports
+ */
 static int WIN32_ABI w32_SetStretchBltMode(W32_HDC hdc, int mode) { (void)hdc; return mode; }
 
+/**
+ *  화면 장치의 성질 얻기
+ *
+ *  입력   : hdc (W32_HDC) - 그리기 대상(DC) 핸들 (받기만 하고 쓰지 않는다)
+ *           index (int) - 8 너비, 10 높이, 12 픽셀당 비트 수(32), 88/90 인치당 픽셀 수(96)
+ *  반환   : int - 값. 모르는 번호이면 0
+ *  콜스택 : Win32 앱 → [gs_vGuiExports] w32_GetDeviceCaps()
+ *  등록된 표 : gs_vGuiExports
+ *  호출하는 함수 : GetScreenArea(), GetRectangleWidth(), GetRectangleHeight()
+ */
 static int WIN32_ABI w32_GetDeviceCaps(W32_HDC hdc, int index)
 {
     (void)hdc;
@@ -3783,6 +5864,16 @@ typedef struct {
     BYTE tmItalic, tmUnderlined, tmStruckOut, tmPitchAndFamily, tmCharSet;
 } W32_TEXTMETRICA;
 
+/**
+ *  글꼴의 크기 얻기. 글꼴이 하나라 늘 같은 값이다
+ *
+ *  입력   : hdc (W32_HDC) - 그리기 대상(DC) 핸들 (받기만 하고 쓰지 않는다)
+ *  출력   : lptm (W32_TEXTMETRICA*) - 높이, 기준선, 평균 너비 등
+ *  반환   : W32_BOOL - 성공하면 1, 실패하면 0
+ *  콜스택 : Win32 앱 → [gs_vGuiExports] w32_GetTextMetricsA()
+ *  등록된 표 : gs_vGuiExports
+ *  호출하는 함수 : memset()
+ */
 static W32_BOOL WIN32_ABI w32_GetTextMetricsA(W32_HDC hdc, W32_TEXTMETRICA* lptm)
 {
     (void)hdc;
@@ -3799,35 +5890,98 @@ static W32_BOOL WIN32_ABI w32_GetTextMetricsA(W32_HDC hdc, W32_TEXTMETRICA* lptm
     return 1;
 }
 
+/**
+ *  있는 창인지 묻기
+ *
+ *  입력   : hwnd (W32_HWND) - 창 핸들
+ *  반환   : W32_BOOL - 있으면 1
+ *  콜스택 : Win32 앱 → [gs_vGuiExports] w32_IsWindow()
+ *  등록된 표 : gs_vGuiExports
+ *  호출하는 함수 : Win32_GetCurrentProcess(), Win32_GetWindowByHwnd()
+ */
 static W32_BOOL WIN32_ABI w32_IsWindow(W32_HWND hwnd)
 {
     WIN32_PROCESS* pProc = Win32_GetCurrentProcess();
     return Win32_GetWindowByHwnd(pProc, hwnd) ? 1 : 0;
 }
+/**
+ *  창이 보이는지 묻기. 여기서는 있기만 하면 1이다
+ *
+ *  입력   : hwnd (W32_HWND) - 창 핸들
+ *  반환   : W32_BOOL - 있으면 1
+ *  콜스택 : Win32 앱 → [gs_vGuiExports] w32_IsWindowVisible()
+ *  등록된 표 : gs_vGuiExports
+ *  호출하는 함수 : Win32_GetCurrentProcess(), Win32_GetWindowByHwnd()
+ */
 static W32_BOOL WIN32_ABI w32_IsWindowVisible(W32_HWND hwnd)
 {
     WIN32_PROCESS* pProc = Win32_GetCurrentProcess();
     WIN32_WINDOW* pWin = Win32_GetWindowByHwnd(pProc, hwnd);
     return (pWin && pWin->used) ? 1 : 0;
 }
+/**
+ *  창이 최소화됐는지 묻기
+ *
+ *  입력   : hwnd (W32_HWND) - 창 핸들
+ *  반환   : W32_BOOL - 최소화됐으면 1
+ *  콜스택 : Win32 앱 → [gs_vGuiExports] w32_IsIconic()
+ *  등록된 표 : gs_vGuiExports
+ *  호출하는 함수 : Win32_GetCurrentProcess(), Win32_GetWindowByHwnd(), GetWindow()
+ */
 static W32_BOOL WIN32_ABI w32_IsIconic(W32_HWND hwnd)
 {
     WIN32_PROCESS* pProc = Win32_GetCurrentProcess();
     WIN32_WINDOW* pWin = Win32_GetWindowByHwnd(pProc, hwnd);
     if (!pWin || pWin->jgWinId == WINDOW_INVALIDID) return 0;
     WINDOW* w = GetWindow(pWin->jgWinId);
+    // [비트] WINDOW_FLAGS_MINIMIZED 표시가 있는지 확인한다
     return (w && (w->dwFlags & WINDOW_FLAGS_MINIMIZED)) ? 1 : 0;
 }
+/**
+ *  창이 최대화됐는지 묻기
+ *
+ *  입력   : hwnd (W32_HWND) - 창 핸들
+ *  반환   : W32_BOOL - 최대화됐으면 1
+ *  콜스택 : Win32 앱 → [gs_vGuiExports] w32_IsZoomed()
+ *  등록된 표 : gs_vGuiExports
+ *  호출하는 함수 : Win32_GetCurrentProcess(), Win32_GetWindowByHwnd(), GetWindow()
+ */
 static W32_BOOL WIN32_ABI w32_IsZoomed(W32_HWND hwnd)
 {
     WIN32_PROCESS* pProc = Win32_GetCurrentProcess();
     WIN32_WINDOW* pWin = Win32_GetWindowByHwnd(pProc, hwnd);
     if (!pWin || pWin->jgWinId == WINDOW_INVALIDID) return 0;
     WINDOW* w = GetWindow(pWin->jgWinId);
+    // [비트] WINDOW_FLAGS_MAXIMIZED 표시가 있는지 확인한다
     return (w && (w->dwFlags & WINDOW_FLAGS_MAXIMIZED)) ? 1 : 0;
 }
+/**
+ *  창을 맨 앞으로 가져오기
+ *
+ *  입력   : hwnd (W32_HWND) - 창 핸들
+ *  반환   : W32_BOOL - 성공하면 1, 실패하면 0
+ *  콜스택 : Win32 앱 → [gs_vGuiExports] w32_BringWindowToTop()
+ *  등록된 표 : gs_vGuiExports
+ *  호출하는 함수 : w32_SetForegroundWindow()
+ */
 static W32_BOOL WIN32_ABI w32_BringWindowToTop(W32_HWND hwnd) { return w32_SetForegroundWindow(hwnd); }
+/**
+ *  더블 클릭으로 보는 시간 얻기(설정 앱의 값)
+ *
+ *  입력   : 없음
+ *  반환   : DWORD - 밀리초
+ *  콜스택 : Win32 앱 → [gs_vGuiExports] w32_GetDoubleClickTime()
+ *  등록된 표 : gs_vGuiExports
+ */
 static DWORD WIN32_ABI w32_GetDoubleClickTime(void) { return (DWORD)g_stUserSettings.iDoubleClickMs; }
+/**
+ *  시스템 색 얻기
+ *
+ *  입력   : nIndex (int) - 5 창 배경, 8 창 글자, 13 선택 배경, 14 선택 글자, 15 버튼
+ *  반환   : DWORD - 색(0x00BBGGRR)
+ *  콜스택 : Win32 앱 → [gs_vGuiExports] w32_GetSysColor()
+ *  등록된 표 : gs_vGuiExports
+ */
 static DWORD WIN32_ABI w32_GetSysColor(int nIndex)
 {
     if (nIndex == 5)  return 0x00FFFFFF; // COLOR_WINDOW
@@ -3837,11 +5991,32 @@ static DWORD WIN32_ABI w32_GetSysColor(int nIndex)
     if (nIndex == 14) return 0x00FFFFFF; // COLOR_HIGHLIGHTTEXT
     return 0x00E0E0E0;
 }
+/**
+ *  시스템 색의 붓 얻기
+ *
+ *  입력   : nIndex (int) - 색 번호
+ *  반환   : W32_HBRUSH - 붓 핸들
+ *  콜스택 : Win32 앱 → [gs_vGuiExports] w32_GetSysColorBrush()
+ *  등록된 표 : gs_vGuiExports
+ */
 static W32_HBRUSH WIN32_ABI w32_GetSysColorBrush(int nIndex)
 {
     if (nIndex == 5) return (W32_HBRUSH)(H_STOCK_BASE + W32_WHITE_BRUSH);
     return (W32_HBRUSH)(H_STOCK_BASE + W32_LTGRAY_BRUSH);
 }
+/**
+ *  시스템 설정 읽기나 바꾸기
+ *
+ *  기능   : 48(SPI_GETWORKAREA, 작업 표시줄을 뺀 화면)만 처리한다. 나머지는 성공했다고만 답한다.
+ *  입력   : uiAction (W32_UINT) - 항목 번호
+ *           uiParam (W32_UINT) - 항목마다 다른 값 (받기만 하고 쓰지 않는다)
+ *           fWinIni (W32_UINT) - 저장할지 (받기만 하고 쓰지 않는다)
+ *  출력   : pvParam (void*) - 결과
+ *  반환   : W32_BOOL - 항상 1 (늘 성공했다고 답한다)
+ *  콜스택 : Win32 앱 → [gs_vGuiExports] w32_SystemParametersInfoA()
+ *  등록된 표 : gs_vGuiExports
+ *  호출하는 함수 : GetScreenArea(), GetRectangleWidth(), GetRectangleHeight()
+ */
 static W32_BOOL WIN32_ABI w32_SystemParametersInfoA(W32_UINT uiAction, W32_UINT uiParam, void* pvParam, W32_UINT fWinIni)
 {
     (void)uiParam; (void)fWinIni;
@@ -3857,22 +6032,113 @@ static W32_BOOL WIN32_ABI w32_SystemParametersInfoA(W32_UINT uiAction, W32_UINT 
     return 1;
 }
 
+/**
+ *  창 종류 등록 지우기. 흉내만 낸다
+ *
+ *  입력   : cls (const char*) - 창 종류의 이름 (받기만 하고 쓰지 않는다)
+ *           inst (W32_HINSTANCE) - 프로그램의 인스턴스 핸들 (받기만 하고 쓰지 않는다)
+ *  반환   : W32_BOOL - 항상 1 (늘 성공했다고 답한다)
+ *  콜스택 : Win32 앱 → [gs_vGuiExports] w32_UnregisterClassA()
+ *  등록된 표 : gs_vGuiExports
+ */
 static W32_BOOL WIN32_ABI w32_UnregisterClassA(const char* cls, W32_HINSTANCE inst)
 { (void)cls; (void)inst; return 1; }
+/**
+ *  창 종류 등록 지우기(UTF-16). 흉내만 낸다
+ *
+ *  입력   : clsW (const W32_WCHAR*) - 창 종류의 이름 (받기만 하고 쓰지 않는다)
+ *           inst (W32_HINSTANCE) - 프로그램의 인스턴스 핸들 (받기만 하고 쓰지 않는다)
+ *  반환   : W32_BOOL - 항상 1 (늘 성공했다고 답한다)
+ *  콜스택 : Win32 앱 → [gs_vGuiExports] w32_UnregisterClassW()
+ *  등록된 표 : gs_vGuiExports
+ */
 static W32_BOOL WIN32_ABI w32_UnregisterClassW(const W32_WCHAR* clsW, W32_HINSTANCE inst)
 { (void)clsW; (void)inst; return 1; }
+/**
+ *  사각형 안에 글자 그리기(확장, UTF-16)
+ *
+ *  입력   : hdc (W32_HDC) - 그리기 대상(DC) 핸들
+ *           txtW (W32_WCHAR*) - 글자
+ *           cch (int) - 글자 수. 음수이면 0으로 끝나는 글자
+ *           rc (W32_RECT*) - 그릴 곳
+ *           fmt (W32_UINT) - 맞추는 방법 비트(DT_…)
+ *           dtp (void*) - 탭과 여백 설정 (받기만 하고 쓰지 않는다)
+ *  출력   : rc (W32_RECT*) - 그릴 곳
+ *  반환   : int - 글자의 전체 높이
+ *  콜스택 : Win32 앱 → [gs_vGuiExports] w32_DrawTextExW()
+ *  등록된 표 : gs_vGuiExports
+ *  호출하는 함수 : w32_DrawTextW()
+ */
 static int WIN32_ABI w32_DrawTextExW(W32_HDC hdc, W32_WCHAR* txtW, int cch, W32_RECT* rc, W32_UINT fmt, void* dtp)
 { (void)dtp; return w32_DrawTextW(hdc, txtW, cch, rc, fmt); }
+/**
+ *  창이 있는 모니터 얻기
+ *
+ *  입력   : hwnd (W32_HWND) - 창 핸들 (받기만 하고 쓰지 않는다)
+ *           flags (DWORD) - 옵션 비트 (받기만 하고 쓰지 않는다)
+ *  반환   : W32_HANDLE - 모니터 핸들(하나뿐이다)
+ *  콜스택 : Win32 앱 → [gs_vGuiExports] w32_MonitorFromWindow()
+ *  등록된 표 : gs_vGuiExports
+ */
 static W32_HANDLE WIN32_ABI w32_MonitorFromWindow(W32_HWND hwnd, DWORD flags)
 { (void)hwnd; (void)flags; return (W32_HANDLE)0x1001ULL; }
+/**
+ *  글꼴 파일 더하기. 흉내만 낸다
+ *
+ *  입력   : p (const W32_WCHAR*) - 글꼴 파일의 경로 (받기만 하고 쓰지 않는다)
+ *           fl (DWORD) - 옵션 비트 (받기만 하고 쓰지 않는다)
+ *           res (void*) - 예약된 인자 (받기만 하고 쓰지 않는다)
+ *  반환   : int - 항상 1
+ *  콜스택 : Win32 앱 → [gs_vGuiExports] w32_AddFontResourceExW()
+ *  등록된 표 : gs_vGuiExports
+ */
 static int WIN32_ABI w32_AddFontResourceExW(const W32_WCHAR* p, DWORD fl, void* res)
 { (void)p; (void)fl; (void)res; return 1; }
+/**
+ *  글꼴 파일 빼기. 흉내만 낸다
+ *
+ *  입력   : p (const W32_WCHAR*) - 글꼴 파일의 경로 (받기만 하고 쓰지 않는다)
+ *           fl (DWORD) - 옵션 비트 (받기만 하고 쓰지 않는다)
+ *           res (void*) - 예약된 인자 (받기만 하고 쓰지 않는다)
+ *  반환   : W32_BOOL - 항상 1 (늘 성공했다고 답한다)
+ *  콜스택 : Win32 앱 → [gs_vGuiExports] w32_RemoveFontResourceExW()
+ *  등록된 표 : gs_vGuiExports
+ */
 static W32_BOOL WIN32_ABI w32_RemoveFontResourceExW(const W32_WCHAR* p, DWORD fl, void* res)
 { (void)p; (void)fl; (void)res; return 1; }
+/**
+ *  좌표의 단위 정하기. 늘 픽셀이다
+ *
+ *  입력   : hdc (W32_HDC) - 그리기 대상(DC) 핸들 (받기만 하고 쓰지 않는다)
+ *           mode (int) - 단위 (받기만 하고 쓰지 않는다)
+ *  반환   : int - 항상 1
+ *  콜스택 : Win32 앱 → [gs_vGuiExports] w32_SetMapMode()
+ *  등록된 표 : gs_vGuiExports
+ */
 static int WIN32_ABI w32_SetMapMode(W32_HDC hdc, int mode)
 { (void)hdc; (void)mode; return 1; }
+/**
+ *  글자를 맞추는 기준 정하기. 기억하지 않는다
+ *
+ *  입력   : hdc (W32_HDC) - 그리기 대상(DC) 핸들 (받기만 하고 쓰지 않는다)
+ *           align (W32_UINT) - 기준 (받기만 하고 쓰지 않는다)
+ *  반환   : W32_UINT - 항상 0
+ *  콜스택 : Win32 앱 → [gs_vGuiExports] w32_SetTextAlign()
+ *  등록된 표 : gs_vGuiExports
+ */
 static W32_UINT WIN32_ABI w32_SetTextAlign(W32_HDC hdc, W32_UINT align)
 { (void)hdc; (void)align; return 0; }
+/**
+ *  글자의 너비와 높이 재기(UTF-16)
+ *
+ *  입력   : hdc (W32_HDC) - 그리기 대상(DC) 핸들 (받기만 하고 쓰지 않는다)
+ *           sW (const W32_WCHAR*) - 글자
+ *           len (int) - 글자 수. 음수이면 끝까지
+ *  출력   : lpSz (W32_SIZE*) - 너비와 높이
+ *  반환   : W32_BOOL - 성공하면 1, 실패하면 0
+ *  콜스택 : Win32 앱 → [gs_vGuiExports] w32_GetTextExtentPoint32W()
+ *  등록된 표 : gs_vGuiExports
+ */
 static W32_BOOL WIN32_ABI w32_GetTextExtentPoint32W(W32_HDC hdc, const W32_WCHAR* sW, int len, W32_SIZE* lpSz)
 {
     (void)hdc;
@@ -3883,6 +6149,15 @@ static W32_BOOL WIN32_ABI w32_GetTextExtentPoint32W(W32_HDC hdc, const W32_WCHAR
     lpSz->cy = FONT_ENGLISHHEIGHT;
     return 1;
 }
+/**
+ *  DC에 붙은 개체 얻기. 기본 펜, 붓, 글꼴을 준다
+ *
+ *  입력   : hdc (W32_HDC) - 그리기 대상(DC) 핸들 (받기만 하고 쓰지 않는다)
+ *           objType (W32_UINT) - 1 펜, 2 붓, 나머지 글꼴
+ *  반환   : W32_HGDIOBJ - 핸들
+ *  콜스택 : Win32 앱 → [gs_vGuiExports] w32_GetCurrentObject()
+ *  등록된 표 : gs_vGuiExports
+ */
 static W32_HGDIOBJ WIN32_ABI w32_GetCurrentObject(W32_HDC hdc, W32_UINT objType)
 {
     (void)hdc;
@@ -3890,8 +6165,35 @@ static W32_HGDIOBJ WIN32_ABI w32_GetCurrentObject(W32_HDC hdc, W32_UINT objType)
     if (objType == 2) return (W32_HGDIOBJ)(H_STOCK_BASE + W32_WHITE_BRUSH);
     return (W32_HGDIOBJ)(H_STOCK_BASE + 17);
 }
+/**
+ *  OpenGL의 화면 바꾸기. 할 일이 없다
+ *
+ *  입력   : hdc (W32_HDC) - 그리기 대상(DC) 핸들 (받기만 하고 쓰지 않는다)
+ *  반환   : W32_BOOL - 항상 1 (늘 성공했다고 답한다)
+ *  콜스택 : Win32 앱 → [gs_vGuiExports] w32_SwapBuffers()
+ *  등록된 표 : gs_vGuiExports
+ */
 static W32_BOOL WIN32_ABI w32_SwapBuffers(W32_HDC hdc) { (void)hdc; return 1; }
+/**
+ *  OpenGL에 쓸 픽셀 형식 고르기. 흉내만 낸다
+ *
+ *  입력   : hdc (W32_HDC) - 그리기 대상(DC) 핸들 (받기만 하고 쓰지 않는다)
+ *           ppfd (const void*) - 바라는 형식 (받기만 하고 쓰지 않는다)
+ *  반환   : int - 항상 1
+ *  콜스택 : Win32 앱 → [gs_vGuiExports] w32_ChoosePixelFormat()
+ *  등록된 표 : gs_vGuiExports
+ */
 static int WIN32_ABI w32_ChoosePixelFormat(W32_HDC hdc, const void* ppfd) { (void)hdc; (void)ppfd; return 1; }
+/**
+ *  OpenGL에 쓸 픽셀 형식 정하기. 흉내만 낸다
+ *
+ *  입력   : hdc (W32_HDC) - 그리기 대상(DC) 핸들 (받기만 하고 쓰지 않는다)
+ *           fmt (int) - 형식 번호 (받기만 하고 쓰지 않는다)
+ *           ppfd (const void*) - 형식 (받기만 하고 쓰지 않는다)
+ *  반환   : W32_BOOL - 항상 1 (늘 성공했다고 답한다)
+ *  콜스택 : Win32 앱 → [gs_vGuiExports] w32_SetPixelFormat()
+ *  등록된 표 : gs_vGuiExports
+ */
 static W32_BOOL WIN32_ABI w32_SetPixelFormat(W32_HDC hdc, int fmt, const void* ppfd) { (void)hdc; (void)fmt; (void)ppfd; return 1; }
 
 // ============================================================================
@@ -4086,6 +6388,16 @@ static const WIN32_GUI_EXPORT gs_vGuiExports[] = {
     { NULL, NULL }
 };
 
+/**
+ *  함수 이름으로 이 파일에 있는 함수의 주소 찾기
+ *
+ *  입력   : szFuncName (const char*) - 함수 이름
+ *  반환   : void* - 함수 주소. 없으면 NULL
+ *  콜스택 : CPU 인터럽트 → ISRDivideError → CommonExceptionHandler() → Win32_RedirectToCrashExit() → (콜백) Win32_CrashExitThunk() → Win32_ResolveGUIImport()
+ *           또는 Win32 앱 → [gs_vWin32Exports] w32_GetProcAddress() → Win32_ResolveImport() → Win32_ResolveGUIImport()
+ *  호출하는 곳 : Win32_CrashExitThunk(), Win32_ResolveImport()
+ *  호출하는 함수 : strcmp()
+ */
 void* Win32_ResolveGUIImport(const char* szFuncName)
 {
     if (!szFuncName) return NULL;

@@ -1,3 +1,9 @@
+/**
+ *  파일 : WIN32/Win32API.h
+ *
+ *  전체 기능 : 함수 이름으로 커널이 대신하는 Windows 함수의 주소를 찾는 함수와, 글자/경로 변환 함수의 선언
+ *    찾는 순서와 표의 위치는 Win32API.c의 Win32_ResolveImport() 설명을 본다.
+ */
 #ifndef __WIN32_API_H__
 #define __WIN32_API_H__
 

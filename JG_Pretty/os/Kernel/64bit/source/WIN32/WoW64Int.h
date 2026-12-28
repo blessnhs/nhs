@@ -1,3 +1,12 @@
+/**
+ *  파일 : WIN32/WoW64Int.h
+ *
+ *  전체 기능 : WoW64의 여러 파일(WoW64.c, WoW64Api.c, WoW64Gui.c, WoW64Com.c, WoW64Wide.c)이 함께 쓰는 구조체와 선언
+ *    WOW64_STATE는 32비트 프로그램 하나의 상태(가상 메모리, 핸들, 예외, 소리, DirectX 개체)를 담는다. H(이름) 꼴의 함수는 32비트
+ *    프로그램이 부르는 함수의 처리기로, 32비트 스택에 있는 인자 배열의 주소 하나(DWORD* a)를 받고 EAX에 넣을 값을 돌려준다.
+ *
+ *  이 파일을 쓰는 곳 : WIN32/WoW64Api.c, WIN32/WoW64Gui.c, WIN32/WoW64.c, WIN32/WoW64Wide.c, WIN32/WoW64Com.c
+ */
 #ifndef __WIN32_WOW64INT_H__
 #define __WIN32_WOW64INT_H__
 
@@ -120,15 +129,53 @@ typedef struct {
 extern const WOW64_SIG gs_vWoW64ApiSigs[], gs_vWoW64GuiSigs[], gs_vWoW64ComSigs[], gs_vWoW64WideSigs[];
 const char* wow_same_function(const char* name);        // WoW64Wide.c
 
-// The TEB of the running 32-bit thread. FS stays valid while kernel code runs for it.
+/**
+ *  지금 도는 32비트 스레드의 정보 블록(TEB) 얻기
+ *
+ *  기능   : TEB는 자기 주소를 0x18 자리에 적어 두므로 FS:[0x18]을 읽으면 된다. FS는 커널 코드가 도는 동안에도 그대로 남아 있다.
+ *  입력   : 없음
+ *  반환   : DWORD* - TEB의 주소. DWORD 배열로 쓴다([0] 예외 처리기 목록, [1] 스택 위쪽, [2] 스택 아래쪽, [8] 프로그램 ID, [9] 스레드 ID)
+ *  콜스택 : 32비트 앱 → [gs_vWoW64ApiSigs] h32_VirtualQuery() → wow_teb()
+ *           또는 CPU 인터럽트 → ISRDivideError → CommonExceptionHandler() → WoW64_HandleTrap() → (콜백) WoW64_TrapEntry() → wow_teb()
+ *  호출하는 곳 : wow_state(), wow_set_error(), wow_note_thread(), wow_dispatch_exception(), wow_unhandled(), h32_RtlUnwind(), WoW64_TrapEntry(), WoW64_AttachNew() 외 19곳
+ */
 static inline DWORD* wow_teb(void)
 {
     DWORD t;
     __asm__ volatile( "movl %%fs:0x18, %0" : "=r"( t ) );
     return (DWORD*)(QWORD)t;
 }
+/**
+ *  지금 도는 스레드가 속한 32비트 프로그램의 상태 얻기. TEB의 0xF50 자리에 적어 둔 주소를 읽는다
+ *
+ *  입력   : 없음
+ *  반환   : WOW64_STATE* - 프로그램의 상태
+ *  콜스택 : 32비트 앱 → [gs_vWoW64ApiSigs] h32_HeapAlloc() → wow_state()
+ *           또는 CPU 인터럽트 → ISRDivideError → CommonExceptionHandler() → WoW64_HandleTrap() → (콜백) WoW64_TrapEntry() → wow_dispatch_exception() → wow_state()
+ *  호출하는 곳 : wow_proc(), WoW64_DispatchAPI(), wow_call_entry(), wow_dispatch_exception(), wow_unhandled(), wow_fatal(), WoW64_AttachNew(), h32_HeapAlloc() 외 56곳
+ *  호출하는 함수 : wow_teb()
+ */
 static inline WOW64_STATE* wow_state(void) { return *(WOW64_STATE**)((BYTE*)wow_teb() + 0xF50); }
+/**
+ *  지금 도는 스레드가 속한 Windows 프로그램 얻기
+ *
+ *  입력   : 없음
+ *  반환   : WIN32_PROCESS* - 프로그램(WIN32_PROCESS)
+ *  콜스택 : 32비트 앱 → [gs_vWoW64ApiSigs] h32_OpenNamed() → wow_proc()
+ *  호출하는 곳 : wow_set_error(), h32_printf(), h32_DuplicateHandle(), name_error(), h32_OpenNamed(), h32_GetCurrentDirectoryA(), h32_timer_thread(), winx() 외 30곳
+ *  호출하는 함수 : wow_state()
+ */
 static inline WIN32_PROCESS* wow_proc(void) { return wow_state()->proc; }
+/**
+ *  마지막 오류 번호 정하기. 프로그램이 GetLastError로 읽는다
+ *
+ *  기능   : 스레드의 TEB(0x34 자리)와 프로그램의 상태에 함께 적는다. 64비트 함수들이 프로그램의 상태만 보기 때문이다.
+ *  입력   : e (DWORD) - Windows 오류 번호(2 파일 없음, 5 권한 없음, 6 잘못된 핸들, 87 잘못된 인자 …)
+ *  반환   : 없음
+ *  콜스택 : 32비트 앱 → [gs_vWoW64ApiSigs] h32_HeapAlloc() → wow_set_error()
+ *  호출하는 곳 : h32_HeapAlloc(), h32_LocalAlloc(), h32_VirtualAlloc(), h32_VirtualFree(), h32_TlsAlloc(), h32_TlsGetValue(), h32_TlsSetValue(), h32_TlsFree() 외 41곳
+ *  호출하는 함수 : wow_teb(), wow_proc()
+ */
 static inline void wow_set_error(DWORD e) { wow_teb()[0x34 / 4] = e; wow_proc()->dwLastError = e; }
 
 #define P32(x)   ((void*)(QWORD)(DWORD)(x))

@@ -1,3 +1,21 @@
+/**
+ *  파일 : WIN32/PELoader.c
+ *
+ *  전체 기능 : 64비트 Windows 프로그램(PE32+ .exe)을 읽어 메모리에 올리고, 필요한 DLL과 함수 주소를 이은 뒤 태스크로 실행한다. 끝나면 쓰던 메모리, 파일, 창, 스레드를 모두 돌려준다
+ *    실행 순서 :
+ *      1. Win32_ExecutePEWithError() : 파일을 통째로 읽고 PE 형식인지 확인한다
+ *      2. pe_map_and_bind() : 섹션을 제자리에 복사하고, 재배치와 함수 주소 연결을 한다
+ *         (32비트 프로그램은 WoW64_LoadPE32()가 대신한다)
+ *      3. CreateTaskWithStack() : Win32_TaskTrampoline()을 시작 함수로 하는 태스크를 만든다
+ *      4. Win32_TaskTrampoline() : TEB 준비 → DllMain → TLS 콜백 → 프로그램의 시작 함수 호출
+ *      5. Win32_CleanupProcess() : 모두 돌려준다
+ *    함수 주소는 커널에 넣어 둔 함수(Win32API.c, Win32GUI.c, Win32DirectX.c)에서 먼저 찾고, 없으면
+ *    jgrt.dll이나 실행 파일 옆의 DLL에서 찾는다.
+ *    프로그램이 잘못된 주소를 건드려도 OS 전체가 멈추지 않도록, 예외를 "프로그램 하나 끝내기"로 바꾸는
+ *    기능(Win32_CanRecoverCrash, Win32_RedirectToCrashExit)도 여기에 있다.
+ *
+ *  이 파일을 쓰는 곳 : WIN32/Win32API.c, WIN32/Win32GUI.c, WIN32/Win32DirectX.c, FileExplorer.c, DebugLog.c, WIN32/WoW64.c, ConsoleShell.c, InterruptHandler.c, CrashDump.c, DriverKernel.c 외 2곳
+ */
 #include "PELoader.h"
 #include "Win32API.h"
 #include "WoW64.h"
@@ -24,12 +42,31 @@ static SPINLOCK       gs_stWin32ProcLock;
 static WIN32_PROCESS* volatile gs_pPendingLaunch = NULL;
 static MUTEX          gs_stWin32ConsoleMutex;
 
+/**
+ *  영문 대문자를 소문자로 바꾸기
+ *
+ *  입력   : c (int) - 글자 하나
+ *  반환   : int - 대문자이면 소문자, 아니면 그대로
+ *  콜스택 : Win32 앱 → [gs_vWin32Exports] w32_GetModuleHandleA() → Win32_IsJgrtName() → w32_tolower()
+ *  호출하는 곳 : w32_stricmp(), Win32_IsJgrtName()
+ */
 static int w32_tolower(int c)
 {
     if (c >= 'A' && c <= 'Z') return c + ('a' - 'A');
     return c;
 }
 
+/**
+ *  대소문자를 가리지 않고 두 글자를 비교
+ *
+ *  입력   : a (const char*) - 첫 번째 글자
+ *           b (const char*) - 두 번째 글자
+ *  반환   : int - 같으면 0, a가 앞이면 음수, 뒤이면 양수
+ *  콜스택 : Win32 앱 → [gs_vWin32Exports] w32_GetModuleHandleA() → Win32_IsJgrtName() → w32_stricmp()
+ *           또는 부트로더 → START → Main() → … → [gs_vstCommandTable] WinExecCmd() → Win32_ExecutePE() → Win32_ExecutePEWithError() → pe_map_and_bind() → w32_stricmp()
+ *  호출하는 곳 : Win32_IsExeFileName(), Win32_IsJgrtName(), Win32_LookupJgrt(), Win32_SetImportError(), pe_map_and_bind(), Win32_LoadExternalDLL()
+ *  호출하는 함수 : w32_tolower()
+ */
 static int w32_stricmp(const char* a, const char* b)
 {
     while (*a && *b)
@@ -41,6 +78,17 @@ static int w32_stricmp(const char* a, const char* b)
     return w32_tolower((unsigned char)*a) - w32_tolower((unsigned char)*b);
 }
 
+/**
+ *  Windows 실행 환경을 한 번만 준비
+ *
+ *  기능   : 프로그램 목록을 비우고 잠금을 만든다. 이미 준비됐으면 아무 일도 하지 않는다.
+ *  입력   : 없음
+ *  반환   : 없음
+ *  콜스택 : Win32 앱 → [gs_vWin32Exports] w32_ShellExecuteA() → Win32_ExecutePE() → Win32_ExecutePEWithError() → Win32_InitSubsystem()
+ *           또는 부트로더 → START → Main() → StartConsoleShell() → ExecuteCommand() → [gs_vstCommandTable] WinExecCmd() → Win32_ExecutePE() → Win32_ExecutePEWithError() → Win32_InitSubsystem()
+ *  호출하는 곳 : Win32_ExecutePEWithError()
+ *  호출하는 함수 : memset(), InitializeMutex(), InitializeSpinLock()
+ */
 void Win32_InitSubsystem(void)
 {
     if (gs_bWin32Inited)
@@ -53,6 +101,15 @@ void Win32_InitSubsystem(void)
     gs_bWin32Inited = TRUE;
 }
 
+/**
+ *  이름이 .exe로 끝나는지 확인
+ *
+ *  입력   : szName (const char*) - 파일 이름이나 경로
+ *  반환   : BOOL - 끝이 .exe이면(대소문자 무관) TRUE
+ *  콜스택 : 부트로더 → START → Main() → … → Panel_LaunchWinApp() → (콜백) LaunchTask() → FileExplorerTask() → fe_draw() → Win32_IsExeFileName()
+ *  호출하는 곳 : fe_open_or_view_selected(), fe_draw()
+ *  호출하는 함수 : strlen(), w32_stricmp()
+ */
 BOOL Win32_IsExeFileName(const char* szName)
 {
     if (!szName) return FALSE;
@@ -61,6 +118,18 @@ BOOL Win32_IsExeFileName(const char* szName)
     return (w32_stricmp(szName + len - 4, ".exe") == 0) ? TRUE : FALSE;
 }
 
+/**
+ *  지금 실행 중인 태스크가 속한 Windows 프로그램 찾기
+ *
+ *  기능   : 지금 태스크의 ID를 얻어, 프로그램들의 주 태스크와 스레드 목록에서 같은 ID를 찾는다. 이 파일들의 거의 모든
+ *           함수가 "누가 불렀는가"를 이 함수로 알아낸다.
+ *  입력   : 없음
+ *  반환   : WIN32_PROCESS* - 프로그램의 상태. 커널 태스크가 불렀으면 NULL
+ *  콜스택 : CPU 인터럽트 → ISRDivideError → CommonExceptionHandler() → Win32_CanRecoverCrash() → Win32_GetCurrentProcess()
+ *           또는 Win32 앱 → [gs_vWin32Exports] w32_WriteConsoleA() → Win32_GetCurrentProcess()
+ *  호출하는 곳 : Win32_LoadExternalDLL(), win32_free_process(), Win32_KillProcessOfTask(), Win32_CanRecoverCrash(), Win32_CrashExitThunk(), Win32_NormalizePath(), w32_WriteConsoleA(), w32_ReadConsoleA() 외 151곳
+ *  호출하는 함수 : LockForSpinLock(), GetRunningTask(), GetAPICID(), UnlockForSpinLock()
+ */
 WIN32_PROCESS* Win32_GetCurrentProcess(void)
 {
     if (!gs_bWin32Inited) return NULL;
@@ -96,6 +165,16 @@ WIN32_PROCESS* Win32_GetCurrentProcess(void)
     return NULL;
 }
 
+/**
+ *  프로그램의 메시지 큐 끝에 메시지 하나 넣기
+ *
+ *  기능   : 큐가 가득 차 있으면 새 메시지를 버린다.
+ *  입력   : pProc (WIN32_PROCESS*) - 프로그램 하나의 상태(WIN32_PROCESS)
+ *           msg (const W32_MSG*) - 넣을 메시지
+ *  반환   : 없음
+ *  콜스택 : Win32 앱 → [gs_vGuiExports] w32_PostMessageA() → Win32_PostQueueMsg()
+ *  호출하는 곳 : w32_PostQuitMessage(), w32_PostMessageA(), w32_poll_jg_events()
+ */
 void Win32_PostQueueMsg(WIN32_PROCESS* pProc, const W32_MSG* msg)
 {
     if (!pProc || !msg) return;
@@ -106,6 +185,16 @@ void Win32_PostQueueMsg(WIN32_PROCESS* pProc, const W32_MSG* msg)
     pProc->msgTail = nextTail;
 }
 
+/**
+ *  메시지 큐의 맨 앞 메시지 읽기
+ *
+ *  입력   : pProc (WIN32_PROCESS*) - 프로그램 하나의 상태(WIN32_PROCESS)
+ *           bRemove (BOOL) - TRUE이면 큐에서 꺼내고, FALSE이면 남겨 둔다
+ *  출력   : outMsg (W32_MSG*) - 읽은 메시지
+ *  반환   : BOOL - 메시지가 있었으면 TRUE
+ *  콜스택 : Win32 앱 → [gs_vGuiExports] w32_GetMessageA() → w32_poll_jg_events() → Win32_PeekQueueMsg()
+ *  호출하는 곳 : Win32_PopQueueMsg(), w32_poll_jg_events()
+ */
 BOOL Win32_PeekQueueMsg(WIN32_PROCESS* pProc, W32_MSG* outMsg, BOOL bRemove)
 {
     if (!pProc || !outMsg) return FALSE;
@@ -117,6 +206,16 @@ BOOL Win32_PeekQueueMsg(WIN32_PROCESS* pProc, W32_MSG* outMsg, BOOL bRemove)
     return TRUE;
 }
 
+/**
+ *  메시지 큐의 맨 앞 메시지를 꺼내기
+ *
+ *  기능   : Win32_PeekQueueMsg(…, TRUE)와 같다.
+ *  입력   : pProc (WIN32_PROCESS*) - 프로그램 하나의 상태(WIN32_PROCESS)
+ *  출력   : outMsg (W32_MSG*) - 꺼낸 메시지
+ *  반환   : BOOL - 메시지가 있었으면 TRUE
+ *  콜스택 : 지금은 커널 안에서 호출하는 곳이 없다
+ *  호출하는 함수 : Win32_PeekQueueMsg()
+ */
 BOOL Win32_PopQueueMsg(WIN32_PROCESS* pProc, W32_MSG* outMsg)
 {
     return Win32_PeekQueueMsg(pProc, outMsg, TRUE);
@@ -125,11 +224,33 @@ BOOL Win32_PopQueueMsg(WIN32_PROCESS* pProc, W32_MSG* outMsg)
 // ============================================================================
 // PE64 Export Directory Lookup (for external .dll loading)
 // ============================================================================
+/**
+ *  이미지 안의 위치와 크기가 이미지 범위를 벗어나지 않는지 확인
+ *
+ *  기능   : 깨진 실행 파일이 이미지 밖의 메모리를 읽게 만들지 못하도록, 표를 읽기 전에 항상 확인한다.
+ *  입력   : rva (DWORD) - 이미지 시작에서 떨어진 위치
+ *           bytes (QWORD) - 필요한 크기(바이트)
+ *           imageSize (DWORD) - 이미지의 크기(바이트)
+ *  반환   : BOOL - 범위 안이면 TRUE
+ *  콜스택 : Win32 앱 → [gs_vWin32Exports] w32_GetProcAddress() → Win32_LookupJgrt() → pe_rva_range()
+ *           또는 부트로더 → START → Main() → … → [gs_vstCommandTable] WinExecCmd() → Win32_ExecutePE() → Win32_ExecutePEWithError() → pe_map_and_bind() → pe_rva_range()
+ *  호출하는 곳 : pe_get_export_directory(), pe_export_at_index(), Win32_LookupPEExport(), Win32_LookupJgrt(), pe_map_and_bind()
+ */
 static BOOL pe_rva_range(DWORD rva, QWORD bytes, DWORD imageSize)
 {
     return (QWORD)rva <= imageSize && bytes <= (QWORD)imageSize - rva;
 }
 
+/**
+ *  이미지의 내보내기 표(Export Directory) 찾기
+ *
+ *  입력   : imageBase (BYTE*) - 메모리에 올린 이미지의 시작 주소
+ *           imageSize (DWORD) - 이미지의 크기(바이트)
+ *  반환   : IMAGE_EXPORT_DIRECTORY* - 표의 주소. 없거나 범위를 벗어나면 NULL
+ *  콜스택 : Win32 앱 → [gs_vWin32Exports] w32_GetProcAddress() → Win32_LookupJgrt() → pe_get_export_directory()
+ *  호출하는 곳 : Win32_LookupPEExportOrdinal(), Win32_LookupPEExport(), Win32_LookupJgrt()
+ *  호출하는 함수 : pe_rva_range()
+ */
 static IMAGE_EXPORT_DIRECTORY* pe_get_export_directory(BYTE* imageBase, DWORD imageSize)
 {
     if (!imageBase || imageSize < sizeof(IMAGE_DOS_HEADER)) return NULL;
@@ -151,6 +272,18 @@ static IMAGE_EXPORT_DIRECTORY* pe_get_export_directory(BYTE* imageBase, DWORD im
     return (IMAGE_EXPORT_DIRECTORY*)(imageBase + dir.VirtualAddress);
 }
 
+/**
+ *  내보내기 표의 index번째 함수 주소 얻기
+ *
+ *  입력   : imageBase (BYTE*) - 메모리에 올린 이미지의 시작 주소
+ *           imageSize (DWORD) - 이미지의 크기(바이트)
+ *           exp (IMAGE_EXPORT_DIRECTORY*) - 내보내기 표
+ *           index (DWORD) - 함수 주소 배열에서의 순서(0부터)
+ *  반환   : void* - 함수 주소. 범위를 벗어났거나 다른 DLL로 넘기는 항목(forwarder)이면 NULL
+ *  콜스택 : Win32 앱 → [gs_vWin32Exports] w32_GetProcAddress() → Win32_LookupJgrt() → pe_export_at_index()
+ *  호출하는 곳 : Win32_LookupPEExportOrdinal(), Win32_LookupPEExport(), Win32_LookupJgrt()
+ *  호출하는 함수 : pe_rva_range()
+ */
 static void* pe_export_at_index(BYTE* imageBase, DWORD imageSize,
                                 IMAGE_EXPORT_DIRECTORY* exp, DWORD index)
 {
@@ -172,6 +305,17 @@ static void* pe_export_at_index(BYTE* imageBase, DWORD imageSize,
     return imageBase + rva;
 }
 
+/**
+ *  DLL에서 번호로 함수 주소 찾기
+ *
+ *  입력   : imageBase (BYTE*) - 메모리에 올린 이미지의 시작 주소
+ *           imageSize (DWORD) - 이미지의 크기(바이트)
+ *           ordinal (DWORD) - 이름 대신 쓰는 함수 번호
+ *  반환   : void* - 함수 주소. 없으면 NULL
+ *  콜스택 : Win32 앱 → [gs_vWin32Exports] w32_GetProcAddress() → Win32_LookupPEExportOrdinal()
+ *  호출하는 곳 : pe_map_and_bind(), w32_GetProcAddress()
+ *  호출하는 함수 : pe_get_export_directory(), pe_export_at_index()
+ */
 void* Win32_LookupPEExportOrdinal(BYTE* imageBase, DWORD imageSize, DWORD ordinal)
 {
     IMAGE_EXPORT_DIRECTORY* exp = pe_get_export_directory(imageBase, imageSize);
@@ -179,6 +323,18 @@ void* Win32_LookupPEExportOrdinal(BYTE* imageBase, DWORD imageSize, DWORD ordina
     return pe_export_at_index(imageBase, imageSize, exp, ordinal - exp->Base);
 }
 
+/**
+ *  DLL에서 이름으로 함수 주소 찾기
+ *
+ *  기능   : 내보내기 표의 이름 목록을 차례로 비교하고, 같은 이름의 번호로 주소를 얻는다.
+ *  입력   : imageBase (BYTE*) - 메모리에 올린 이미지의 시작 주소
+ *           imageSize (DWORD) - 이미지의 크기(바이트)
+ *           szFuncName (const char*) - 함수 이름(대소문자를 가린다)
+ *  반환   : void* - 함수 주소. 없으면 NULL
+ *  콜스택 : Win32 앱 → [gs_vWin32Exports] w32_GetProcAddress() → Win32_LookupPEExport()
+ *  호출하는 곳 : pe_map_and_bind(), w32_GetProcAddress()
+ *  호출하는 함수 : pe_get_export_directory(), pe_rva_range(), Win32_PEString(), strcmp(), pe_export_at_index()
+ */
 void* Win32_LookupPEExport(BYTE* imageBase, DWORD imageSize, const char* szFuncName)
 {
     if (!szFuncName) return NULL;
@@ -206,6 +362,15 @@ void* Win32_LookupPEExport(BYTE* imageBase, DWORD imageSize, const char* szFuncN
 // jgrt.dll: Visual C++ 런타임과 IOCP 등 커널 표에 없는 함수를 모은 DLL.
 // 가져올 함수가 커널에 없는 프로그램에만 쓰고, 그 프로그램에서는 커널 표보다 먼저 찾는다.
 // ============================================================================
+/**
+ *  jgrt.dll이 대신하는 시스템 DLL의 이름인지 확인
+ *
+ *  입력   : dll (const char*) - DLL 이름
+ *  반환   : BOOL - jgrt.dll이 대신하는 시스템 DLL이면 TRUE
+ *  콜스택 : Win32 앱 → [gs_vWin32Exports] w32_GetModuleHandleA() → Win32_IsJgrtName()
+ *  호출하는 곳 : pe_map_and_bind(), w32_GetModuleHandleA(), w32_LoadLibraryA()
+ *  호출하는 함수 : w32_tolower(), w32_stricmp()
+ */
 BOOL Win32_IsJgrtName(const char* dll)
 {
     static const char* const prefix[] = { "api-ms-", "ext-ms-", "msvcp1", "vcruntime1", "concrt1", "ucrtbase", "jgrt.", "jgkernel." };
@@ -227,6 +392,15 @@ BOOL Win32_IsJgrtName(const char* dll)
     return FALSE;
 }
 
+/**
+ *  ws2_32.dll의 함수 번호를 이름으로 바꾸기
+ *
+ *  기능   : 소켓 함수는 이름 대신 번호로 가져오는 프로그램이 많다.
+ *  입력   : ordinal (DWORD) - 이름 대신 쓰는 함수 번호
+ *  반환   : const char* - 함수 이름. 모르는 번호이면 NULL
+ *  콜스택 : Win32 앱 → [gs_vWin32Exports] w32_GetProcAddress() → Win32_LookupJgrt() → pe_ws2_name()
+ *  호출하는 곳 : Win32_LookupJgrt()
+ */
 static const char* pe_ws2_name(DWORD ordinal)
 {
     static const struct { DWORD o; const char* n; } t[] = {
@@ -241,6 +415,20 @@ static const char* pe_ws2_name(DWORD ordinal)
     return NULL;
 }
 
+/**
+ *  jgrt.dll에서 함수 주소 찾기
+ *
+ *  기능   : 시스템 DLL의 이름으로 들어온 요청을, 프로그램에 올라와 있는 jgrt.dll의 함수로 잇는다. 번호로 들어온 ws2_32.dll의
+ *           함수는 이름으로 바꾼 뒤 찾는다.
+ *  입력   : pProc (WIN32_PROCESS*) - 프로그램 하나의 상태(WIN32_PROCESS)
+ *           dll (const char*) - DLL 이름
+ *           symbol (const char*) - 함수 이름. 번호로 찾을 때는 NULL
+ *           ordinal (DWORD) - 이름 대신 쓰는 함수 번호
+ *  반환   : void* - 함수 주소. jgrt.dll이 없거나 그 함수가 없으면 NULL
+ *  콜스택 : Win32 앱 → [gs_vWin32Exports] w32_GetProcAddress() → Win32_LookupJgrt()
+ *  호출하는 곳 : pe_map_and_bind(), w32_GetProcAddress()
+ *  호출하는 함수 : w32_stricmp(), pe_ws2_name(), pe_get_export_directory(), pe_rva_range(), Win32_PEString(), pe_export_at_index()
+ */
 void* Win32_LookupJgrt(WIN32_PROCESS* pProc, const char* dll, const char* symbol, DWORD ordinal)
 {
     if (!pProc || !pProc->jgrtIndex) return NULL;
@@ -267,6 +455,17 @@ void* Win32_LookupJgrt(WIN32_PROCESS* pProc, const char* dll, const char* symbol
     return NULL;
 }
 
+/**
+ *  이미지 안의 글자가 온전한지 확인하고 주소 얻기
+ *
+ *  입력   : image (const BYTE*) - 이미지의 시작 주소
+ *           size (DWORD) - 이미지의 크기(바이트)
+ *           rva (QWORD) - 글자의 위치(이미지 시작에서의 거리)
+ *  반환   : const char* - 이미지가 끝나기 전에 0으로 끝나는 글자이면 그 주소, 아니면 NULL
+ *  콜스택 : Win32 앱 → [gs_vWin32Exports] w32_GetProcAddress() → Win32_LookupJgrt() → Win32_PEString()
+ *           또는 32비트 앱 → [gs_vWoW64ApiSigs] h32_GetProcAddress() → wow_module_proc() → Win32_PEString()
+ *  호출하는 곳 : Win32_LookupPEExport(), Win32_LookupJgrt(), pe_map_and_bind(), dk_map_image(), wow_bind_imports(), wow_module_proc()
+ */
 const char* Win32_PEString(const BYTE* image, DWORD size, QWORD rva)
 {
     for (QWORD i = rva; i < size; i++)
@@ -274,6 +473,17 @@ const char* Win32_PEString(const BYTE* image, DWORD size, QWORD rva)
     return NULL;
 }
 
+/**
+ *  글자를 정해진 크기 안에서 복사
+ *
+ *  입력   : capacity (int) - 결과 버퍼의 크기
+ *           text (const char*) - 원본 글자
+ *  출력   : dst (char*) - 결과 버퍼
+ *  반환   : 없음
+ *  콜스택 : Win32 앱 → [gs_vWin32Exports] w32_ShellExecuteA() → Win32_ExecutePE() → Win32_ExecutePEWithError() → pe_copy_text()
+ *           또는 부트로더 → START → Main() → StartConsoleShell() → ExecuteCommand() → [gs_vstCommandTable] WinExecCmd() → Win32_ExecutePE() → Win32_ExecutePEWithError() → pe_copy_text()
+ *  호출하는 곳 : Win32_SetImportError(), pe_launch_error(), Win32_ExecutePEWithError()
+ */
 static void pe_copy_text(char* dst, int capacity, const char* text)
 {
     if (!dst || capacity <= 0) return;
@@ -286,6 +496,21 @@ static void pe_copy_text(char* dst, int capacity, const char* text)
     dst[i] = '\0';
 }
 
+/**
+ *  찾지 못한 함수의 이름을 오류 글로 남기기
+ *
+ *  기능   : "DLL!함수" 꼴의 글을 만들어 proc->loadError에 적는다. 실행 실패 창에 그대로 나온다.
+ *  입력   : proc (WIN32_PROCESS*) - 오류 글을 적을 프로그램
+ *           dll (const char*) - DLL 이름
+ *           symbol (const char*) - 함수 이름. 번호로 찾을 때는 NULL
+ *           ordinal (DWORD) - 이름 대신 쓰는 함수 번호
+ *  출력   : proc (WIN32_PROCESS*) - 오류 글을 적을 프로그램
+ *  반환   : 없음
+ *  콜스택 : Win32 앱 → [gs_vWin32Exports] w32_LoadLibraryA() → Win32_LoadExternalDLL() → pe_map_and_bind() → Win32_SetImportError()
+ *           또는 부트로더 → START → Main() → … → [gs_vstCommandTable] WinExecCmd() → Win32_ExecutePE() → Win32_ExecutePEWithError() → pe_map_and_bind() → Win32_SetImportError()
+ *  호출하는 곳 : pe_map_and_bind()
+ *  호출하는 함수 : pe_copy_text(), sprintf(), w32_stricmp()
+ */
 void Win32_SetImportError(WIN32_PROCESS* proc, const char* dll, const char* symbol, DWORD ordinal)
 {
     char module[40], name[52];
@@ -310,6 +535,31 @@ void Win32_SetImportError(WIN32_PROCESS* proc, const char* dll, const char* symb
     sprintf(proc->loadError, "%s: %s!%s", kind, module, name);
 }
 
+/**
+ *  PE32+ 파일을 메모리에 올리고 함수 주소 연결
+ *
+ *  기능   : 1. DOS/NT 헤더를 확인한다(x86-64, PE32+, 이미지 96MB 이하).
+ *           2. 이미지 크기만큼 메모리를 얻고 4KB 경계에 맞춘 뒤 헤더와 섹션을 복사한다.
+ *           3. 바라던 주소와 다른 곳에 올라왔으므로 재배치 표를 따라 주소들을 고친다.
+ *           4. 가져오기 표(Import)를 읽어 DLL마다 함수 주소를 찾아 IAT에 적는다. 찾는 순서는 jgrt.dll(쓰는 경우) →
+ *              이미 올린 DLL → 커널에 넣어 둔 함수 → 실행 파일 옆의 DLL이다.
+ *           5. checkImports가 참이면(프로그램 자신) 스레드별 저장소(.tls)의 위치도 기록한다.
+ *  입력   : pbFile (const BYTE*) - 파일 전체 내용
+ *           qwFileSize (QWORD) - 파일 크기(바이트)
+ *           pProc (WIN32_PROCESS*) - 프로그램의 상태. 올린 DLL, 오류 글, TLS 정보가 적힌다
+ *           checkImports (BOOL) - TRUE이면 못 찾은 함수가 하나라도 있을 때 실패로 한다(프로그램). FALSE이면 빈 함수로 잇고 계속한다(DLL)
+ *  출력   : outImageBase (BYTE**) - 올린 이미지의 시작 주소
+ *           outRawAlloc (void**) - 돌려줄 때 쓸 실제 할당 주소
+ *           outImageSize (DWORD*) - 이미지 크기(바이트)
+ *           outEntryRva (DWORD*) - 시작 함수의 위치
+ *           outSubsystem (WORD*) - 종류(2 창 프로그램, 3 콘솔 프로그램)
+ *           pProc (WIN32_PROCESS*) - 프로그램의 상태. 올린 DLL, 오류 글, TLS 정보가 적힌다
+ *  반환   : BOOL - 성공하면 TRUE. 실패하면 얻은 메모리를 돌려주고 FALSE
+ *  콜스택 : Win32 앱 → [gs_vWin32Exports] w32_LoadLibraryA() → Win32_LoadExternalDLL() → pe_map_and_bind()
+ *           또는 부트로더 → START → Main() → StartConsoleShell() → ExecuteCommand() → [gs_vstCommandTable] WinExecCmd() → Win32_ExecutePE() → Win32_ExecutePEWithError() → pe_map_and_bind()
+ *  호출하는 곳 : Win32_LoadExternalDLL(), Win32_ExecutePEWithError()
+ *  호출하는 함수 : AllocateMemory(), memset(), memcpy(), Win32_PEString(), w32_stricmp(), Win32_LoadExternalDLL(), Win32_IsJgrtName(), Win32_LookupJgrt(), Win32_LookupPEExport(), Win32_LookupPEExportOrdinal() 외 7개
+ */
 static BOOL pe_map_and_bind(const BYTE* pbFile, QWORD qwFileSize,
                             BYTE** outImageBase, void** outRawAlloc,
                             DWORD* outImageSize, DWORD* outEntryRva, WORD* outSubsystem,
@@ -334,6 +584,7 @@ static BOOL pe_map_and_bind(const BYTE* pbFile, QWORD qwFileSize,
     void* rawAlloc = AllocateMemory((QWORD)sizeOfImage + 0x1000);
     if (!rawAlloc) return FALSE;
     if (pProc && !pProc->mainStack) pProc->mainStack = pNt->OptionalHeader.SizeOfStackReserve;     // 가장 먼저 읽는 것이 exe다
+    // [비트] 4KB(0x1000) 배수로 올림. 0xFFF를 더한 뒤 아래 12비트를 지운다
     BYTE* imageBase = (BYTE*)(((QWORD)rawAlloc + 0xFFFULL) & ~0xFFFULL);
     memset(imageBase, 0, (int)sizeOfImage);
 
@@ -371,6 +622,7 @@ static BOOL pe_map_and_bind(const BYTE* pbFile, QWORD qwFileSize,
             DWORD k;
             for (k = 0; k < count; k++)
             {
+                // [비트] 재배치 항목 16비트를 나눈다. 위 4비트는 고치는 방법(10 = 64비트 주소, 3 = 32비트 주소), 아래 12비트는 4KB 쪽 안에서의 위치
                 WORD type = entries[k] >> 12;
                 WORD rvaOff = entries[k] & 0x0FFF;
                 QWORD patchRva = (QWORD)pBlock->VirtualAddress + rvaOff;
@@ -421,6 +673,7 @@ static BOOL pe_map_and_bind(const BYTE* pbFile, QWORD qwFileSize,
                 QWORD import = *(QWORD*)(imageBase + ilt);
                 if (!import) break;
                 const char* symbol = NULL;
+                // [비트] 맨 위 비트(IMAGE_ORDINAL_FLAG64, 비트 63)가 1이면 이름이 아니라 번호로 가져온다. 번호는 아래 16비트에 있다
                 DWORD ordinal = (DWORD)(import & 0xFFFF);
                 if (!(import & IMAGE_ORDINAL_FLAG64))
                 {
@@ -510,6 +763,19 @@ invalidImports:
     return FALSE;
 }
 
+/**
+ *  DLL 파일을 찾아 프로그램에 올리기
+ *
+ *  기능   : 이미 올라와 있으면 그 주소를 돌려준다. 아니면 적힌 이름 그대로 → 뒤에 .dll을 붙인 이름 → 프로그램의 지금 폴더 → D:/WinApps →
+ *           지금 드라이브의 WinApps 차례로 파일(64MB 이하)을 찾아 pe_map_and_bind()로 올리고, 나중에 DllMain을 부를 순서를 기록한다.
+ *  입력   : pProc (WIN32_PROCESS*) - DLL을 올릴 프로그램
+ *           szDllName (const char*) - DLL 이름이나 경로. 확장자가 없으면 .dll을 붙인다
+ *  출력   : pProc (WIN32_PROCESS*) - DLL을 올릴 프로그램
+ *  반환   : W32_HMODULE - 올린 이미지의 시작 주소(모듈 핸들). 못 찾았거나 자리가 없으면 NULL
+ *  콜스택 : Win32 앱 → [gs_vWin32Exports] w32_LoadLibraryA() → Win32_LoadExternalDLL()
+ *  호출하는 곳 : pe_map_and_bind(), pe_load_jgrt(), w32_LoadLibraryA()
+ *  호출하는 함수 : strlen(), memcpy(), w32_stricmp(), sprintf(), VFS_GetFileSize(), AllocateMemory(), VFS_ReadFile(), FreeMemory(), memset(), pe_map_and_bind() 외 2개
+ */
 W32_HMODULE Win32_LoadExternalDLL(WIN32_PROCESS* pProc, const char* szDllName)
 {
     if (!pProc || !szDllName || !szDllName[0]) return NULL;
@@ -611,7 +877,17 @@ W32_HMODULE Win32_LoadExternalDLL(WIN32_PROCESS* pProc, const char* szDllName)
     return (W32_HMODULE)imgBase;
 }
 
-// 아직 부르지 않은 DllMain을 순서대로 부른다. jgrt.dll은 다른 DLL의 런타임이므로 항상 먼저다.
+/**
+ *  아직 부르지 않은 DllMain을 순서대로 부른다. jgrt.dll은 다른 DLL의 런타임이므로 항상 먼저다.
+ *
+ *  입력   : pProc (WIN32_PROCESS*) - 프로그램. 부른 DLL은 initOrder가 0이 된다
+ *  출력   : pProc (WIN32_PROCESS*) - 프로그램. 부른 DLL은 initOrder가 0이 된다
+ *  반환   : 없음
+ *  콜스택 : Win32 앱 → [gs_vWin32Exports] w32_LoadLibraryA() → Win32_LoadExternalDLL() → Win32_RunDllInits()
+ *           또는 부트로더 → START → Main() → … → [gs_vstCommandTable] WinExecCmd() → Win32_ExecutePE() → Win32_ExecutePEWithError() → (태스크) Win32_TaskTrampoline() → Win32_RunDllInits()
+ *  호출하는 곳 : Win32_LoadExternalDLL(), Win32_TaskTrampoline()
+ *  호출하는 함수 : DebugLog_Write()
+ */
 void Win32_RunDllInits(WIN32_PROCESS* pProc)
 {
     typedef W32_BOOL (WIN32_ABI *DLLMAIN)(void*, DWORD, void*);
@@ -632,6 +908,17 @@ void Win32_RunDllInits(WIN32_PROCESS* pProc)
     }
 }
 
+/**
+ *  프로그램에 올린 DLL을 모두 내리기
+ *
+ *  입력   : pProc (WIN32_PROCESS*) - 프로그램
+ *  출력   : pProc (WIN32_PROCESS*) - 프로그램
+ *  반환   : 없음
+ *  콜스택 : Win32 앱 → [gs_vWin32Exports] w32_ReadConsoleA() → Win32_CleanupProcess() → win32_free_process() → pe_free_dlls()
+ *           또는 CPU 인터럽트 → ISRDivideError → CommonExceptionHandler() → Win32_RedirectToCrashExit() → (콜백) Win32_CrashExitThunk() → Win32_CleanupProcess() → win32_free_process() → pe_free_dlls()
+ *  호출하는 곳 : win32_free_process(), Win32_ExecutePEWithError()
+ *  호출하는 함수 : FreeMemory()
+ */
 static void pe_free_dlls(WIN32_PROCESS* pProc)
 {
     for (int i = 0; i < WIN32_MAX_DLLS; i++)
@@ -644,6 +931,18 @@ static void pe_free_dlls(WIN32_PROCESS* pProc)
     pProc->jgrtIndex = 0;
 }
 
+/**
+ *  jgrt.dll(OS의 Windows 실행 도우미)을 올리기
+ *
+ *  기능   : 올린 뒤로는 시스템 DLL의 함수를 jgrt.dll에서 먼저 찾는다(useJgrt).
+ *  입력   : pProc (WIN32_PROCESS*) - 프로그램
+ *  출력   : pProc (WIN32_PROCESS*) - 프로그램
+ *  반환   : BOOL - 성공하면 TRUE, 실패하면 FALSE
+ *  콜스택 : Win32 앱 → [gs_vWin32Exports] w32_ShellExecuteA() → Win32_ExecutePE() → Win32_ExecutePEWithError() → pe_load_jgrt()
+ *           또는 부트로더 → START → Main() → StartConsoleShell() → ExecuteCommand() → [gs_vstCommandTable] WinExecCmd() → Win32_ExecutePE() → Win32_ExecutePEWithError() → pe_load_jgrt()
+ *  호출하는 곳 : Win32_ExecutePEWithError()
+ *  호출하는 함수 : Win32_LoadExternalDLL()
+ */
 static BOOL pe_load_jgrt(WIN32_PROCESS* pProc)
 {
     pProc->useJgrt = FALSE;             // jgrt 자신은 커널 함수만 가져온다
@@ -656,6 +955,18 @@ static BOOL pe_load_jgrt(WIN32_PROCESS* pProc)
 #define W32_CON_WIN_W   (WIN32_CON_COLS * FONT_ENGLISHWIDTH + 24)
 #define W32_CON_WIN_H   (WINDOW_TITLEBAR_HEIGHT + WIN32_CON_LINES * FONT_ENGLISHHEIGHT + 18)
 
+/**
+ *  콘솔 프로그램의 글자 창을 처음 필요할 때 만들기
+ *
+ *  기능   : 화면 가운데에 한 줄 76칸짜리 창을 만들고 지금까지의 내용을 그린다. 이미 있으면 아무 일도 하지 않는다.
+ *  입력   : pProc (WIN32_PROCESS*) - 프로그램. 창 번호(conWinId)가 적힌다
+ *  출력   : pProc (WIN32_PROCESS*) - 프로그램. 창 번호(conWinId)가 적힌다
+ *  반환   : 없음
+ *  콜스택 : Win32 앱 → [gs_vWin32Exports] w32_WriteConsoleA() → Win32_ConsoleWrite() → Win32_EnsureConsoleWindow()
+ *           또는 32비트 앱 → [gs_vWoW64ApiSigs] h32_printf() → Win32_ConsoleWrite() → Win32_EnsureConsoleWindow()
+ *  호출하는 곳 : Win32_ConsoleWrite(), Win32_TaskTrampoline()
+ *  호출하는 함수 : GetScreenArea(), GetRectangleWidth(), GetRectangleHeight(), CreateWindow(), Win32_ConsoleRedraw()
+ */
 static void Win32_EnsureConsoleWindow(WIN32_PROCESS* pProc)
 {
     if (!pProc || !pProc->guiConsoleMode) return;
@@ -674,6 +985,16 @@ static void Win32_EnsureConsoleWindow(WIN32_PROCESS* pProc)
         Win32_ConsoleRedraw(pProc);
 }
 
+/**
+ *  콘솔 창의 내용을 모두 다시 그리기
+ *
+ *  입력   : pProc (WIN32_PROCESS*) - 프로그램(글자 버퍼 conBuf를 읽는다)
+ *  반환   : 없음
+ *  콜스택 : Win32 앱 → [gs_vWin32Exports] w32_WriteConsoleA() → Win32_ConsoleWrite() → Win32_ConsoleRedraw()
+ *           또는 32비트 앱 → [gs_vWoW64ApiSigs] h32_printf() → Win32_ConsoleWrite() → Win32_ConsoleRedraw()
+ *  호출하는 곳 : Win32_EnsureConsoleWindow(), Win32_ConsoleWrite()
+ *  호출하는 함수 : DrawRect(), DrawText(), strlen(), ShowWindow()
+ */
 void Win32_ConsoleRedraw(WIN32_PROCESS* pProc)
 {
     if (!pProc || !pProc->guiConsoleMode) return;
@@ -697,6 +1018,18 @@ void Win32_ConsoleRedraw(WIN32_PROCESS* pProc)
     ShowWindow(pProc->conWinId, TRUE);
 }
 
+/**
+ *  콘솔 버퍼를 한 줄 위로 올리기
+ *
+ *  기능   : 맨 위 줄이 사라지고 맨 아래에 빈 줄이 생긴다.
+ *  입력   : pProc (WIN32_PROCESS*) - 프로그램
+ *  출력   : pProc (WIN32_PROCESS*) - 프로그램
+ *  반환   : 없음
+ *  콜스택 : Win32 앱 → [gs_vWin32Exports] w32_WriteConsoleA() → Win32_ConsoleWrite() → Win32_ConsoleScroll()
+ *           또는 32비트 앱 → [gs_vWoW64ApiSigs] h32_printf() → Win32_ConsoleWrite() → Win32_ConsoleScroll()
+ *  호출하는 곳 : Win32_ConsoleWrite()
+ *  호출하는 함수 : memcpy(), memset()
+ */
 static void Win32_ConsoleScroll(WIN32_PROCESS* pProc)
 {
     int r;
@@ -707,6 +1040,21 @@ static void Win32_ConsoleScroll(WIN32_PROCESS* pProc)
     pProc->conCurCol = 0;
 }
 
+/**
+ *  프로그램이 출력한 글자를 콘솔에 쓰기
+ *
+ *  기능   : 창 콘솔 모드이면 자기 창의 버퍼에 쓰고, 아니면 이 프로그램을 실행한 콘솔 셸에 그대로 보낸다. 줄바꿈, 되돌림(\r),
+ *           지움(\b), 탭을 처리하며, 창에는 영문자와 기호만 보인다.
+ *  입력   : pProc (WIN32_PROCESS*) - 프로그램. NULL이면 커널 콘솔에 쓴다
+ *           data (const char*) - 쓸 글자
+ *           len (DWORD) - 글자 수(바이트)
+ *  출력   : pProc (WIN32_PROCESS*) - 프로그램. NULL이면 커널 콘솔에 쓴다
+ *  반환   : 없음
+ *  콜스택 : Win32 앱 → [gs_vWin32Exports] w32_WriteConsoleA() → Win32_ConsoleWrite()
+ *           또는 32비트 앱 → [gs_vWoW64ApiSigs] h32_printf() → Win32_ConsoleWrite()
+ *  호출하는 곳 : Win32_WaitConsoleWindowClose(), w32_WriteConsoleA(), w32_ReadConsoleA(), w32_OutputDebugStringA(), w32_ExitProcess(), w32_printf(), w32_puts(), w32_putchar(), h32_printf()
+ *  호출하는 함수 : memcpy(), printf(), Lock(), Win32_EnsureConsoleWindow(), Win32_ConsoleScroll(), Win32_ConsoleRedraw(), Unlock()
+ */
 void Win32_ConsoleWrite(WIN32_PROCESS* pProc, const char* data, DWORD len)
 {
     if (!data || len == 0) return;
@@ -743,6 +1091,7 @@ void Win32_ConsoleWrite(WIN32_PROCESS* pProc, const char* data, DWORD len)
         }
         else if (ch == '\t')
         {
+            // [비트] 아래 2비트를 지워 다음 4의 배수 칸으로 옮긴다(탭 간격 4칸)
             int nextTab = (pProc->conCurCol + 4) & ~3;
             while (pProc->conCurCol < nextTab && pProc->conCurCol < WIN32_CON_COLS)
             {
@@ -771,6 +1120,22 @@ void Win32_ConsoleWrite(WIN32_PROCESS* pProc, const char* data, DWORD len)
 // ============================================================================
 // Process Cleanup
 // ============================================================================
+/**
+ *  프로그램이 쓰던 것을 모두 돌려주기
+ *
+ *  기능   : 1. 프로그램 목록에서 뺀다(새 창 메시지나 스레드가 더 오지 않게).
+ *           2. 자기 자신을 뺀 모든 스레드와 주 태스크를 끝낸다.
+ *           3. 소켓을 닫고, 쓰던 파일을 저장한 뒤 닫고, 찾기 핸들을 돌려준다.
+ *           4. 창, 비트맵, DirectX, 콘솔 창, DLL, 32비트 상태, 이미지 메모리를 돌려준다.
+ *  입력   : pProc (WIN32_PROCESS*) - 끝낼 프로그램. 끝나면 이 주소는 쓸 수 없다
+ *  출력   : pProc (WIN32_PROCESS*) - 끝낼 프로그램. 끝나면 이 주소는 쓸 수 없다
+ *  반환   : 없음
+ *  주의   : 다른 태스크가 커널 잠금을 쥔 채 끝나지 않도록, 스레드는 EndTaskSafely()로 끝낸다.
+ *  콜스택 : Win32 앱 → [gs_vWin32Exports] w32_ReadConsoleA() → Win32_CleanupProcess() → win32_free_process()
+ *           또는 CPU 인터럽트 → ISRDivideError → CommonExceptionHandler() → Win32_RedirectToCrashExit() → (콜백) Win32_CrashExitThunk() → Win32_CleanupProcess() → win32_free_process()
+ *  호출하는 곳 : Win32_CleanupProcess(), Win32_KillProcessOfTask()
+ *  호출하는 함수 : DebugLog_Write(), Lock(), LockForSpinLock(), UnlockForSpinLock(), Unlock(), SetInterruptFlag(), GetRunningTask(), GetAPICID(), WoW64_StopMedia(), EndTaskSafely() 외 11개
+ */
 static void win32_free_process(WIN32_PROCESS* pProc)
 {
     if (!pProc) return;
@@ -935,6 +1300,19 @@ static void win32_free_process(WIN32_PROCESS* pProc)
     FreeMemory(pProc);
 }
 
+/**
+ *  프로그램 정리를 한 번만 하기
+ *
+ *  기능   : 두 태스크가 같은 프로그램을 동시에 정리하면 메모리를 두 번 돌려주게 되므로, 먼저 온 쪽만 정리하고 나중에 온 쪽은
+ *           끝나기를 기다린다(정리하는 쪽이 그 태스크를 끝낸다).
+ *  입력   : pProc (WIN32_PROCESS*) - 끝낼 프로그램
+ *  출력   : pProc (WIN32_PROCESS*) - 끝낼 프로그램
+ *  반환   : 없음
+ *  콜스택 : Win32 앱 → [gs_vWin32Exports] w32_ReadConsoleA() → Win32_CleanupProcess()
+ *           또는 CPU 인터럽트 → ISRDivideError → CommonExceptionHandler() → Win32_RedirectToCrashExit() → (콜백) Win32_CrashExitThunk() → Win32_CleanupProcess()
+ *  호출하는 곳 : Win32_TaskTrampoline(), Win32_CrashExitThunk(), Win32_ExecutePEWithError(), w32_ReadConsoleA(), w32_ExitProcess()
+ *  호출하는 함수 : Sleep(), win32_free_process()
+ */
 void Win32_CleanupProcess(WIN32_PROCESS* pProc)
 {
     if (!pProc) return;
@@ -945,7 +1323,17 @@ void Win32_CleanupProcess(WIN32_PROCESS* pProc)
     win32_free_process(pProc);
 }
 
-// Ends the program that a task belongs to, with all its threads, windows and memory. FALSE: the task is of no program
+/**
+ *  태스크가 속한 프로그램을 스레드, 창, 메모리까지 통째로 끝내기
+ *
+ *  기능   : 작업 관리자나 kill 명령이 쓴다.
+ *  입력   : tid (QWORD) - 태스크 ID(주 태스크나 스레드 중 하나)
+ *  반환   : BOOL - 프로그램에 속한 태스크였으면 TRUE. 커널 태스크이면 FALSE(부른 쪽이 태스크 하나만 끝내야 한다)
+ *  콜스택 : Win32 앱 → [gs_vWin32Exports] w32_JG_KillTask() → Win32_KillProcessOfTask()
+ *           또는 부트로더 → START → Main() → StartConsoleShell() → ExecuteCommand() → [gs_vstCommandTable] KillTask() → Win32_KillProcessOfTask()
+ *  호출하는 곳 : KillTask(), w32_JG_KillTask()
+ *  호출하는 함수 : Win32_GetCurrentProcess(), Lock(), LockForSpinLock(), UnlockForSpinLock(), Unlock(), DebugLog_Write(), win32_free_process()
+ */
 BOOL Win32_KillProcessOfTask(QWORD tid)
 {
     WIN32_PROCESS *self = Win32_GetCurrentProcess(), *p = NULL;
@@ -979,6 +1367,19 @@ BOOL Win32_KillProcessOfTask(QWORD tid)
 // ============================================================================
 // MS x64 ABI Entry Trampoline
 // ============================================================================
+/**
+ *  Windows 방식 호출 규약으로 프로그램의 시작 함수 부르기
+ *
+ *  기능   : 스택을 16바이트에 맞추고 32바이트의 shadow space를 만든 뒤 RCX = 인스턴스, RDX = 0, R8 = 명령줄, R9 = 1(보이기)로
+ *           부른다. 콘솔 프로그램은 이 값들을 쓰지 않으므로 같은 방법으로 불러도 된다.
+ *  입력   : pEntry (void*) - 시작 함수의 주소
+ *           hInstance (void*) - 이미지의 시작 주소
+ *           lpCmdLine (const char*) - 명령줄
+ *  반환   : DWORD - 프로그램이 돌려준 종료 코드
+ *  콜스택 : Win32 앱 → [gs_vWin32Exports] w32_ShellExecuteA() → Win32_ExecutePE() → Win32_ExecutePEWithError() → (태스크) Win32_TaskTrampoline() → CallPEEntryPointMSABI()
+ *           또는 부트로더 → START → Main() → … → [gs_vstCommandTable] WinExecCmd() → Win32_ExecutePE() → Win32_ExecutePEWithError() → (태스크) Win32_TaskTrampoline() → CallPEEntryPointMSABI()
+ *  호출하는 곳 : Win32_TaskTrampoline()
+ */
 static DWORD CallPEEntryPointMSABI(void* pEntry, void* hInstance, const char* lpCmdLine)
 {
     DWORD dwRet = 0;
@@ -1001,6 +1402,17 @@ static DWORD CallPEEntryPointMSABI(void* pEntry, void* hInstance, const char* lp
     return dwRet;
 }
 
+/**
+ *  끝난 콘솔 프로그램의 창이 닫힐 때까지 기다리기
+ *
+ *  기능   : "끝났다"는 글을 쓰고, 사용자가 창을 닫거나 Esc를 누를 때까지 기다린다. 결과를 읽을 시간을 주기 위한 것이다.
+ *  입력   : pProc (WIN32_PROCESS*) - 프로그램
+ *  반환   : 없음
+ *  콜스택 : Win32 앱 → [gs_vWin32Exports] w32_ShellExecuteA() → Win32_ExecutePE() → Win32_ExecutePEWithError() → (태스크) Win32_TaskTrampoline() → Win32_WaitConsoleWindowClose()
+ *           또는 부트로더 → START → Main() → … → [gs_vstCommandTable] WinExecCmd() → Win32_ExecutePE() → Win32_ExecutePEWithError() → (태스크) Win32_TaskTrampoline() → Win32_WaitConsoleWindowClose()
+ *  호출하는 곳 : Win32_TaskTrampoline()
+ *  호출하는 함수 : sprintf(), Win32_ConsoleWrite(), strlen(), ReceiveEventFromWindowQueue(), Sleep()
+ */
 static void Win32_WaitConsoleWindowClose(WIN32_PROCESS* pProc)
 {
     if (!pProc || !pProc->guiConsoleMode) return;
@@ -1023,6 +1435,19 @@ static void Win32_WaitConsoleWindowClose(WIN32_PROCESS* pProc)
     }
 }
 
+/**
+ *  Windows 프로그램 태스크의 시작 함수
+ *
+ *  기능   : gs_pPendingLaunch에서 자기 프로그램을 받아(받고 나면 비워서 다음 실행을 허락한다) 태스크 ID를 적고, 64비트이면
+ *           TEB를 만들고 DllMain과 TLS 콜백을 부른 뒤 시작 함수를 부른다. 32비트이면 WoW64_RunEntry32()로 넘긴다.
+ *           시작 함수가 돌아오면 종료 코드를 적고 정리한 뒤 태스크를 끝낸다.
+ *  입력   : 없음
+ *  반환   : 없음
+ *  콜스택 : Win32_ExecutePE() → Win32_ExecutePEWithError() → CreateTaskWithStack() → (새 태스크) Win32_TaskTrampoline()
+ *           → CallPEEntryPointMSABI() → 프로그램의 시작 함수
+ *  호출하는 곳 : Win32_ExecutePEWithError()(주소를 넘김)
+ *  호출하는 함수 : ExitTask(), SetInterruptFlag(), GetRunningTask(), GetAPICID(), DebugLog_SetStage(), DebugLog_Write(), Win32_SetupThreadTEB(), Win32_RunDllInits(), Win32_EnsureConsoleWindow(), WoW64_RunEntry32() 외 4개
+ */
 static void Win32_TaskTrampoline(void)
 {
     WIN32_PROCESS* pProc = __atomic_load_n(&gs_pPendingLaunch, __ATOMIC_ACQUIRE);
@@ -1083,13 +1508,30 @@ static void Win32_TaskTrampoline(void)
 static const char* win32_path_basename(const char* path);
 static struct { QWORD taskId; int vector; QWORD rip; QWORD address; } gs_crashInfo[WIN32_MAX_PROCS];
 
+/**
+ *  주소가 Windows 프로그램이나 그 DLL 안인지 확인
+ *
+ *  입력   : addr (QWORD) - 확인할 주소
+ *  반환   : BOOL - 성공하면 TRUE, 실패하면 FALSE
+ *  콜스택 : CPU 인터럽트 → ISRDivideError → CommonExceptionHandler() → Win32_CanRecoverCrash() → crash_in_pe_image()
+ *  호출하는 곳 : Win32_CanRecoverCrash()
+ *  호출하는 함수 : Win32_ResolveAddress()
+ */
 static BOOL crash_in_pe_image(QWORD addr)
 {
     char name[16];
     return Win32_ResolveAddress(addr, name, sizeof(name));
 }
 
-// 앱이 직접 부르는 메모리/문자열 함수 (잠금을 쓰지 않는다)
+/**
+ *  앱이 직접 부르는 메모리/문자열 함수 (잠금을 쓰지 않는다)
+ *
+ *  입력   : addr (QWORD) - 확인할 주소
+ *  반환   : BOOL - 그런 함수 안이면 TRUE
+ *  콜스택 : CPU 인터럽트 → ISRDivideError → CommonExceptionHandler() → Win32_CanRecoverCrash() → crash_is_crt_wrapper()
+ *  호출하는 곳 : Win32_CanRecoverCrash()
+ *  호출하는 함수 : DebugLog_KernelFunctionStart(), DebugLog_ResolveSymbol(), memcmp()
+ */
 static BOOL crash_is_crt_wrapper(QWORD addr)
 {
     char name[48];
@@ -1099,11 +1541,25 @@ static BOOL crash_is_crt_wrapper(QWORD addr)
             (memcmp(name, "w32_str", 7) == 0 && memcmp(name, "w32_stricmp", 11) != 0)) ? TRUE : FALSE;
 }
 
+/**
+ *  예외를 "프로그램 하나 끝내기"로 넘겨도 되는지 판단
+ *
+ *  기능   : 디버그, NMI, 더블 폴트, 머신 체크는 넘기지 않는다. 인터럽트가 꺼져 있었거나 커널 코드 안에서 났으면 잠금을 쥐고 있을 수
+ *           있으므로 넘기지 않는다. 프로그램의 코드이거나, 프로그램이 직접 부른 메모리/문자열 함수 안이거나, 잘못된 함수 주소를
+ *           부른 경우만 넘긴다.
+ *  입력   : vector (int) - 예외 번호
+ *           r (const CRASH_REGS*) - 예외가 났을 때의 레지스터
+ *  반환   : BOOL - 프로그램만 끝내면 되면 TRUE, 커널 문제라서 멈춰야 하면 FALSE
+ *  콜스택 : CPU 인터럽트 → ISRDivideError → CommonExceptionHandler() → Win32_CanRecoverCrash()
+ *  호출하는 곳 : CommonExceptionHandler()
+ *  호출하는 함수 : crash_in_pe_image(), DebugLog_KernelFunctionStart(), CrashDump_TopOfStack(), crash_is_crt_wrapper(), CrashDump_SureCaller(), Win32_GetCurrentProcess()
+ */
 BOOL Win32_CanRecoverCrash(int vector, const CRASH_REGS* r)
 {
     // NMI, 더블 폴트, 머신 체크는 앱 하나의 문제가 아니다
     if (vector == 1 || vector == 2 || vector == 8 || vector == 18) return FALSE;
     // 인터럽트를 끈 상태라면 커널의 임계 영역 안이다
+    // [비트] RFLAGS 비트 9(IF)가 0이면 인터럽트를 끈 채 돌던 코드이므로 커널의 임계 영역으로 본다
     if (!gs_bWin32Inited || (r->rflags & 0x200) == 0) return FALSE;
 
     BOOL inApp = crash_in_pe_image(r->rip);
@@ -1118,6 +1574,17 @@ BOOL Win32_CanRecoverCrash(int vector, const CRASH_REGS* r)
     return (p && !p->bExited) ? TRUE : FALSE;                       // 종료 처리 중에 또 난 예외는 복구하지 않는다
 }
 
+/**
+ *  잘못된 동작을 한 프로그램을 끝내는 함수
+ *
+ *  기능   : 예외 처리기가 돌아가면 이 함수부터 실행된다. FPU 상태를 처음으로 되돌리고, 저장하지 않은 파일은 원래 파일을 망치지 않도록
+ *           버린 뒤, 어디에서 무슨 예외가 났는지 창으로 알리고 프로그램을 정리한다. 돌아가지 않는다.
+ *  입력   : 없음
+ *  반환   : 없음
+ *  콜스택 : 예외 핸들러 → CommonExceptionHandler → Win32_RedirectToCrashExit(돌아갈 주소를 바꿈) → IRETQ → Win32_CrashExitThunk
+ *  호출하는 곳 : Win32_RedirectToCrashExit()(주소를 넘김)
+ *  호출하는 함수 : Win32_GetCurrentProcess(), Win32_ResolveGUIImport(), GetRunningTask(), GetAPICID(), DebugLog_ResolveSymbol(), sprintf(), DebugLog_Write(), win32_path_basename(), Win32_CleanupProcess(), ExitTask(), Sleep()
+ */
 static void Win32_CrashExitThunk(void)
 {
     static const DWORD kDefaultMXCSR = 0x1F80;
@@ -1163,7 +1630,20 @@ static void Win32_CrashExitThunk(void)
     while (1) Sleep(100);
 }
 
-// iretFrame: RIP, CS, RFLAGS, RSP, SS. 예외 처리기가 돌아가면 종료 함수부터 실행된다.
+/**
+ *  iretFrame: RIP, CS, RFLAGS, RSP, SS. 예외 처리기가 돌아가면 종료 함수부터 실행된다.
+ *
+ *  기능   : 예외가 난 태스크의 ID, 예외 번호, 위치를 적어 두고, 예외 프레임의 돌아갈 주소를 Win32_CrashExitThunk()로 바꾼다.
+ *  입력   : vector (int) - 예외 번호
+ *           r (const CRASH_REGS*) - 예외가 났을 때의 레지스터
+ *           iretFrame (QWORD*) - 예외 프레임. RIP, CS, RFLAGS, RSP, SS 순서의 5개 값을 새로 쓴다
+ *           stackHigh (QWORD) - 태스크 스택의 위쪽 끝
+ *  출력   : iretFrame (QWORD*) - 예외 프레임. RIP, CS, RFLAGS, RSP, SS 순서의 5개 값을 새로 쓴다
+ *  반환   : 없음
+ *  콜스택 : CPU 인터럽트 → ISRDivideError → CommonExceptionHandler() → Win32_RedirectToCrashExit()
+ *  호출하는 곳 : CommonExceptionHandler()
+ *  호출하는 함수 : GetRunningTask(), GetAPICID(), Win32_CrashExitThunk()(주소를 넘김)
+ */
 void Win32_RedirectToCrashExit(int vector, const CRASH_REGS* r, QWORD* iretFrame, QWORD stackHigh)
 {
     TCB* task = GetRunningTask(GetAPICID());
@@ -1179,11 +1659,27 @@ void Win32_RedirectToCrashExit(int vector, const CRASH_REGS* r, QWORD* iretFrame
     }
     iretFrame[0] = (QWORD)Win32_CrashExitThunk;
     iretFrame[1] = 0x08;                                            // 32비트 앱이었어도 64비트 커널 코드로
+    // [비트] RFLAGS 비트 9(IF)를 켜고 비트 8(TF 한 단계 실행), 10(DF 방향), 14(NT), 16(RF), 18(AC 정렬 검사)을 끈다
     iretFrame[2] = (r->rflags | 0x200ULL) & ~(0x100ULL | 0x400ULL | 0x4000ULL | 0x10000ULL | 0x40000ULL);
+    // [비트] 16바이트 경계로 내린 뒤 8을 뺀다. CALL로 들어온 함수처럼 스택이 "16의 배수 - 8"이 되게 하는 것이다
     iretFrame[3] = ((stackHigh - 256) & ~15ULL) - 8;                // 돌아갈 일이 없으므로 스택을 처음부터 쓴다
     iretFrame[4] = 0x10;
 }
 
+/**
+ *  실행하지 못한 까닭을 남기고 알리기
+ *
+ *  기능   : 로그에 쓰고 error에 담는다. 콘솔 셸에서 실행했으면 콘솔에도 출력하고, 아니면 "시작하는 중" 표시를 지운다.
+ *  입력   : errorSize (int) - 버퍼의 크기
+ *           shell (BOOL) - 콘솔 셸에서 실행했는지
+ *           message (const char*) - 오류 글
+ *  출력   : error (char*) - 오류 글을 받을 버퍼(NULL 가능)
+ *  반환   : BOOL - 항상 FALSE. 부른 쪽이 그대로 돌려주면 된다
+ *  콜스택 : Win32 앱 → [gs_vWin32Exports] w32_ShellExecuteA() → Win32_ExecutePE() → Win32_ExecutePEWithError() → pe_launch_error()
+ *           또는 부트로더 → START → Main() → StartConsoleShell() → ExecuteCommand() → [gs_vstCommandTable] WinExecCmd() → Win32_ExecutePE() → Win32_ExecutePEWithError() → pe_launch_error()
+ *  호출하는 곳 : Win32_ExecutePEWithError()
+ *  호출하는 함수 : pe_copy_text(), DebugLog_Write(), DebugLog_Flush(), Panel_ProgramStarting(), printf()
+ */
 static BOOL pe_launch_error(char* error, int errorSize, BOOL shell, const char* message)
 {
     pe_copy_text(error, errorSize, message);
@@ -1194,11 +1690,43 @@ static BOOL pe_launch_error(char* error, int errorSize, BOOL shell, const char* 
     return FALSE;
 }
 
+/**
+ *  Windows 프로그램 실행
+ *
+ *  기능   : Win32_ExecutePEWithError()에서 오류 글을 뺀 것이다.
+ *  입력   : path (const char*) - 실행 파일의 경로
+ *           args (const char*) - 명령줄 인자
+ *           syncShell (BOOL) - TRUE이면 콘솔 셸에서 실행한 것이다. 콘솔 프로그램은 끝날 때까지 기다린다
+ *  반환   : BOOL - 성공하면 TRUE, 실패하면 FALSE
+ *  콜스택 : Win32 앱 → [gs_vWin32Exports] w32_ShellExecuteA() → Win32_ExecutePE()
+ *           또는 부트로더 → START → Main() → StartConsoleShell() → ExecuteCommand() → [gs_vstCommandTable] WinExecCmd() → Win32_ExecutePE()
+ *  호출하는 곳 : WinExecCmd(), LaunchTask(), w32_ShellExecuteA()
+ *  호출하는 함수 : Win32_ExecutePEWithError()
+ */
 BOOL Win32_ExecutePE(const char* path, const char* args, BOOL syncShell)
 {
     return Win32_ExecutePEWithError(path, args, syncShell, NULL, 0);
 }
 
+/**
+ *  Windows 프로그램을 읽어 태스크로 실행하고, 실패하면 까닭을 알려 주기
+ *
+ *  기능   : 파일 크기(64MB 이하)를 확인하고 읽은 뒤, 32비트이면 WoW64_LoadPE32(), 64비트이면 pe_map_and_bind()로 올린다. 64비트
+ *           프로그램이 커널에 없는 함수를 쓰면 DLL을 내리고 jgrt.dll을 올린 뒤 한 번 더 이어 본다. 그다음 명령줄과 콘솔 방식을
+ *           정하고 태스크를 만든다. 한 번에 하나만 시작하도록 gs_stWin32LaunchMutex를 잡고, 새 태스크가 자기 프로그램을 받아 갈
+ *           때까지 기다린다.
+ *  입력   : szVfsPath (const char*) - 실행 파일의 경로(예: "D:/WinApps/calc.exe")
+ *           szArgs (const char*) - 명령줄 인자
+ *           bSyncShell (BOOL) - TRUE이면 콘솔 셸에서 실행한 것이다. 콘솔 프로그램은 끝날 때까지 기다린다
+ *           errorSize (int) - error 버퍼의 크기
+ *  출력   : error (char*) - 실패한 까닭
+ *  반환   : BOOL - 태스크를 만들었으면 TRUE
+ *  콜스택 : 바탕화면/시작 메뉴 → Panel_LaunchWinApp() → (새 태스크) LaunchTask() → Win32_ExecutePE() → Win32_ExecutePEWithError()
+ *           콘솔 "winexec" 명령 → WinExecCmd() → Win32_ExecutePE() → Win32_ExecutePEWithError()
+ *           파일 탐색기에서 열기 → FileExplorer.c → Win32_ExecutePEWithError()
+ *  호출하는 곳 : Win32_ExecutePE(), fe_open_with(), fe_exe_launch_task(), jg_async_launch_task()
+ *  호출하는 함수 : pe_copy_text(), Win32_InitSubsystem(), pe_launch_error(), Panel_ProgramStarting(), DebugLog_SetStage(), DebugLog_Write(), DebugLog_Flush(), VFS_GetFileSize(), AllocateMemory(), VFS_ReadFile() 외 22개
+ */
 BOOL Win32_ExecutePEWithError(const char* szVfsPath, const char* szArgs, BOOL bSyncShell,
                              char* error, int errorSize)
 {
@@ -1344,6 +1872,7 @@ BOOL Win32_ExecutePEWithError(const char* szVfsPath, const char* szArgs, BOOL bS
     // 스택은 exe가 요청한 만큼(1MB가 보통) 주되 256KB와 8MB 사이로 한다
     QWORD stackSize = pProc->mainStack > 8 * 1024 * 1024 ? 8 * 1024 * 1024 : pProc->mainStack;
     if (stackSize < (pProc->useJgrt ? 1024 * 1024 : 256 * 1024)) stackSize = pProc->useJgrt ? 1024 * 1024 : 256 * 1024;
+    // [비트] 프로세스로 만들고 우선순위를 낮게(LOW) 한다
     TCB* pTask = CreateTaskWithStack(TASK_FLAGS_LOW | TASK_FLAGS_PROCESS, 0, 0,
                             (QWORD)Win32_TaskTrampoline, TASK_LOADBALANCINGID, stackSize);
     if (!pTask)
@@ -1381,6 +1910,15 @@ BOOL Win32_ExecutePEWithError(const char* szVfsPath, const char* szArgs, BOOL bS
     return TRUE;
 }
 
+/**
+ *  경로에서 파일 이름만 얻기
+ *
+ *  입력   : path (const char*) - 경로
+ *  반환   : const char* - 마지막 '/' 또는 '\' 다음의 주소
+ *  콜스택 : CPU 인터럽트 → ISRDivideError → CommonExceptionHandler() → CrashDump_Report() → Win32_FormatActiveApps() → win32_path_basename()
+ *           또는 부트로더 → START → Main() → ChangeKeyboardLED() → WaitForACKAndPutOtherScanCode() → ConvertScanCodeAndPutQueue() → DebugLog_TriggerFreezeDump() → Win32_FormatActiveApps() → win32_path_basename()
+ *  호출하는 곳 : Win32_CrashExitThunk(), Win32_ResolveAddress(), Win32_FormatActiveApps()
+ */
 static const char* win32_path_basename(const char* path)
 {
     if (!path) return "";
@@ -1395,6 +1933,19 @@ static const char* win32_path_basename(const char* path)
     return base;
 }
 
+/**
+ *  주소가 어느 프로그램이나 DLL 안인지 찾기
+ *
+ *  기능   : 예외 보고서와 CPU 표본 로그에 "이름+위치"를 적을 때 쓴다.
+ *  입력   : addr (QWORD) - 확인할 주소
+ *           outCap (int) - out 버퍼의 크기
+ *  출력   : out (char*) - "calc.exe+0x1234" 꼴의 글
+ *  반환   : BOOL - 찾았으면 TRUE
+ *  콜스택 : CPU 인터럽트 → ISRDivideError → CommonExceptionHandler() → Win32_CanRecoverCrash() → crash_in_pe_image() → Win32_ResolveAddress()
+ *           또는 부트로더 → START → MainForApplicationProcessor() → IdleTask() → LockForSpinLock() → DebugLog_ReportDeadlock() → DebugLog_ResolveSymbol() → Win32_ResolveAddress()
+ *  호출하는 곳 : crash_in_pe_image(), cd_is_code(), DebugLog_ResolveSymbol()
+ *  호출하는 함수 : sprintf(), win32_path_basename(), strlen(), memcpy()
+ */
 BOOL Win32_ResolveAddress(QWORD addr, char* out, int outCap)
 {
     if (!out || outCap < 8 || !gs_bWin32Inited || addr == 0)
@@ -1437,6 +1988,18 @@ BOOL Win32_ResolveAddress(QWORD addr, char* out, int outCap)
     return FALSE;
 }
 
+/**
+ *  실행 중인 Windows 프로그램 목록을 글자로 만들기
+ *
+ *  기능   : 예외 보고서와 정지 로그에 쓴다. 잠금을 기다리지 않으므로 예외 안에서도 부를 수 있다.
+ *  입력   : outCap (int) - out 버퍼의 크기
+ *  출력   : out (char*) - 이름을 이은 글
+ *  반환   : 없음
+ *  콜스택 : CPU 인터럽트 → ISRDivideError → CommonExceptionHandler() → CrashDump_Report() → Win32_FormatActiveApps()
+ *           또는 부트로더 → START → Main() → ChangeKeyboardLED() → WaitForACKAndPutOtherScanCode() → ConvertScanCodeAndPutQueue() → DebugLog_TriggerFreezeDump() → Win32_FormatActiveApps()
+ *  호출하는 곳 : CrashDump_Report(), dbg_draw_freeze_banner(), DebugLog_TriggerFreezeDump()
+ *  호출하는 함수 : memcpy(), sprintf(), win32_path_basename()
+ */
 void Win32_FormatActiveApps(char* out, int outCap)
 {
     if (!out || outCap < 8)

@@ -1,3 +1,11 @@
+/**
+ *  파일 : WIN32/Win32Types.h
+ *
+ *  전체 기능 : Windows의 자료형, 상수, 구조체 정의(실행 파일 형식, 창 메시지, 그리기, 파일, 시간)
+ *    Windows SDK 없이 같은 이름과 같은 배치로 직접 적은 것이다. 프로그램이 이 구조체를 그대로 읽고 쓰므로 필드의 순서와 크기를
+ *    바꾸면 안 된다. WIN32_ABI는 함수를 Windows x64 호출 규약(RCX, RDX, R8, R9와 32바이트 shadow space)으로 만들라는 뜻이다.
+ *    커널의 이름과 겹치지 않도록 형 이름 앞에 W32_를 붙였다.
+ */
 #ifndef __WIN32_TYPES_H__
 #define __WIN32_TYPES_H__
 
