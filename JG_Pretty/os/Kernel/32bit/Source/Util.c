@@ -1,3 +1,10 @@
+/**
+ *  파일 : Util.c
+ *
+ *  전체 기능 : 옛 BIOS 부팅용 32비트 커널의 도우미. 화면에 쓰기, 메모리 확인과 비우기, 64비트 커널 복사
+ *  지금 쓰는 UEFI 부팅에서는 쓰지 않는다. 이 파일을 쓰는 곳 : Main.c
+ */
+
 /*
  * Util.c
  *
@@ -6,6 +13,15 @@
  */
 #include "Util.h"
 
+/**
+ *  글자 화면(0xB8000, 한 줄 80글자)에 글 쓰기. 색은 그대로 둔다
+ *
+ *  입력   : iX (int) - 가로 위치(글자)
+ *          iY (int) - 세로 위치(줄)
+ *          pcString (const char*) - 0으로 끝나는 글
+ *  반환   : 없음
+ *  콜스택 : BootLoader.asm → Entry.s → Main() → WriteLine()
+ */
 void WriteLine( int iX, int iY, const char* pcString )
 {
     CHARACTER* pstScreen = ( CHARACTER* ) 0xB8000;
@@ -21,8 +37,11 @@ void WriteLine( int iX, int iY, const char* pcString )
 }
 
 /**
- *  IA-32e 모드용 커널 영역을 0으로 초기화
- *      1Mbyte ~ 6Mbyte까지 영역을 초기화
+ *  IA-32e 모드용 커널 영역(1MB ~ 6MB)을 0으로 초기화
+ *
+ *  입력   : 없음
+ *  반환   : BOOL - 다 비웠으면 TRUE, 쓴 값이 읽히지 않으면 FALSE
+ *  콜스택 : BootLoader.asm → Entry.s → Main() → Initialize64KernelMemory()
  */
 BOOL Initialize64KernelMemory( void )
 {
@@ -52,7 +71,11 @@ BOOL Initialize64KernelMemory( void )
 
 /**
  *  JG OS를 실행하기에 충분한 메모리를 가지고 있는지 체크
- *      64Mbyte 이상의 메모리를 가지고 있는지 검사
+ *
+ *  기능   : 1MB부터 64MB까지 1MB마다 값을 쓰고 다시 읽어 본다.
+ *  입력   : 없음
+ *  반환   : BOOL - 64MB까지 쓸 수 있으면 TRUE
+ *  콜스택 : BootLoader.asm → Entry.s → Main() → CheckSystemMemory()
  */
 BOOL CheckSystemMemory( void )
 {
@@ -80,7 +103,13 @@ BOOL CheckSystemMemory( void )
 }
 
 /**
- *  IA-32e 모드 커널을 0x200000(2Mbyte) 어드레스에 복사
+ *  IA-32e 모드 커널을 0x200000(2MB) 어드레스에 복사
+ *
+ *  기능   : 디스크에서 0x10000에 읽은 이미지는 32비트 커널, 64비트 커널 차례다. 32비트 커널의 뒤부터 복사한다.
+ *  입력   : 없음([0x7C05] 전체 섹터 수, [0x7C07] 32비트 커널 섹터 수)
+ *  출력   : 0x200000부터 64비트 커널
+ *  반환   : 없음
+ *  콜스택 : BootLoader.asm → Entry.s → Main() → CopyKernel64ImageTo2Mbyte()
  */
 void CopyKernel64ImageTo2Mbyte( void )
 {
