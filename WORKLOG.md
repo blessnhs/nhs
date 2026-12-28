@@ -1,6 +1,7 @@
 # 작업 내역
 
 ## 2026-12-28
+- 작업 표시줄의 `NET`에 실제 IP 주소 표시(`Panel.c`): QEMU의 pcnet 랜카드가 동작해도 `Wi-Fi Ready`로 나오던 것 수정. QEMU 인터넷 점검 방법 추가(`Doc/JGOS_QEMU_인터넷_안될때.md`)
 - **커널 소스의 include 대소문자를 실제 파일 이름에 맞추고, C 표준 함수 이름을 소문자로 통일** (`Kernel/64bit/source` 147개 파일): Linux 폴더에서도 빌드됨. `MemCpy`, `MemSet`, `MemCmp`, `Printf`, `SPrintf`, `kStrLen` 등을 `memcpy`, `memset`, `memcmp`, `printf`, `sprintf`, `strlen` 등으로 변경. 두 벌이던 `memcpy`, `memset`, `strlen`은 하나로 합침. `AToI(문자열, 진법)`은 인자가 다른 `atoi`가 이미 있어 `atoi_radix`로 변경. 함수별 기계어 비교와 QEMU로 확인
 - 새 PC에서 빌드 환경 구축, 빌드, QEMU 실행까지의 안내 문서 추가(`Doc/JGOS_새_PC_빌드환경_구축.md`): 빈 Ubuntu 24.04에서 설치부터 부팅까지 시험. 소스의 include 대소문자가 실제 파일과 달라 Linux 폴더에서는 빌드되지 않는 것을 확인(Windows 드라이브는 정상)
 - **브라우저의 HTML/CSS 지원을 크롬 수준에 가깝게 확장** (`web_layout*`, `Doc/JGOS_브라우저_HTML_CSS_추가할것.md`): 격자 전체, `@container`, `@import`, `@scope`, `@property`, 여러 장 배경과 마스크, 그라데이션, 목록 번호, `<details>`, 표 제목, 밑줄 모양, 계산 함수, 입력 칸과 버튼 모양 등. Chromium과 235칸 비교, 무작위 CSS 시험, QEMU 확인. 실제 PC는 미확인

@@ -21,6 +21,7 @@
 #include "AUDIO/hda.h"
 #include "NETWORK/e1000.h"
 #include "NETWORK/rtl8169.h"
+#include "NETPROTOCOL/if.h"
 #include "VBE.h"
 #include "Mouse.h"
 #include "FS/vfs.h"
@@ -550,7 +551,14 @@ static void DrawTaskbarContents( QWORD qwWindowID, BOOL bForce )
     else
     {
         char status[ 128 ];
-        const char* nic = e1000_isAvailable() ? "e1000" : ( rtl8169_isAvailable() ? "RTL8169" : "Wi-Fi Ready" );
+        char nic[ 32 ] = "Wi-Fi Ready";
+        netif_t* nif = netif_findbyname( "eth0" );      // the address shows that the network works, whatever the card is
+        if( nif != NULL )
+        {
+            const BYTE* ip = ( const BYTE* ) &nif->ip;
+            if( nif->ip != 0 ) sprintf( nic, "%d.%d.%d.%d", ip[ 0 ], ip[ 1 ], ip[ 2 ], ip[ 3 ] );
+            else strcpy( nic, "no address" );
+        }
         sprintf( status, "JG OS 64-bit  |  CPU: %d Cores  |  Audio: %s  |  NET: %s  |  Alt+Tab / Shift+Space",
                  GetOnlineProcessorCount(), HDA_IsAvailable() ? "HD Audio" : "OFF", nic );
         int maxC = ( tabsRightLimit - leftStart - 4 ) / FONT_ENGLISHWIDTH;
