@@ -71,43 +71,53 @@ static int in_list(const char* t, const char* list)
 typedef struct CHUNK { struct CHUNK* next; unsigned used, size; } CHUNK;
 typedef struct NAME { struct NAME* next; char s[1]; } NAME;
 
-typedef struct { u8 set; float v, p; } LEN;    /* v pixels + p percent; set 0 = auto */
+typedef struct { float lov, lop, hiv, hip; u8 lo, hi; } LIM;
+typedef struct { u8 set; float v, p; const LIM* m; } LEN;    /* v pixels + p percent; set 0 = auto; m: not less than lo and not more than hi, for min(100%, 600px) */
 
 enum { D_NONE, D_INLINE, D_BLOCK, D_IBLOCK, D_FLEX, D_IFLEX, D_GRID, D_TABLE, D_ROWGROUP, D_ROW, D_CELL, D_CONTENTS, D_LISTITEM };
 enum { P_STATIC, P_REL, P_ABS, P_FIXED };
 enum { A_START, A_CENTER, A_END, A_STRETCH, A_BETWEEN, A_AROUND, A_EVENLY, A_BASELINE, A_AUTO };
 enum { WS_NORMAL, WS_NOWRAP, WS_PRE, WS_PREWRAP, WS_PRELINE };
 
-typedef struct { int kind, angle, n, circle, repeat; float cx, cy; u32 c[12]; float at[12]; } GRAD;    /* kind 0 linear, 1 radial, 2 conic; cx, cy in percent */
+#define MAXSTOP 32
+typedef struct { int kind, n, circle, repeat, lab, size; float angle; u8 corner; u32 hint; LEN cx, cy, rx, ry, at[MAXSTOP]; u32 c[MAXSTOP]; } GRAD;     /* kind 0 linear, 1 radial, 2 conic; size 0 farthest-corner, 1 closest-side, 2 closest-corner, 3 farthest-side, 4 rx ry; lab: mixed as 1 oklab, 2 oklch; hint: "red, 20%, blue" */
+typedef struct { const char *img, *pos, *size, *rep, *clip, *orig, *px, *py, *blend; } BGV;       /* the lists as written */
+typedef struct BGL { struct BGL* next; GRAD* grad; const char* url; int img; LEN px, py, w, h; u8 fit, rx, ry, clip, orig, blend; } BGL;     /* one layer; rx, ry 0 repeat, 1 once, 2 round, 3 space; clip, orig 1 border, 2 padding, 3 content, 4 text */
 typedef struct { int x, y, blur, spread, inset; u32 col; } SHADOW;
 typedef struct VAR { struct VAR* next; const char* name; const char* val; } VAR;
 
-typedef struct {
+typedef struct STYLE {
     /* inherited */
     u32   color;
     float fs, lh;           /* lh < 0: factor of the font size, else pixels */
     struct FSET* font; const char* ff; short wght;     /* resolved fonts; family as written; weight */
-    u8    bold, italic, mono, align, ws, lstyle, transform, hidden, wbreak;
+    u8    bold, italic, mono, align, ws, lstyle, transform, hidden, wbreak, pixel, tal, lsin, capb, hyph, tabs, uofs, rtl, aleft, fsabs, tbal;      /* tal: text-align-last, 4 left; lsin: list marker inside; hyph 1: no hyphens; uofs: uoff is set */
+    float uoff; u32 accent; const char *lstr, *quotes;
+    float cqw, cqh, cqwi, cqhi;         /* size of the container around it, 0 = none: for itself, for what is inside */
     float lspace, wspace;
     u8    collapse; short bspx, bspy;   /* borders of tables */
     int   tsx, tsy, tsb; u32 tscol;     /* text-shadow */
     VAR*  vars;
     /* not inherited */
     u8    wfit;                         /* width: fit-content and the like */
-    u8    disp, pos, sticky, flt, clr, bbox, ovf, deco, valign, wrap, col, rev, ellipsis, fit, bgfit, bgrep, bgpos;
+    u8    disp, pos, sticky, flt, clr, bbox, ovf, deco, valign, wrap, col, rev, ellipsis, fit;
     u8    justify, aitems, aself, acontent, zset, jitems, jself, tfix;
     int   z, order;
-    LEN   w, h, minw, minh, maxw, maxh, mg[4], pd[4], off[4], basis, gapx, gapy, rad, tx, ty;
+    LEN   w, h, minw, minh, maxw, maxh, mg[4], pd[4], off[4], basis, gapx, gapy, rr[4], ry[4], tx, ty;     /* rr: round corners from the top left on, ry: their height if it differs */
     float bw[4], grow, shrink, opac, ratio;
     u32   bc[4], bg;
     u8    bs[4];
-    GRAD* grad;
-    const char *bgimg, *content, *gcols, *grows, *gareas, *garea, *gcol, *growp, *gauto;
+    BGV   bgv, mkv; BGL *bgl, *mkl, *bil;     /* background, mask, border-image */
+    const char *bimg, *bislice, *birep, *opos, *content, *gcols, *grows, *gareas, *garea, *gcol, *growp, *gauto, *gce, *gre, *gacols;
+    u8    gflow, igrid, jset, dstyle, dcolset, noapp, msc, fsnew, crs, mark;       /* dstyle, crs: 2 solid 3 dashed 4 dotted 5 double 6 wavy; mark: shape of a list marker */
+    u32 dcol, crc; float dthick, crw, fsraw, zm; struct STYLE* mk;        /* line of text-decoration, rule between columns, style of ::marker */
+    u8 ctype;    /* container-type: 1 inline-size, 2 size */
+    const char* cname;     /* grid-auto-flow: 1 column, 2 dense; inline-grid */
+    struct SUBG* sub;
     int   shy, shblur;      /* how far the shadows reach */
     SHADOW* sh; int nsh;
-    u8    radsq;            /* corners that stay square: 1 top left, 2 top right, 4 bottom right, 8 bottom left */
-    u8    blend, bgclip, clampn, cols, outs, adir, afill, apause;
-    LEN   colw, bpx, bpy, bsw, bsh;
+    u8    blend, bgclip, bgdirty, clampn, cols, outs, adir, afill, apause;
+    LEN   colw;
     const char *xform, *xorg, *filter, *clipp, *back, *aname, *aease, *creset, *cinc;
     const char *rot, *scl, *trl;
     float trd, trw; u8 trm; const char* trez;      /* transition: length, delay, 1 opacity 2 transform 4 colour 8 background */
@@ -118,7 +128,7 @@ typedef struct {
 typedef struct ATTR { struct ATTR* next; const char* name; const char* val; } ATTR;
 typedef struct TRANS { float op[2]; unsigned col[2], bg[2], t0; const char* xf[2]; unsigned char on, have; } TRANS;       /* a change of style on its way: from, to */
 typedef struct NODE NODE;
-typedef struct FRAG { struct FRAG* next; NODE* node; const char* s; int n, x, y, w, h, asc; float fx, fw, sp; u8 dots; } FRAG;     /* fx: part of a pixel right of x; fw: exact width; sp: added to every space (justify) */
+typedef struct FRAG { struct FRAG* next; NODE* node; const char* s; int n, x, y, w, h, asc; float fx, fw, sp; u8 dots, hyph; } FRAG;     /* fx: part of a pixel right of x; fw: exact width; sp: added to every space (justify) */
 
 struct NODE {
     NODE *parent, *first, *last, *next, *prev;
@@ -132,7 +142,7 @@ struct NODE {
     u8    hasBlock;         /* an inline element with a block inside is laid out as a block */
     u8    mgauto;
     u8    cells;            /* its children are table cells without a row (1); a table without rows and cells (2) */
-    int   ctl, img, bgi;    /* number + 1 */
+    int   ctl, img;    /* number + 1 */
     int   svg;              /* kept image of an svg or canvas; link: sheet number + 1 */
     int   scy, sch;         /* scroll position and height of the content (overflow: auto) */
     int   sa, sb;           /* selected part of a text */
@@ -145,6 +155,11 @@ struct NODE {
     u32   phc;              /* colour of the placeholder */
     int   index;            /* list item number; column of a table cell */
     int   colspan, rowspan;
+    int   bal, nlines;      /* text-wrap: balance makes the lines this much shorter; how many there are */
+    u8    skip;             /* so much of the text stands in ::first-letter */
+    int   capt, capb;       /* room above and below its border: captions, half of a legend */
+    int   coln, colw, colh; /* text in columns: how many, how far apart, how high */
+    int   cqw, cqh;         /* a container: size of the content that its queries were answered with */
     /* layout; x, y relative to the box lp that contains this one, ax, ay to the page */
     int   x, y, w, h, ax, ay;
     int   mg[4], pd[4], bd[4];
@@ -159,7 +174,9 @@ typedef struct COMP COMP;
 typedef struct { u8 kind, op; const char* a; const char* b; COMP* list; int n, m; } SIMPLE;
 struct COMP { COMP* left; char comb; int n; SIMPLE* s; COMP* alt; };
 typedef struct DECL { struct DECL* next; int prop; const char* name; const char* val; u8 imp; } DECL;
-typedef struct RULE { struct RULE* next; COMP* sel; DECL* decl; int spec, order; u8 pseudo; } RULE;
+typedef struct CQ { struct CQ* up; const char *name, *a, *e; } CQ;       /* @container */
+typedef struct PROP { struct PROP* next; const char *name, *val; u8 inh; } PROP;      /* @property */
+typedef struct RULE { struct RULE* next; const CQ* cq; COMP* sel; DECL* decl; int spec, order; u8 pseudo; } RULE;
 
 enum { C_TEXT, C_PASS, C_AREA, C_CHECK, C_RADIO, C_SELECT, C_SUBMIT, C_BUTTON, C_HIDDEN, C_RESET, C_RANGE, C_COLOR };
 typedef struct { u8 kind, on, disabled, set; NODE* node; int form, sel; const char* name; int caret, mark; char val[1024]; char* raw; u32 rawSum; } CTL;      /* mark..caret is selected; raw: see ctl_store() */
@@ -206,11 +223,12 @@ struct WL_PAGE {
     const char* target;             /* :target */
     const char* layers[MAXLAYER]; int nlayer, layer;
     int    wantSubmit;
+    CQ* cq; int hasZoom, hasLetter, hasCq, impDepth; PROP* props;
     KEYS*  keys; NODE* anim[MAXANIM]; int nanim, anmTicks; NODE* ended[32]; int nended;
     CHUNK* anm; CHUNK** am;         /* values of the current moment */
     unsigned now, layT, layMs;
     FRAME  frame[MAXFRAME]; int nframe, inner;
-    struct { const char* n; int v; } cnt[32]; int ncnt;     /* counters */
+    struct { const char* n; int v; } cnt[48]; int ncnt, cntBase;     /* counters */
 };
 
 /* ============================================================ memory and names */
@@ -710,9 +728,9 @@ static void parse_html(WL_PAGE* p, const char* h, int len, NODE* into)
             else if (in_list(tag, "dt dd")) { shut = "dt dd"; stop = "dl"; }
             else if (in_list(tag, "a") && !inSvg) { shut = "a"; stop = "table td th button"; }
             else if (in_list(tag, "button")) { shut = "button"; stop = "table"; }
-            else if (in_list(tag, "tr")) { shut = "tr td th"; stop = "table"; }
-            else if (in_list(tag, "td th")) { shut = "td th"; stop = "tr table"; }
-            else if (in_list(tag, "tbody thead tfoot")) { shut = "tbody thead tfoot tr td th"; stop = "table"; }
+            else if (in_list(tag, "tr")) { shut = "tr td th caption"; stop = "table"; }
+            else if (in_list(tag, "td th")) { shut = "td th caption"; stop = "tr table"; }
+            else if (in_list(tag, "tbody thead tfoot")) { shut = "tbody thead tfoot tr td th caption"; stop = "table"; }
             else if (in_list(tag, "option optgroup")) { shut = "option"; stop = "select"; }
             if (shut && shut[0] == 't') nre = 0;
             for (NODE* q = cur; shut && q && q != top && !in_list(q->tag, stop); q = q->parent)
@@ -834,7 +852,7 @@ static void ctl_setup(CTL* c)
     else if (ieq(t, "submit") || ieq(t, "image")) { c->kind = C_SUBMIT; if (!v) v = ieq(t, "image") ? "" : "Submit"; }
     else if (ieq(t, "button")) c->kind = C_BUTTON;
     else if (ieq(t, "reset")) { c->kind = C_RESET; if (!v) v = "Reset"; }
-    else if (ieq(t, "file")) { c->kind = C_BUTTON; v = "File"; }
+    else if (ieq(t, "file")) { c->kind = C_BUTTON; v = "No file chosen"; }
     else c->kind = C_TEXT;
     if (own && (c->kind == C_SELECT || (was == c->kind || (was <= C_PASS && c->kind <= C_PASS)))) return;
     c->set = 0;
@@ -859,6 +877,23 @@ static NODE* shown_option(WL_PAGE* p, NODE* n)
     return c && c->kind == C_SELECT && c->set && c->sel >= 0 ? option_at(n, c->sel) : 0;
 }
 
+/* The sheets that a sheet starts with are asked for like the others, but only used where they are named */
+static void imports_of(WL_PAGE* p, const char* s)
+{
+    const char* e = s + slen(s); char u[1200];
+    while ((s = css_skip(s, e)) < e && *s == '@')
+    {
+        const char *z = css_until(s, e, ";{"), *q; int i = 0;
+        if (starts(s, "@import") && (q = import_url(s + 7, z, u, sizeof(u))) && !(has_in(q, z, "print") && !has_in(q, z, "screen")))
+        {
+            while (i < p->nsheet && !(p->sheetUrl[i] && ieq(p->sheetUrl[i], u))) ++i;
+            if (i == p->nsheet && p->nsheet < MAXSHEET) p->sheetUrl[p->nsheet++] = pstr(&p->mem, u, slen(u));
+        }
+        else if (!starts(s, "@charset") && !starts(s, "@layer") && !starts(s, "@import")) break;
+        if (z < e && *z == '{') break;
+        s = z + 1;
+    }
+}
 /* Registers titles, style sheets and form controls */
 static void scan(WL_PAGE* p, NODE* n, int form)
 {
@@ -872,7 +907,7 @@ static void scan(WL_PAGE* p, NODE* n, int form)
     }
     if (tag_is(n, "base") && !p->base && attached(p, n)) p->base = attr_of(n, "href");
     const char *media = attr_of(n, "media"), *rel = attr_of(n, "rel"), *href = attr_of(n, "href");
-    if (tag_is(n, "style")) p->dirty = 2;       /* read in the order of the page by the next layout */
+    if (tag_is(n, "style")) { p->dirty = 2; if (n->text && find_i(n->text, "@import")) imports_of(p, n->text); if (n->first && n->first->text && find_i(n->first->text, "@import")) imports_of(p, n->first->text); }       /* read in the order of the page by the next layout */
     if (p->nsheet < MAXSHEET && !(n->svg && tag_is(n, "link")) && !(media && find_i(media, "print")))
     {
         if (tag_is(n, "link") && rel && href && href[0] && find_i(rel, "stylesheet") && !find_i(rel, "alternate")) { p->sheetUrl[p->nsheet++] = href; n->svg = p->nsheet; }
@@ -970,19 +1005,26 @@ void wl_sheet_set(WL_PAGE* p, int i, const char* css, unsigned len)
     const char* base = p->sheetUrl[i] ? p->sheetUrl[i] : "";
     unsigned cut = 0, cnt = 0, o = 0;
     for (unsigned k = 0; base[k] && base[k] != '?'; ++k) if (base[k] == '/') cut = k + 1;
-    for (unsigned k = 0; k + 4 < len; ++k) cnt += !memcmp(css + k, "url(", 4);
+    for (unsigned k = 0; k + 4 < len; ++k) cnt += !memcmp(css + k, "url(", 4) || css[k] == '@';
     char* d = (char*)pmem(p, len + cnt * cut + 1);
     if (!d) return;
     for (unsigned k = 0; k < len && css[k]; )
     {
-        if (k + 5 >= len || memcmp(css + k, "url(", 4)) { d[o++] = css[k++]; continue; }
-        memcpy(d + o, "url(", 4); o += 4; k += 4;
+        if (css[k] == '@' && k + 9 < len && ieqn(css + k, 7, "@import"))
+        {
+            memcpy(d + o, css + k, 7); o += 7; k += 7;
+            while (k < len && is_sp((u8)css[k])) d[o++] = css[k++];
+            if (k >= len || (css[k] != '"' && css[k] != '\'')) continue;
+        }
+        else if (k + 5 >= len || memcmp(css + k, "url(", 4)) { d[o++] = css[k++]; continue; }
+        else { memcpy(d + o, "url(", 4); o += 4; k += 4; }
         while (k < len && (is_sp((u8)css[k]) || css[k] == '"' || css[k] == '\'')) d[o++] = css[k++];
         int whole = k < len && (css[k] == '/' || css[k] == '#');
         for (unsigned z = k; z < len && z < k + 10 && css[z] != '/' && css[z] != '.'; ++z) if (css[z] == ':') whole = 1;
         if (!whole) { memcpy(d + o, base, cut); o += cut; }
     }
     p->sheetText[i] = d; p->dirty = 2;
+    imports_of(p, d);
 }
 
 int wl_image_next(WL_PAGE* p, char* out, int cap)

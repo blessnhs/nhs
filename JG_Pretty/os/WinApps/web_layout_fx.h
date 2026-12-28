@@ -2,7 +2,7 @@
  * clip-path, blending, opacity of an animation), animations, and pages inside a page. */
 
 /* ============================================================ groups */
-static int layered(const STYLE* s) { return s->xform || s->filter || s->clipp || s->blend || s->lop < 0.999f; }
+static int layered(const STYLE* s) { return s->xform || s->filter || s->clipp || s->mkv.img || s->blend || s->lop < 0.999f; }
 
 static void tree_box(const WL_PAGE* p, const NODE* n, int* b)
 {
@@ -216,6 +216,12 @@ static int paint_layer(PAINT* P, const PAINT* full, NODE* n, int depth)
     }
     if (s->filter) filter_px(p, k, w, h, s->filter, s->color);
     if (s->clipp) clip_px(k, w, h, s->clipp, (float)(n->ax - b[0]), (float)(n->ay - b[1]), (float)n->w, (float)n->h);
+    if (s->mkv.img)     /* only where the mask is */
+    {
+        DST box = {n->ax - b[0], n->ay - b[1], n->w, n->h}; u32* q = bg_pixels(P, s->mkl, 0, n, box, 0, 0, w, h, 1, 0);
+        for (int i = 0; q && i < w * h; ++i) if (q[i] >> 24 < 255) k[i] = lerp4(0, k[i], (q[i] >> 24) + (q[i] >> 31));
+        if (q) free(q);
+    }
     u32 op = (u32)(s->lop * 256 + 0.5f);
     for (int y = t; y < bt; ++y) for (int x = l; x < r; ++x)
     {
@@ -377,6 +383,7 @@ static int anim_node(WL_PAGE* p, NODE* n)
         }
         next:;
     }
+    if (s->bgdirty) { bg_make(&c); bg_slots(p, s); }
     return r;
 }
 /* Called with the time; 0 nothing changed, 1 has to be painted, 2 the layout changed as well */
