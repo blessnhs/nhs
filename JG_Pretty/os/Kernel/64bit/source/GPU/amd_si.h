@@ -208,5 +208,6 @@ BOOL  AMD_SI_App_Free(void* owner, DWORD addr);
 int   AMD_SI_App_Run(void* owner, DWORD va, DWORD ms);          /* 0: finished, 1: not possible, 2: hang, + draw << 4 */
 void  AMD_SI_App_Close(void* owner);
 BOOL  AMD_SI_App_Busy(void);
+void  AMD_SI_App_Allow(void);
 
 #endif /* _AMD_SI_H_ */

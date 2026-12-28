@@ -127,12 +127,13 @@ SHELLCOMMANDENTRY gs_vstCommandTable[] =
 /**
  *  콘솔 셸 태스크의 본문
  *
- *  기능   : 글자를 모으다가 Enter를 누르면 ExecuteCommand()로 실행한다. '`'를 누르거나 콘솔 창이 닫히면 끝난다
+ *  기능   : 글자를 모으다가 Enter를 누르면 ExecuteCommand()로 실행한다. 콘솔 창이 닫히면 끝난다.
+ *           글자 화면으로 시작했을 때는 '`'를 누르면 바탕화면을 시작한다
  *  입력   : 없음
  *  반환   : 없음
  *  콜스택 : 부트로더 → START → Main() → StartConsoleShell()
  *  호출하는 곳 : GUIConsoleShellTask()(주소를 넘김), Main()
- *  호출하는 함수 : GetConsoleManager(), printf(), GetCh(), GetCursor(), PrintStringXY(), SetCursor(), ExecuteCommand(), memset(), StartWindowManager()
+ *  호출하는 함수 : IsGraphicMode(), GetConsoleManager(), printf(), GetCh(), GetCursor(), PrintStringXY(), SetCursor(), ExecuteCommand(), memset(), StartWindowManager()
  */
 void StartConsoleShell( void )
 {
@@ -141,6 +142,7 @@ void StartConsoleShell( void )
     BYTE bKey;
     int iCursorX, iCursorY;
     CONSOLEMANAGER* pstConsoleManager;
+    BOOL bWindow = IsGraphicMode();     // 바탕화면의 콘솔 창에서 도는가
     
     // 콘솔을 관리하는 자료구조를 가져온다
     pstConsoleManager = GetConsoleManager();
@@ -159,7 +161,7 @@ void StartConsoleShell( void )
             break;
         }
         
-        if(  bKey == '`' )
+        if( bKey == '`' && bWindow == FALSE )
         {
             break;
         }
@@ -214,6 +216,8 @@ void StartConsoleShell( void )
         }
     }
 
+    // 콘솔 창이 닫힌 것이면 태스크만 끝낸다. 창 관리자를 또 시작하면 열려 있던 창이 모두 사라진다
+    if( bWindow == TRUE ) return;
 
     printf("Exist Console Shell");
 

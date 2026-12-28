@@ -282,6 +282,42 @@ static void put_reg(DWORD reg, DWORD v)
 }
 
 /**
+ *  끝나지 않은 셰이더가 어디서 멈췄는지 로그에 남기기
+ *
+ *  입력   : 없음
+ *  반환   : 없음
+ *  콜스택 : 부트로더 → START → Main() → StartConsoleShell() → ExecuteCommand() → [gs_vstCommandTable] AmdTestCmd() → AMD_SI_RunTest3D() → AMD_SI_3D_Start() → log_state() → log_waves()
+ *  호출하는 곳 : log_state()
+ *  호출하는 함수 : wr(), rd(), AMD_SI_TestLog()
+ */
+static void log_waves(void)
+{
+    DWORD n = 0;
+    for (DWORD u = 0; u < 32U; u++)         /* 2 engines, 2 arrays, up to 8 units */
+    {
+        // [비트] 비트 4 = 묶음, 비트 3 = 배열, 비트 2~0 = 계산 장치
+        wr(0x802CU, (u >> 4) << 16 | (u >> 3 & 1U) << 8 | (u & 7U));
+        for (DWORD w = 0; w < 40U; w++)     /* 4 x 10 programs in each */
+        {
+            // [비트] 비트 31~16 = 볼 값의 번호, 비트 13 = 돌고 있어도 읽기, 비트 5~4와 3~0 = 자리
+            DWORD at = 1U << 13 | (w / 10U) << 4 | w % 10U;
+            wr(0x8DE0U, 0x12U << 16 | at);  /* SQ_IND_INDEX: status */
+            DWORD status = rd(0x8DE4U);
+            // [비트] 비트 16 = 이 자리에 셰이더가 있다
+            if (status == 0xFFFFFFFFU || !(status & 1U << 16) || n++ >= 4U) continue;
+            wr(0x8DE0U, 0x18U << 16 | at); DWORD pc = rd(0x8DE4U);
+            wr(0x8DE0U, 0x1AU << 16 | at); DWORD code = rd(0x8DE4U);
+            wr(0x8DE0U, 0x17U << 16 | at); DWORD wait = rd(0x8DE4U);
+            AMD_SI_TestLog("  shader: unit and place, status", u << 8 | w, status);
+            AMD_SI_TestLog("    address, instruction", pc, code);
+            AMD_SI_TestLog("    waits for", wait, 0);
+        }
+    }
+    wr(0x802CU, 0xE0000000U);
+    AMD_SI_TestLog("  shaders not finished", n, 0);
+}
+
+/**
  *  카드의 상태를 로그에 남기기 (답이 없을 때)
  *
  *  입력   : what (const char*) - 무엇인가
@@ -293,6 +329,7 @@ static void put_reg(DWORD reg, DWORD v)
  */
 static void log_state(const char* what)
 {
+    log_waves();
     AMD_SI_TestLog(what, rd(0x8010U), rd(0x8008U));                         /* GRBM_STATUS, GRBM_STATUS2 */
     AMD_SI_TestLog("  engines 0, 1", rd(0x8014U), rd(0x8018U));
     AMD_SI_TestLog("  CP status, busy", rd(0x8680U), rd(0x867CU));
@@ -606,6 +643,58 @@ static BOOL start_cp(const DWORD* const code[4], const DWORD count[4])
     while (rd(SCRATCH_REG0) != 0xDEADBEEFU && GetTickCount() - t0 < 500ULL) ;
     AMD_SI_TestLog("1 command processor: answer, ring read", rd(SCRATCH_REG0), rd(AMD_SI_CP_RB0_RPTR));
     return rd(SCRATCH_REG0) == 0xDEADBEEFU;
+}
+
+/**
+ *  그리기 레지스터 하나의 기본값
+ *
+ *  입력   : r (DWORD) - 레지스터 위치 (0x28000~0x28E37)
+ *  반환   : DWORD - 기본값. 대부분 0이다
+ *  콜스택 : 부트로더 → START → Main() → StartConsoleShell() → ExecuteCommand() → [gs_vstCommandTable] AmdTestCmd() → AMD_SI_RunTest3D() → AMD_SI_3D_Start() → clear_state() → default_value()
+ *  호출하는 곳 : clear_state()
+ */
+static DWORD default_value(DWORD r)
+{
+    static const REGVAL other[] = {
+        { 0x28034, 0x40004000U }, { 0x2820C, 0xFFFF }, { 0x28230, 0xAA99AAAAU }, { 0x28238, 0xFFFFFFFFU }, { 0x2823C, 0xFFFFFFFFU },
+        { 0x28350, 0x2A00126AU }, { 0x28400, 0xFFFFFFFFU }, { 0x286D8, 2 }, { 0x28810, 0x90000 }, { 0x28814, 4 },
+        { 0x28A54, 0x100 }, { 0x28A58, 0x80 }, { 0x28A5C, 2 }, { 0x28AA8, 0xFF }, { 0x28BDC, 0x1000 }, { 0x28BE4, 5 },
+        { 0x28BE8, 0x3F800000U }, { 0x28BEC, 0x3F800000U }, { 0x28BF0, 0x3F800000U }, { 0x28BF4, 0x3F800000U },
+        { 0x28C38, 0xFFFFFFFFU }, { 0x28C3C, 0xFFFFFFFFU }, { 0x28C58, 0xE }, { 0x28C5C, 0x10 },
+    };
+    for (DWORD i = 0; i < sizeof(other) / sizeof(other[0]); i++) if (other[i].reg == r) return other[i].value;
+    // [비트] 비트 2 = 왼쪽 위(0)와 오른쪽 아래(1)가 번갈아 나온다. 16384 x 16384 = 자르지 않는다
+    if (r == 0x28204U || r == 0x28240U || (r >= 0x28250U && r <= 0x282CCU && !(r & 4U))) return 0x80000000U;
+    if (r == 0x28208U || r == 0x28244U || (r >= 0x28210U && r <= 0x2822CU && (r & 4U)) || (r >= 0x28250U && r <= 0x282CCU)) return 0x40004000U;
+    if (r >= 0x282D0U && r <= 0x2834CU && (r & 4U)) return 0x3F800000U;     /* depth from 0.0 to 1.0 */
+    return 0;
+}
+
+/**
+ *  그리기 레지스터를 모두 기본값으로 채우기
+ *
+ *  기능   : 전원을 켠 뒤 이 레지스터들에는 아무 값이나 들어 있다. set_state()가 쓰지 않는 것(750개쯤)이 남아 있으면
+ *           셰이더가 끝나지 않을 수 있어, 명령 처리기에 기본값을 알려 주고 그 값으로 되돌리게 한다
+ *  입력   : 없음
+ *  반환   : 없음
+ *  콜스택 : 부트로더 → START → Main() → StartConsoleShell() → ExecuteCommand() → [gs_vstCommandTable] AmdTestCmd() → AMD_SI_RunTest3D() → AMD_SI_3D_Start() → clear_state()
+ *  호출하는 곳 : AMD_SI_3D_Start()
+ *  호출하는 함수 : put3(), put(), default_value()
+ */
+static void clear_state(void)
+{
+    static const WORD part[][2] = { { 0x000, 212 }, { 0x360, 272 }, { 0x7D4, 6 }, { 0x800, 157 }, { 0xA84, 1 }, { 0xA8C, 1 }, { 0xA94, 233 } };
+    // [비트] 비트 31~28 = 2: 기본값 목록의 시작, 3: 끝
+    put3(0x4A, 1); put(2U << 28);                                           /* PREAMBLE_CNTL */
+    put3(0x28, 2); put(0x80000000U); put(0x80000000U);                      /* CONTEXT_CONTROL */
+    for (DWORD i = 0; i < sizeof(part) / sizeof(part[0]); i++)
+    {
+        DWORD first = 0x28000U + part[i][0], n = part[i][1];
+        put3(AMD_SI_IT_SET_CONTEXT_REG, n + 1U); put(R_CONTEXT(first));
+        for (DWORD k = 0; k < n; k++) put(default_value(first + k * 4U));
+    }
+    put3(0x4A, 1); put(3U << 28);
+    put3(0x12, 1); put(0);                                                  /* CLEAR_STATE */
 }
 
 /* ---- drawing ---- */
@@ -1168,6 +1257,7 @@ BOOL AMD_SI_3D_Start(BOOL test, BOOL speed)
     const DWORD* code[4];
     DWORD count[4];
     BOOL ok = FALSE, files = TRUE;
+    int attempt = 1;
 
     if (gs_running) return FALSE;
     gs_area = AMD_SI_TestOpen(&gs_mc);
@@ -1200,6 +1290,7 @@ BOOL AMD_SI_3D_Start(BOOL test, BOOL speed)
         return FALSE;
     }
 
+again:
     for (DWORD i = 0; i < G_RING_DW; i++) mem(G_RING)[i] = 0x80000000U;
     for (DWORD i = 0; i < 0x20000U / 4U; i++) mem(G_RLC)[i] = 0;
     *mem(G_FENCE) = 0;
@@ -1214,12 +1305,23 @@ BOOL AMD_SI_3D_Start(BOOL test, BOOL speed)
     AMD_SI_TestLog("RLC started: control, status", rd(0xC300U), rd(0xC34CU));
     if (start_cp(code, count))
     {
+        clear_state();
         int ms = run(0x68190301U);
         AMD_SI_TestLog("2 number in memory: ms, ring read", (DWORD)ms, rd(AMD_SI_CP_RB0_RPTR));
         if (ms < 0) log_state("  no answer. GRBM status 1, 2");
         else ok = !test || (draw_tests(speed) && pc_test());
     }
     else log_state("  no answer. GRBM status 1, 2");
+    if (!ok && attempt < 3)
+    {
+        /* what hangs once may work after a reset of the 3D part */
+        halt();
+        wr(0xC300U, 0);
+        wait_ms(5);
+        reset(RESET_CP | RESET_GFX);
+        AMD_SI_TestLog("tried again after a reset: attempt, status", (DWORD)++attempt, rd(AMD_SI_GRBM_STATUS));
+        goto again;
+    }
     if (test) AMD_SI_TestLog(ok ? "3D RESULT: OK, status" : "3D RESULT: FAILED, status", rd(AMD_SI_GRBM_STATUS), rd(0x8008U));
     for (int i = 0; i < 4; i++) FreeMemory(file[i]);
     if (!ok) stop();
@@ -1291,6 +1393,7 @@ BOOL AMD_SI_RunTest3D(void)
     if (ok)
     {
         ok = AMD_SI_3D_Flag(&yes);
+        if (ok) AMD_SI_App_Allow();
         AMD_SI_TestLog(ok ? "Direct3D programs may use the card from now on" : "WinApps/Drivers/amd3d_ok.txt could not be written", (DWORD)ok, 0);
     }
     return ok;

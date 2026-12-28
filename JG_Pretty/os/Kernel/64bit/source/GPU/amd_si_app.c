@@ -37,6 +37,7 @@ typedef struct APPUSER { struct APPUSER* next; void* owner; } APPUSER;
 
 static MUTEX    gs_lock;
 static BOOL     gs_lockReady, gs_dead, gs_tested;
+static BOOL     gs_off;                 /* did not start, the card is free. "amdtest 3d" may allow it again */
 static APPMEM   *gs_pcMem, *gs_cardMem; /* sorted by at */
 static APPUSER* gs_users;
 
@@ -67,6 +68,15 @@ BOOL AMD_SI_App_IsUser(void* owner)
  *  호출하는 곳 : AMD_SI_RunTest3D(), AMD_SI_RunTest()
  */
 BOOL AMD_SI_App_Busy(void) { return gs_users != NULL || gs_dead; }
+/**
+ *  시작하지 못해 꺼 둔 카드를 다시 쓰게 하기
+ *
+ *  입력   : 없음
+ *  반환   : 없음
+ *  콜스택 : 부트로더 → START → Main() → StartConsoleShell() → ExecuteCommand() → [gs_vstCommandTable] AmdTestCmd() → AMD_SI_RunTest3D() → AMD_SI_App_Allow()
+ *  호출하는 곳 : AMD_SI_RunTest3D()
+ */
+void AMD_SI_App_Allow(void) { gs_off = FALSE; }
 
 /**
  *  카드의 3D 부분 켜기. 부팅 뒤 처음이면 시험 그림부터 그려 확인한다
@@ -92,10 +102,12 @@ static BOOL app_start(void)
     AMD_SI_TestQuiet(gs_tested ? 2 : 1);
     if (!gs_tested) AMD_SI_3D_Flag(&no);
     BOOL ok = AMD_SI_3D_Start(!gs_tested, FALSE);
-    if (ok && !gs_tested) { gs_tested = TRUE; AMD_SI_3D_Flag(&yes); }
+    /* the file only had to be away in case the PC stops. It goes on, so the next start of the PC may try again */
+    if (!gs_tested) AMD_SI_3D_Flag(&yes);
+    if (ok) gs_tested = TRUE;
     AMD_SI_TestQuiet(0);
     DebugLog_Write("AMDSI", ok ? "S7 open: the card draws for programs" : "S7 the 3D part does not start, the processor draws");
-    if (!ok) gs_dead = TRUE;
+    if (!ok) gs_off = TRUE;
     return ok;
 }
 
@@ -111,7 +123,7 @@ static BOOL app_start(void)
 int AMD_SI_App_Open(void* owner)
 {
     APPUSER* u;
-    if (!AMD_SI_GetState()->initialized || gs_dead) return 0;
+    if (!AMD_SI_GetState()->initialized || gs_dead || gs_off) return 0;
     if (!gs_lockReady) { InitializeMutex(&gs_lock); gs_lockReady = TRUE; }
     Lock(&gs_lock);
     for (u = gs_users; u && u->owner != owner; u = u->next) ;
