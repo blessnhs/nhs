@@ -99,9 +99,22 @@ static DWORD          gs_hdaOutStreamOff = 0x80;
 static BOOL           gs_hdaReady = FALSE;
 static HDA_BDL_ENTRY* gs_hdaBDL = NULL;
 static BYTE*          gs_hdaRing = NULL;
-static DWORD          gs_hdaWritePos = 0;   // Byte offset in [0 .. HDA_RING_BYTES-4]
-static DWORD          gs_hdaLastLpib = 0;   // Last observed hardware LPIB
 static BOOL           gs_hdaStreaming = FALSE;
+
+// 소리를 내는 프로그램마다 고리를 하나씩 따로 가진다. 카드가 읽는 고리(gs_hdaRing)에는 모두 더한 값을 쓴다.
+// 하나만 쓰면 두 프로그램의 소리 조각이 번갈아 이어져서 둘 다 깨진다.
+// 위치는 처음부터 센 바이트 수이고, 고리 안의 자리는 HDA_RING_BYTES로 나눈 나머지다.
+#define HDA_MAX_SOURCES     8
+#define HDA_LEAD_BYTES      23040U  // 120ms ahead of the read cursor when a source starts (reduces PPSSPP stutter)
+typedef struct {
+    const void* owner;      // 누구의 소리인가 (비교만 한다)
+    BYTE*       ring;       // 처음 쓸 때 받는다
+    QWORD       write;      // 다음에 쓸 위치
+    BOOL        active;
+} HDA_SOURCE;
+static HDA_SOURCE     gs_hdaSrc[HDA_MAX_SOURCES];
+static QWORD          gs_hdaPlayed = 0;     // 카드가 읽은 위치
+static QWORD          gs_hdaPlayedMs = 0;   // 그 위치를 읽은 때
 static DWORD          gs_hdaFramesPlayed = 0;
 static MUTEX          gs_hdaMutex;
 static char           gs_hdaInfo[64] = "Not detected";
@@ -131,6 +144,23 @@ static int hda_volume_gain256(void)
 }
 
 /**
+ *  모든 고리를 조용하게 만들기. 쓰는 위치는 그대로 둔다 (gs_hdaMutex를 잡고 부른다)
+ *
+ *  입력   : 없음
+ *  반환   : 없음
+ *  콜스택 : Win32 앱 → [gs_vWin32Exports] w32_JG_SetAudioVolume() → HDA_SetMute() → hda_clear_rings()
+ *  호출하는 곳 : HDA_SetVolume(), HDA_SetMute(), hda_activate(), hda_advance()
+ *  호출하는 함수 : memset()
+ */
+static void hda_clear_rings(void)
+{
+    memset(gs_hdaRing, 0, HDA_RING_BYTES);
+    for (int i = 0; i < HDA_MAX_SOURCES; i++)
+        if (gs_hdaSrc[i].ring) memset(gs_hdaSrc[i].ring, 0, HDA_RING_BYTES);
+    __asm__ __volatile__("sfence" ::: "memory");
+}
+
+/**
  *  음량 정하기
  *
  *  입력   : pct (int) - 음량 (0~100)
@@ -138,7 +168,7 @@ static int hda_volume_gain256(void)
  *  콜스택 : Win32 앱 → [gs_vWin32Exports] w32_JG_SetAudioVolume() → HDA_SetVolume()
  *           또는 부트로더 → START → Main() → StartWindowManager() → (태스크) ApplicationPanelGUITask() → ProcessApplicationPanelWindowEvent() → HDA_SetVolume()
  *  호출하는 곳 : OpMedia(), ProcessApplicationPanelWindowEvent(), MoveSlider(), Apply(), w32_JG_SetAudioVolume()
- *  호출하는 함수 : Lock(), memset(), Unlock()
+ *  호출하는 함수 : Lock(), hda_clear_rings(), Unlock()
  */
 void HDA_SetVolume(int pct)
 {
@@ -149,8 +179,7 @@ void HDA_SetVolume(int pct)
     if (pct == 0 && gs_hdaReady && gs_hdaRing)
     {
         Lock(&gs_hdaMutex);
-        memset(gs_hdaRing, 0, HDA_RING_BYTES);
-        __asm__ __volatile__("sfence" ::: "memory");
+        hda_clear_rings();
         Unlock(&gs_hdaMutex);
     }
 }
@@ -177,7 +206,7 @@ int HDA_GetVolume(void)
  *  콜스택 : Win32 앱 → [gs_vWin32Exports] w32_JG_SetAudioVolume() → HDA_SetMute()
  *           또는 부트로더 → START → Main() → StartWindowManager() → (태스크) ApplicationPanelGUITask() → ProcessApplicationPanelWindowEvent() → HDA_SetMute()
  *  호출하는 곳 : OpMedia(), ProcessApplicationPanelWindowEvent(), Click(), Apply(), w32_JG_SetAudioVolume()
- *  호출하는 함수 : Lock(), memset(), Unlock()
+ *  호출하는 함수 : Lock(), hda_clear_rings(), Unlock()
  */
 void HDA_SetMute(BOOL mute)
 {
@@ -185,8 +214,7 @@ void HDA_SetMute(BOOL mute)
     if (gs_hdaMuted && gs_hdaReady && gs_hdaRing)
     {
         Lock(&gs_hdaMutex);
-        memset(gs_hdaRing, 0, HDA_RING_BYTES);
-        __asm__ __volatile__("sfence" ::: "memory");
+        hda_clear_rings();
         Unlock(&gs_hdaMutex);
     }
 }
@@ -740,7 +768,7 @@ static void hda_prepare_stream(void)
  *  반환   : 없음
  *  콜스택 : 부트로더 → START → Main() → … → UserSettings_Load() → Apply() → HDA_SelectOutput() → hda_choose() → hda_activate()
  *  호출하는 곳 : hda_choose()
- *  호출하는 함수 : Lock(), hda_wr8(), memset(), hda_prepare_stream(), memcpy(), Unlock(), DebugLog_Write()
+ *  호출하는 함수 : Lock(), hda_wr8(), hda_clear_rings(), hda_prepare_stream(), memcpy(), Unlock(), DebugLog_Write()
  */
 static void hda_activate(int index)
 {
@@ -751,9 +779,9 @@ static void hda_activate(int index)
         hda_wr8(gs_hdaOutStreamOff + HDA_SD_CTL, 0x00);
     gs_hdaMmio         = out->mmio;
     gs_hdaOutStreamOff = out->streamOff;
-    memset(gs_hdaRing, 0, HDA_RING_BYTES);
-    gs_hdaWritePos = 0;
-    gs_hdaLastLpib = 0;
+    hda_clear_rings();
+    for (int i = 0; i < HDA_MAX_SOURCES; i++) gs_hdaSrc[i].active = FALSE;
+    gs_hdaPlayed = 0;
     gs_hdaStreaming = FALSE;
     hda_prepare_stream();
     memcpy(gs_hdaInfo, out->info, sizeof(gs_hdaInfo));
@@ -1092,56 +1120,124 @@ DWORD HDA_GetFramesPlayed(void)
 /**
  *  고리의 한 부분을 조용하게 만들기 (끝에 닿으면 처음으로 돌아간다)
  *
- *  입력   : startByte (DWORD) - 시작 위치
- *           countBytes (DWORD) - 바이트 수
+ *  입력   : ring (BYTE*) - 고리
+ *           at (QWORD) - 시작 위치 (처음부터 센 바이트)
+ *           countBytes (DWORD) - 바이트 수 (고리보다 작다)
  *  반환   : 없음
- *  콜스택 : 부트로더 → START → Main() → StartWindowManager() → HDA_WatchdogTick() → hda_zero_ring_span()
- *           또는 Win32 앱 → [gs_vDSBufVtbl] dsb_Play() → HDA_PlayPCM() → hda_zero_ring_span()
- *  호출하는 곳 : HDA_WatchdogTick(), HDA_PlayPCM()
+ *  콜스택 : 부트로더 → START → Main() → StartWindowManager() → HDA_WatchdogTick() → hda_advance() → hda_zero_ring_span()
+ *  호출하는 곳 : hda_advance()
  *  호출하는 함수 : memset()
  */
-static void hda_zero_ring_span(DWORD startByte, DWORD countBytes)
+static void hda_zero_ring_span(BYTE* ring, QWORD at, DWORD countBytes)
 {
-    if (!gs_hdaRing || countBytes == 0) return;
-    if (countBytes >= HDA_RING_BYTES)
-    {
-        memset(gs_hdaRing, 0, HDA_RING_BYTES);
-        return;
-    }
-    startByte %= HDA_RING_BYTES;
-    DWORD first = HDA_RING_BYTES - startByte;
-    if (first >= countBytes)
-    {
-        memset(gs_hdaRing + startByte, 0, countBytes);
-    }
-    else
-    {
-        memset(gs_hdaRing + startByte, 0, first);
-        memset(gs_hdaRing, 0, countBytes - first);
-    }
+    DWORD start = (DWORD)(at % HDA_RING_BYTES);
+    DWORD first = HDA_RING_BYTES - start;
+    if (first > countBytes) first = countBytes;
+    memset(ring + start, 0, first);
+    memset(ring, 0, countBytes - first);
 }
 
 /**
- *  소리 바로 멈추기 (고리를 비운다. 컨트롤러는 계속 돈다)
+ *  카드가 읽은 만큼 앞으로 가기 (gs_hdaMutex를 잡고 부른다)
  *
+ *  기능   : 이미 나간 소리를 모든 고리에서 지우고, 다 나간 프로그램의 자리를 비운다
+ *           고리 한 바퀴(약 1.36초) 가까이 부르지 않았으면 얼마나 갔는지 알 수 없으므로 처음부터 다시 시작한다
  *  입력   : 없음
+ *  반환   : 없음
+ *  콜스택 : Win32 앱 → [gs_vDXExports] w32_waveOutWrite() → HDA_PlayPCM() → hda_advance()
+ *           또는 부트로더 → START → Main() → StartWindowManager() → HDA_WatchdogTick() → hda_advance()
+ *  호출하는 곳 : HDA_Stop(), HDA_WatchdogTick(), HDA_PlayPCM()
+ *  호출하는 함수 : GetTickCount(), hda_rd8(), hda_rd32(), hda_clear_rings(), hda_zero_ring_span()
+ */
+static void hda_advance(void)
+{
+    DWORD sd = gs_hdaOutStreamOff;
+    int i;
+    BOOL any = FALSE;
+    QWORD now = GetTickCount();
+    // [비트] 비트 1 = 실행 중
+    BOOL running = ((hda_rd8(sd + HDA_SD_CTL) & 0x02) != 0);
+    // [비트] 4의 배수로 내린다 (표본 하나가 4바이트)
+    DWORD lpib = running ? ((hda_rd32(sd + HDA_SD_LPIB) % HDA_RING_BYTES) & ~3U) : 0U;
+
+    if (!running || !gs_hdaStreaming || now - gs_hdaPlayedMs > 1200ULL)
+    {
+        hda_clear_rings();
+        for (i = 0; i < HDA_MAX_SOURCES; i++) gs_hdaSrc[i].active = FALSE;
+        gs_hdaPlayed = lpib;
+        gs_hdaPlayedMs = now;
+        gs_hdaStreaming = FALSE;
+        return;
+    }
+    DWORD moved = (lpib + HDA_RING_BYTES - (DWORD)(gs_hdaPlayed % HDA_RING_BYTES)) % HDA_RING_BYTES;
+    gs_hdaPlayedMs = now;
+    if (moved > HDA_RING_BYTES - 4096U) return;     // the position went back a little: not a whole round
+    hda_zero_ring_span(gs_hdaRing, gs_hdaPlayed, moved);
+    for (i = 0; i < HDA_MAX_SOURCES; i++)
+    {
+        HDA_SOURCE* src = &gs_hdaSrc[i];
+        if (!src->active) continue;
+        hda_zero_ring_span(src->ring, gs_hdaPlayed, moved);
+        if (src->write <= gs_hdaPlayed + moved) src->active = FALSE;
+        else any = TRUE;
+    }
+    gs_hdaPlayed += moved;
+    if (!any) gs_hdaStreaming = FALSE;
+    __asm__ __volatile__("sfence" ::: "memory");
+}
+
+/**
+ *  모든 프로그램의 소리를 더해 카드가 읽는 고리에 쓰기 (gs_hdaMutex를 잡고 부른다)
+ *
+ *  입력   : at (QWORD) - 시작 위치 (처음부터 센 바이트, 4의 배수)
+ *           countBytes (DWORD) - 바이트 수
+ *  반환   : 없음
+ *  콜스택 : Win32 앱 → [gs_vDXExports] w32_waveOutWrite() → HDA_PlayPCM() → hda_mix()
+ *  호출하는 곳 : HDA_Stop(), HDA_PlayPCM()
+ */
+static void hda_mix(QWORD at, DWORD countBytes)
+{
+    const short* in[HDA_MAX_SOURCES];
+    short* out = (short*)gs_hdaRing;
+    int n = 0, i;
+    for (i = 0; i < HDA_MAX_SOURCES; i++)
+        if (gs_hdaSrc[i].active) in[n++] = (const short*)gs_hdaSrc[i].ring;
+    // [비트] 2비트를 내려 표본 번호로 바꾸고, 고리 안의 자리만 남긴다
+    DWORD f = (DWORD)(at >> 2) & (HDA_RING_FRAMES - 1U);
+    for (DWORD k = countBytes >> 2; k; k--)
+    {
+        int l = 0, r = 0;
+        for (i = 0; i < n; i++) { l += in[i][f * 2]; r += in[i][f * 2 + 1]; }
+        out[f * 2]     = (short)(l > 32767 ? 32767 : l < -32768 ? -32768 : l);
+        out[f * 2 + 1] = (short)(r > 32767 ? 32767 : r < -32768 ? -32768 : r);
+        // [비트] 고리의 끝에 닿으면 처음으로 돌아간다
+        f = (f + 1U) & (HDA_RING_FRAMES - 1U);
+    }
+    __asm__ __volatile__("sfence" ::: "memory");
+}
+
+/**
+ *  한 프로그램의 소리 바로 멈추기 (다른 프로그램의 소리와 컨트롤러는 계속 돈다)
+ *
+ *  입력   : owner (const void*) - HDA_PlayPCM()에 준 것과 같은 값
  *  반환   : 없음
  *  콜스택 : Win32 앱 → [gs_vDXExports] w32_waveOutReset() → HDA_Stop()
  *  호출하는 곳 : w32_waveOutReset(), w32_waveOutClose()
- *  호출하는 함수 : Lock(), memset(), hda_rd32(), Unlock()
+ *  호출하는 함수 : Lock(), hda_advance(), memset(), hda_mix(), Unlock()
  */
-void HDA_Stop(void)
+void HDA_Stop(const void* owner)
 {
     if (!gs_hdaReady || !gs_hdaRing) return;
     Lock(&gs_hdaMutex);
-    memset(gs_hdaRing, 0, HDA_RING_BYTES);
-    __asm__ __volatile__("sfence" ::: "memory");
-    DWORD sd = gs_hdaOutStreamOff;
-    // [비트] 4의 배수로 내린다 (표본 하나가 4바이트)
-    DWORD lpib = (hda_rd32(sd + HDA_SD_LPIB) % HDA_RING_BYTES) & ~3U;
-    gs_hdaLastLpib = lpib;
-    gs_hdaWritePos = (lpib + 7680U) % HDA_RING_BYTES;
-    gs_hdaStreaming = FALSE;
+    hda_advance();
+    for (int i = 0; i < HDA_MAX_SOURCES; i++)
+    {
+        HDA_SOURCE* src = &gs_hdaSrc[i];
+        if (!src->active || src->owner != owner) continue;
+        memset(src->ring, 0, HDA_RING_BYTES);
+        src->active = FALSE;
+        hda_mix(gs_hdaPlayed, (DWORD)(src->write - gs_hdaPlayed));
+    }
     Unlock(&gs_hdaMutex);
 }
 
@@ -1152,7 +1248,7 @@ void HDA_Stop(void)
  *  반환   : 없음
  *  콜스택 : 부트로더 → START → Main() → StartWindowManager() → HDA_WatchdogTick()
  *  호출하는 곳 : StartWindowManager()
- *  호출하는 함수 : GetTickCount(), Lock(), Unlock(), hda_rd8(), hda_rd32(), hda_zero_ring_span(), memset()
+ *  호출하는 함수 : GetTickCount(), Lock(), hda_advance(), Unlock()
  */
 void HDA_WatchdogTick(void)
 {
@@ -1163,40 +1259,49 @@ void HDA_WatchdogTick(void)
     gs_lastWatchdogMs = now;
 
     Lock(&gs_hdaMutex);
-    if (!gs_hdaStreaming) { Unlock(&gs_hdaMutex); return; }
-    DWORD sd = gs_hdaOutStreamOff;
-    // [비트] 비트 1 = 실행 중
-    BOOL running = ((hda_rd8(sd + HDA_SD_CTL) & 0x02) != 0);
-    if (!running)
-    {
-        gs_hdaStreaming = FALSE;
-        Unlock(&gs_hdaMutex);
-        return;
-    }
-    // [비트] 4의 배수로 내린다
-    DWORD lpib = (hda_rd32(sd + HDA_SD_LPIB) % HDA_RING_BYTES) & ~3U;
-    DWORD played = (lpib + HDA_RING_BYTES - gs_hdaLastLpib) % HDA_RING_BYTES;
-    if (played > 0 && played < HDA_RING_BYTES)
-        hda_zero_ring_span(gs_hdaLastLpib, played);
-    gs_hdaLastLpib = lpib;
-
-    DWORD queued = (gs_hdaWritePos + HDA_RING_BYTES - lpib) % HDA_RING_BYTES;
-    /* If hardware read cursor caught/passed gs_hdaWritePos (no new PCM fed), silence ring cleanly */
-    if (queued == 0 || queued > (HDA_RING_BYTES - 16384U))
-    {
-        memset(gs_hdaRing, 0, HDA_RING_BYTES);
-        gs_hdaStreaming = FALSE;
-    }
-    __asm__ __volatile__("sfence" ::: "memory");
+    if (gs_hdaStreaming) hda_advance();
     Unlock(&gs_hdaMutex);
+}
+
+/**
+ *  프로그램의 고리 찾기. 없으면 빈자리를 준다 (gs_hdaMutex를 잡고 부른다)
+ *
+ *  입력   : owner (const void*) - 누구의 소리인가
+ *  반환   : HDA_SOURCE* - 자리. 빈자리나 메모리가 없으면 NULL
+ *  콜스택 : Win32 앱 → [gs_vDXExports] w32_waveOutWrite() → HDA_PlayPCM() → hda_source()
+ *  호출하는 곳 : HDA_PlayPCM()
+ *  호출하는 함수 : AllocateMemory(), memset()
+ */
+static HDA_SOURCE* hda_source(const void* owner)
+{
+    HDA_SOURCE* spare = NULL;
+    for (int i = 0; i < HDA_MAX_SOURCES; i++)
+    {
+        HDA_SOURCE* src = &gs_hdaSrc[i];
+        if (src->active) { if (src->owner == owner) return src; }
+        else if (!spare || (!spare->ring && src->ring)) spare = src;
+    }
+    if (!spare) return NULL;
+    if (!spare->ring)
+    {
+        spare->ring = (BYTE*)AllocateMemory(HDA_RING_BYTES);
+        if (!spare->ring) return NULL;
+        memset(spare->ring, 0, HDA_RING_BYTES);
+    }
+    spare->owner = owner;
+    spare->write = 0;       // before the read cursor: HDA_PlayPCM() places it
+    spare->active = TRUE;
+    return spare;
 }
 
 /**
  *  소리 내기
  *
- *  기능   : 48kHz로 바꾸고(두 표본 사이를 이어 계산) 음량을 곱해 고리의 쓰는 위치에 넣는다
+ *  기능   : 48kHz로 바꾸고(두 표본 사이를 이어 계산) 음량을 곱해 그 프로그램의 고리에 이어 넣은 뒤,
+ *           다른 프로그램의 소리와 더해 카드가 읽는 고리에 쓴다
  *           고리가 거의 찼으면 넣지 않고 돌아온다 (소리가 밀리지 않게)
- *  입력   : pcmData (const void*) - 소리 데이터
+ *  입력   : owner (const void*) - 누구의 소리인가. 같은 값끼리는 이어지고, 다른 값끼리는 섞인다
+ *           pcmData (const void*) - 소리 데이터
  *           byteLen (DWORD) - 바이트 수
  *           sampleRate (DWORD) - 1초의 표본 수 (Hz)
  *           channels (WORD) - 채널 수 (1 = 모노, 2 = 스테레오)
@@ -1205,9 +1310,9 @@ void HDA_WatchdogTick(void)
  *  콜스택 : Win32 앱 → [gs_vDSBufVtbl] dsb_Play() → HDA_PlayPCM()
  *           또는 부트로더 → START → Main() → StartWindowManager() → (태스크) ApplicationPanelGUITask() → Notify_Process() → PlayPing() → HDA_PlayTone() → HDA_PlayPCM()
  *  호출하는 곳 : HDA_PlayTone(), dsb_Play(), w32_waveOutWrite(), play_chunk()
- *  호출하는 함수 : Lock(), hda_rd8(), hda_rd32(), memset(), hda_zero_ring_span(), Unlock(), hda_volume_gain256(), hda_wr8()
+ *  호출하는 함수 : Lock(), hda_advance(), hda_source(), hda_volume_gain256(), hda_mix(), hda_wr8(), Unlock()
  */
-BOOL HDA_PlayPCM(const void* pcmData, DWORD byteLen, DWORD sampleRate, WORD channels, WORD bitsPerSample)
+BOOL HDA_PlayPCM(const void* owner, const void* pcmData, DWORD byteLen, DWORD sampleRate, WORD channels, WORD bitsPerSample)
 {
     if (!gs_hdaReady || !gs_hdaRing || !pcmData || byteLen == 0)
         return FALSE;
@@ -1227,47 +1332,28 @@ BOOL HDA_PlayPCM(const void* pcmData, DWORD byteLen, DWORD sampleRate, WORD chan
     DWORD outBytes = outFrames * 4U;
 
     Lock(&gs_hdaMutex);
-    DWORD sd = gs_hdaOutStreamOff;
-    // [비트] 비트 1 = 실행 중
-    BOOL running = ((hda_rd8(sd + HDA_SD_CTL) & 0x02) != 0);
-    // [비트] 4의 배수로 내린 읽는 위치
-    DWORD lpib = running ? ((hda_rd32(sd + HDA_SD_LPIB) % HDA_RING_BYTES) & ~3U) : 0U;
-
-    if (!running)
+    hda_advance();
+    HDA_SOURCE* src = hda_source(owner);
+    if (!src)
     {
-        memset(gs_hdaRing, 0, HDA_RING_BYTES);
-        gs_hdaLastLpib = 0;
-        gs_hdaWritePos = 23040U; // 120ms safe initial lead ahead of DMA read cursor (reduces PPSSPP stutter)
-        gs_hdaStreaming = TRUE;
+        Unlock(&gs_hdaMutex);
+        return TRUE;        // too many programs at once: this one stays silent
     }
-    else
+    // First packet, or this source ran dry: start again a little ahead of the read cursor
+    if (src->write < gs_hdaPlayed + 192U)
+        src->write = gs_hdaPlayed + HDA_LEAD_BYTES;
+    // Prevent lapping hardware playhead if caller writes >1.1s ahead
+    if ((DWORD)(src->write - gs_hdaPlayed) + outBytes > (HDA_RING_BYTES - 24576U))
     {
-        // Clear already-played audio behind hardware LPIB so old samples can NEVER echo/loop
-        DWORD played = (lpib + HDA_RING_BYTES - gs_hdaLastLpib) % HDA_RING_BYTES;
-        if (played > 0 && played < HDA_RING_BYTES)
-            hda_zero_ring_span(gs_hdaLastLpib, played);
-        gs_hdaLastLpib = lpib;
-
-        DWORD queued = (gs_hdaWritePos + HDA_RING_BYTES - lpib) % HDA_RING_BYTES;
-        // If underrun/idle (hardware passed old write cursor) or first packet after silence, re-anchor 120ms ahead
-        if (!gs_hdaStreaming || queued < 192U || queued > (HDA_RING_BYTES - 32768U))
-        {
-            gs_hdaWritePos = (lpib + 23040U) % HDA_RING_BYTES;
-            queued = 23040U;
-            gs_hdaStreaming = TRUE;
-        }
-        // Prevent lapping hardware playhead if caller writes >1.1s ahead
-        if (queued + outBytes > (HDA_RING_BYTES - 24576U))
-        {
-            Unlock(&gs_hdaMutex);
-            return TRUE;
-        }
+        Unlock(&gs_hdaMutex);
+        return TRUE;
     }
+    gs_hdaStreaming = TRUE;
 
     // Continuous linear-interpolated 48kHz stereo write with zero inter-frame gaps
-    short* ring = (short*)gs_hdaRing;
-    // [비트] 표본 하나가 4바이트라 2비트를 내려 표본 번호로 바꾼다
-    DWORD wFrame = gs_hdaWritePos >> 2;
+    short* ring = (short*)src->ring;
+    // [비트] 표본 하나가 4바이트라 2비트를 내려 표본 번호로 바꾸고, 고리 안의 자리만 남긴다
+    DWORD wFrame = (DWORD)(src->write >> 2) & (HDA_RING_FRAMES - 1U);
     // [비트] 원래 소리에서 움직일 거리 (소수 부분이 16비트)
     QWORD phaseStep = ((QWORD)sampleRate << 16) / 48000ULL;
     QWORD phase = 0;
@@ -1326,14 +1412,13 @@ BOOL HDA_PlayPCM(const void* pcmData, DWORD byteLen, DWORD sampleRate, WORD chan
         wFrame = (wFrame + 1U) & (HDA_RING_FRAMES - 1U);
     }
 
-    // [비트] 표본 번호를 바이트 위치로 바꾼다
-    gs_hdaWritePos = wFrame << 2;
-    // Always maintain a 100ms (19,200-byte) silence tail right after write cursor so stops/pauses never echo
-    hda_zero_ring_span(gs_hdaWritePos, 19200U);
-    __asm__ __volatile__("sfence" ::: "memory");
+    hda_mix(src->write, outBytes);
+    src->write += outBytes;
 
     // Start DMA RUN bit if not already running
-    if (!running)
+    // [비트] 비트 1 = 실행 중
+    DWORD sd = gs_hdaOutStreamOff;
+    if (!(hda_rd8(sd + HDA_SD_CTL) & 0x02))
     {
         // [비트] 위 4비트 = 스트림 번호
         hda_wr8(sd + HDA_SD_CTL + 2, (BYTE)(HDA_STREAM_TAG << 4));
@@ -1376,6 +1461,6 @@ void HDA_PlayTone(DWORD freqHz, DWORD durationMs)
         buf[i * 2] = v;
         buf[i * 2 + 1] = v;
     }
-    HDA_PlayPCM(buf, frames * 4, 48000, 2, 16);
+    HDA_PlayPCM((const void*)HDA_PlayTone, buf, frames * 4, 48000, 2, 16);
     FreeMemory(buf);
 }

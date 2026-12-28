@@ -791,7 +791,7 @@ static void play_chunk(void)
     int i;
     for (i = 0; i < MIX_FRAMES * 2; i++)
         gs_pcm[i] = (short)(gs_acc[i] > 32767 ? 32767 : gs_acc[i] < -32768 ? -32768 : gs_acc[i]);
-    if (HDA_IsAvailable() && HDA_PlayPCM(gs_pcm, sizeof(gs_pcm), 48000, 2, 16)) return;
+    if (HDA_IsAvailable() && HDA_PlayPCM(gs_pcm, gs_pcm, sizeof(gs_pcm), 48000, 2, 16)) return;
     if (AC97_IsAvailable() && AC97_PlayPCM(gs_pcm, sizeof(gs_pcm), 48000, 2, 16)) return;
     if (USB_Audio_IsAvailable()) USB_Audio_PlayPCM(gs_pcm, sizeof(gs_pcm), 48000, 2, 16);
 }

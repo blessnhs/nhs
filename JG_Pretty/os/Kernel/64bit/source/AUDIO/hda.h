@@ -15,8 +15,9 @@ int  HDA_GetOutputCount(void);
 int  HDA_GetActiveOutput(void);
 void HDA_GetOutputName(int number, char* text);     // at least 64 bytes
 BOOL HDA_IsAvailable(void);
-BOOL HDA_PlayPCM(const void* pcmData, DWORD byteLen, DWORD sampleRate, WORD channels, WORD bitsPerSample);
-void HDA_Stop(void);
+// owner: whose sound it is. The same owner continues its sound, different owners are mixed
+BOOL HDA_PlayPCM(const void* owner, const void* pcmData, DWORD byteLen, DWORD sampleRate, WORD channels, WORD bitsPerSample);
+void HDA_Stop(const void* owner);
 void HDA_WatchdogTick(void);
 void HDA_PlayTone(DWORD freqHz, DWORD durationMs);
 DWORD HDA_GetFramesPlayed(void);

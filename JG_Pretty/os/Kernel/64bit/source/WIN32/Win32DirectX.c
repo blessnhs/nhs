@@ -2038,7 +2038,7 @@ static W32_HRESULT WIN32_ABI dsb_Play(W32_DSBUF_IMPL* self, DWORD rsv, DWORD pri
         WORD ch    = self->fmt.nChannels ? self->fmt.nChannels : 1;
         WORD bits  = self->fmt.wBitsPerSample ? self->fmt.wBitsPerSample : 8;
         if (HDA_IsAvailable())
-            HDA_PlayPCM(self->data, self->size, rate, ch, bits);
+            HDA_PlayPCM(self, self->data, self->size, rate, ch, bits);
         if (AC97_IsAvailable())
             AC97_PlayPCM(self->data, self->size, rate, ch, bits);
         if (USB_Audio_IsAvailable())
@@ -2691,7 +2691,7 @@ static DWORD WIN32_ABI w32_waveOutWrite(W32_HANDLE hwo, W32_WAVEHDR* pwh, DWORD 
     if (!pwh || !(pwh->dwFlags & 2) || !pwh->lpData || !pwh->dwBufferLength) return 11;
     BOOL ok = FALSE;
     if (HDA_IsAvailable())
-        ok = HDA_PlayPCM(pwh->lpData, pwh->dwBufferLength, process->waveRate,
+        ok = HDA_PlayPCM(process, pwh->lpData, pwh->dwBufferLength, process->waveRate,
                          process->waveChannels, process->waveBits);
     if (!ok && AC97_IsAvailable())
         ok = AC97_PlayPCM(pwh->lpData, pwh->dwBufferLength, process->waveRate,
@@ -2724,12 +2724,12 @@ static DWORD WIN32_ABI w32_waveOutUnprepareHeader(W32_HANDLE hwo, W32_WAVEHDR* p
  *  반환   : DWORD - 항상 0
  *  콜스택 : Win32 앱 → [gs_vDXExports] w32_waveOutReset()
  *  등록된 표 : gs_vDXExports
- *  호출하는 함수 : HDA_IsAvailable(), HDA_Stop()
+ *  호출하는 함수 : HDA_IsAvailable(), Win32_GetCurrentProcess(), HDA_Stop()
  */
 static DWORD WIN32_ABI w32_waveOutReset(W32_HANDLE hwo)
 {
     (void)hwo;
-    if (HDA_IsAvailable()) HDA_Stop();
+    if (HDA_IsAvailable()) HDA_Stop(Win32_GetCurrentProcess());
     return 0;
 }
 /**
@@ -2745,7 +2745,7 @@ static DWORD WIN32_ABI w32_waveOutClose(W32_HANDLE hwo)
 {
     WIN32_PROCESS* process = Win32_GetCurrentProcess();
     if (hwo != (W32_HANDLE)0x9100ULL || !process || !process->waveRate) return 5;
-    if (HDA_IsAvailable()) HDA_Stop();
+    if (HDA_IsAvailable()) HDA_Stop(process);
     process->waveRate = 0;
     return 0;
 }

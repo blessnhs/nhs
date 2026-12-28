@@ -299,6 +299,12 @@ static int      g_autoDhcp = 1;
 static int      g_focusField = 2; /* 0=SSID, 1=ID, 2=Password */
 
 static int      g_isConnected = 0;
+/* The network to go back to when the access point drops us. Empty: the user wants no connection */
+static char     g_keepSsid[sizeof(((WIFI_NET*)0)->ssid)];
+static char     g_keepId[sizeof(((WIFI_NET*)0)->identity)];
+static char     g_keepPass[sizeof(((WIFI_NET*)0)->password)];
+static int      g_keepSec, g_retryCount;
+static DWORD    g_retryTick;
 static char     g_connSsid[48] = "";
 static JG_NET_IF_INFO g_netInfo;
 
@@ -1039,6 +1045,7 @@ static void do_scan_wifi(void)
             /* The sweep leaves the AP's channel: end the connection properly */
             wifi_disconnect(&g_supp);
             g_isConnected = 0;
+            g_keepSsid[0] = '\0';
             g_connSsid[0] = '\0';
             add_log("[WIFI] Disconnected for the scan; press Connect again.");
         }
@@ -1100,6 +1107,7 @@ static void adapter_gone(void)
     g_rtwHw.hwReady = 0;
     g_rtwHw.fwReady = 0;
     g_isConnected = 0;
+    g_keepSsid[0] = '\0';
     g_connSsid[0] = '\0';
     for (int i = 0; i < g_netCount; i++) g_nets[i].connected = 0;
     s_copy(g_stage2State, "Stage-2 Standby", sizeof(g_stage2State));
@@ -1248,6 +1256,11 @@ static void do_connect(void)
             refresh_net_status();
             return;
         }
+        s_copy(g_keepSsid, g_editSsid, sizeof(g_keepSsid));
+        s_copy(g_keepId, g_editId, sizeof(g_keepId));
+        s_copy(g_keepPass, g_editPass, sizeof(g_keepPass));
+        g_keepSec = g_editSec;
+        g_retryCount = 0;
         start_pump_thread();
         dhcpIf = g_ifName;
     }
@@ -1319,12 +1332,58 @@ static void do_connect(void)
     }
 }
 
+/* Called by the UI timer: the access point ended the connection, so make it again.
+ * Uses the network that was connected, not what stands in the input boxes now. */
+static void reconnect_step(void)
+{
+    static const int waitSec[] = { 2, 5, 15, 30, 60 };
+    if (!g_keepSsid[0] || g_supp.connected || !g_rtwHw.hwReady) return;
+    if (g_retryCount == 0)
+    {
+        stop_pump_thread();
+        g_isConnected = 0;
+        g_connSsid[0] = '\0';
+        for (int i = 0; i < g_netCount; i++) g_nets[i].connected = 0;
+        g_retryCount = 1;
+        g_retryTick = GetTickCount();
+        add_log("[WIFI] Connection lost, connecting again...");
+        return;
+    }
+    int step = g_retryCount - 1;
+    if (step > 4) step = 4;
+    if (GetTickCount() - g_retryTick < (DWORD)waitSec[step] * 1000U) return;
+    if (g_retryCount > 10)
+    {
+        g_keepSsid[0] = '\0';
+        add_log("[WIFI] The network does not answer; press Connect to try again.");
+        return;
+    }
+
+    char ssid[sizeof(g_editSsid)], id[sizeof(g_editId)], pass[sizeof(g_editPass)];
+    int sec = g_editSec, sel = g_selNet, count = g_retryCount;
+    s_copy(ssid, g_editSsid, sizeof(ssid));
+    s_copy(id, g_editId, sizeof(id));
+    s_copy(pass, g_editPass, sizeof(pass));
+    s_copy(g_editSsid, g_keepSsid, sizeof(g_editSsid));
+    s_copy(g_editId, g_keepId, sizeof(g_editId));
+    s_copy(g_editPass, g_keepPass, sizeof(g_editPass));
+    g_editSec = g_keepSec;
+    do_connect();
+    s_copy(g_editSsid, ssid, sizeof(g_editSsid));
+    s_copy(g_editId, id, sizeof(g_editId));
+    s_copy(g_editPass, pass, sizeof(g_editPass));
+    g_editSec = sec;
+    g_selNet = sel;
+    if (!g_supp.connected) { g_retryCount = count + 1; g_retryTick = GetTickCount(); }
+}
+
 static void do_disconnect(void)
 {
     stop_pump_thread();
     wifi_disconnect(&g_supp);
     g_isConnected = 0;
     g_connSsid[0] = '\0';
+    g_keepSsid[0] = '\0';
     for (int i = 0; i < g_netCount; i++) g_nets[i].connected = 0;
     add_log("[WIFI] Disconnected cleanly.");
 }
@@ -1752,7 +1811,14 @@ static void handle_click(int x, int y)
                 g_focusField = 0;
                 add_log("[WIFI] Enter custom/hidden SSID, choose security type, and click Connect.");
             }
-            else if (id == HIT_CONNECT)    do_connect();
+            else if (id == HIT_CONNECT)
+            {
+                /* The second press of a double click waits until the first one has connected: ignore it */
+                static DWORD s_done;
+                if (g_supp.connected && s_done && GetTickCount() - s_done < 500U) return;
+                do_connect();
+                s_done = GetTickCount();
+            }
             else if (id == HIT_DISCONNECT) do_disconnect();
             else if (id == HIT_RENEW_DHCP)
             {
@@ -1929,6 +1995,7 @@ static LRESULT WndProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp)
         check_adapter_hotplug();
         refresh_net_status();
         maybe_log_pump_stats();
+        reconnect_step();
         paint_now();
         return 0;
     }

@@ -112,6 +112,10 @@ typedef struct {
     int     filterRx, filterTx;
     volatile int rxUnicast;
 
+    /* Keepalive: an access point drops a station that stays silent for minutes */
+    DWORD   aliveTick;
+    int     aliveTx;
+
     /* Scan cache */
     RTW_BSS_INFO scanList[MAX_SCANNED_APS];
     int          scanCount;
