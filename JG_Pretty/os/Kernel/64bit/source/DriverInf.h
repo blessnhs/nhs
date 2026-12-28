@@ -2,6 +2,11 @@
  *  file    DriverInf.h
  *  brief   Windows 드라이버 정보 파일(.inf)에서 장치에 맞는 드라이버를 찾는다
  */
+/**
+ *  파일 : DriverInf.h
+ *
+ *  전체 기능 : INF 해석(DriverInf.c)의 함수와 결과 구조체
+ */
 
 #ifndef __DRIVERINF_H__
 #define __DRIVERINF_H__

@@ -6,6 +6,12 @@
  *  DriverKernel.c  : .sys 적재, 드라이버가 부르는 커널 함수 (DriverNtos.c, DriverNdis.c에 이어진다)
  *  DriverInf.c     : INF 해석
  */
+/**
+ *  파일 : DriverManager.h
+ *
+ *  전체 기능 : 드라이버 관리자의 함수와 드라이버 상태(DRIVER_STATUS)
+ *    상태와 문제 번호는 장치 관리자 앱(WinApps/devmgr.c)도 같은 값을 쓴다
+ */
 
 #ifndef __DRIVERMANAGER_H__
 #define __DRIVERMANAGER_H__

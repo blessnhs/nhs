@@ -4,7 +4,7 @@
 - **커널과 부트로더 소스에 한국어 주석 추가** (`Kernel/64bit/source`, `BootUEFI`): 파일마다 전체 기능, 함수마다 기능, 입력, 출력, 반환, 콜스택, 호출하는 곳과 호출하는 함수, 비트 연산 줄 설명. 코드는 그대로라 빌드 결과가 바이트 단위로 같음
   - 1차: 부트로더, 어셈블리, 핵심 커널(태스크, 메모리, 인터럽트, 멀티코어, 콘솔, 로그, 예외 기록, ACPI, 전원, 알림, 설정, PCI)
   - 2차: 파일 시스템(VFS, NTFS, exFAT, FAT, ext4, 공유 폴더), FAT 라이브러리, 저장장치(SATA, NVMe, USB 저장장치)
-  - 3차: USB(컨트롤러 네 종류, 허브, 카메라, 사운드), 키보드·마우스·터치패드, 블루투스, 사운드(HDA, AC97), 그래픽 드라이버(인텔 UHD 620, AMD HD 7850)
+  - 3차: USB(컨트롤러 네 종류, 허브, 카메라, 사운드), 키보드·마우스·터치패드, 블루투스, 사운드(HDA, AC97), 그래픽 드라이버(인텔 UHD 620, AMD HD 7850), 드라이버 관리자(.inf, .sys)
 - 작업 표시줄의 `NET`에 실제 IP 주소 표시(`Panel.c`): QEMU의 pcnet 랜카드가 동작해도 `Wi-Fi Ready`로 나오던 것 수정. QEMU 인터넷 점검 방법 추가(`Doc/JGOS_QEMU_인터넷_안될때.md`)
 - **커널 소스의 include 대소문자를 실제 파일 이름에 맞추고, C 표준 함수 이름을 소문자로 통일** (`Kernel/64bit/source` 147개 파일): Linux 폴더에서도 빌드됨. `MemCpy`, `MemSet`, `MemCmp`, `Printf`, `SPrintf`, `kStrLen` 등을 `memcpy`, `memset`, `memcmp`, `printf`, `sprintf`, `strlen` 등으로 변경. 두 벌이던 `memcpy`, `memset`, `strlen`은 하나로 합침. `AToI(문자열, 진법)`은 인자가 다른 `atoi`가 이미 있어 `atoi_radix`로 변경. 함수별 기계어 비교와 QEMU로 확인
 - 새 PC에서 빌드 환경 구축, 빌드, QEMU 실행까지의 안내 문서 추가(`Doc/JGOS_새_PC_빌드환경_구축.md`): 빈 Ubuntu 24.04에서 설치부터 부팅까지 시험. 소스의 include 대소문자가 실제 파일과 달라 Linux 폴더에서는 빌드되지 않는 것을 확인(Windows 드라이브는 정상)

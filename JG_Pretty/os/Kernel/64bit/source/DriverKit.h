@@ -7,6 +7,13 @@
  *  드라이버가 가져오는 함수는 ntoskrnl.exe / hal.dll (Windows와 같은 이름)과
  *  jgos.sys (JG OS 네트워크 스택과 USB 스택)에 있다.
  */
+/**
+ *  파일 : DriverKit.h
+ *
+ *  전체 기능 : 드라이버(.sys)를 만들 때 쓰는 헤더: Windows의 드라이버 자료형과 함수 선언 가운데 JG OS가 제공하는 것
+ *    커널(DriverKernel.c 등)과 WinApps/Drivers의 드라이버 소스가 같은 파일을 쓰므로 구조체의 모양이 어긋나지 않는다
+ *    JgNet…은 유선 랜, JgWlan…은 무선랜, JgUsb…는 USB 장치를 위한 JG OS만의 함수다
+ */
 
 #ifndef __DRIVERKIT_H__
 #define __DRIVERKIT_H__
@@ -288,6 +295,7 @@ DK_CHECK( resource,  sizeof( CM_PARTIAL_RESOURCE_DESCRIPTOR ) == 20 && DK_OFFSET
 #define IoGetCurrentIrpStackLocation( irp ) ( ( irp )->CurrentStackLocation )
 #define IoGetNextIrpStackLocation( irp )    ( ( irp )->CurrentStackLocation - 1 )
 #define IoSkipCurrentIrpStackLocation( irp ) do { ( irp )->CurrentLocation++; ( irp )->CurrentStackLocation++; } while( 0 )
+// [비트] "나중에 끝낸다"는 표시를 켠다
 #define IoMarkIrpPending( irp )             ( IoGetCurrentIrpStackLocation( irp )->Control |= SL_PENDING_RETURNED )
 #define IoCopyCurrentIrpStackLocationToNext( irp ) \
     do { \
@@ -296,6 +304,7 @@ DK_CHECK( resource,  sizeof( CM_PARTIAL_RESOURCE_DESCRIPTOR ) == 20 && DK_OFFSET
         next_->Control = 0; \
         next_->CompletionRoutine = NULL; \
     } while( 0 )
+// [비트] 성공했을 때와 실패했을 때 부를지를 비트로 고른다
 #define IoSetCompletionRoutine( irp, routine, context, success, error, cancel ) \
     do { \
         IO_STACK_LOCATION* next_ = IoGetNextIrpStackLocation( irp ); \
@@ -421,11 +430,56 @@ DK_IMPORT void*     memset(void* d, int v, SIZE_T n);
 #define IoCompleteRequest                   IofCompleteRequest
 #define ObDereferenceObject                 ObfDereferenceObject
 
+/**
+ *  포트에서 1바이트 읽기
+ *
+ *  입력   : p (USHORT) - 포트 번호
+ *  반환   : UCHAR - 값
+ *  콜스택 : 지금은 커널 안에서 호출하는 곳이 없다
+ */
 static __inline__ UCHAR  READ_PORT_UCHAR( USHORT p )             { UCHAR v;  __asm__ volatile( "inb %1, %0" : "=a"( v ) : "Nd"( p ) ); return v; }
+/**
+ *  포트에서 2바이트 읽기
+ *
+ *  입력   : p (USHORT) - 포트 번호
+ *  반환   : USHORT - 값
+ *  콜스택 : 지금은 커널 안에서 호출하는 곳이 없다
+ */
 static __inline__ USHORT READ_PORT_USHORT( USHORT p )            { USHORT v; __asm__ volatile( "inw %1, %0" : "=a"( v ) : "Nd"( p ) ); return v; }
+/**
+ *  포트에서 4바이트 읽기
+ *
+ *  입력   : p (USHORT) - 포트 번호
+ *  반환   : ULONG - 값
+ *  콜스택 : 지금은 커널 안에서 호출하는 곳이 없다
+ */
 static __inline__ ULONG  READ_PORT_ULONG( USHORT p )             { ULONG v;  __asm__ volatile( "inl %1, %0" : "=a"( v ) : "Nd"( p ) ); return v; }
+/**
+ *  포트에 1바이트 쓰기
+ *
+ *  입력   : p (USHORT) - 포트 번호
+ *           v (UCHAR) - 값
+ *  반환   : 없음
+ *  콜스택 : 지금은 커널 안에서 호출하는 곳이 없다
+ */
 static __inline__ void   WRITE_PORT_UCHAR( USHORT p, UCHAR v )   { __asm__ volatile( "outb %0, %1" : : "a"( v ), "Nd"( p ) ); }
+/**
+ *  포트에 2바이트 쓰기
+ *
+ *  입력   : p (USHORT) - 포트 번호
+ *           v (USHORT) - 값
+ *  반환   : 없음
+ *  콜스택 : 지금은 커널 안에서 호출하는 곳이 없다
+ */
 static __inline__ void   WRITE_PORT_USHORT( USHORT p, USHORT v ) { __asm__ volatile( "outw %0, %1" : : "a"( v ), "Nd"( p ) ); }
+/**
+ *  포트에 4바이트 쓰기
+ *
+ *  입력   : p (USHORT) - 포트 번호
+ *           v (ULONG) - 값
+ *  반환   : 없음
+ *  콜스택 : 지금은 커널 안에서 호출하는 곳이 없다
+ */
 static __inline__ void   WRITE_PORT_ULONG( USHORT p, ULONG v )   { __asm__ volatile( "outl %0, %1" : : "a"( v ), "Nd"( p ) ); }
 #define KeMemoryBarrier()                   __asm__ volatile( "mfence" : : : "memory" )
 

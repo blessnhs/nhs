@@ -6,6 +6,11 @@
  *  DriverNtos.c   : 그 밖의 ntoskrnl.exe / hal.dll 함수 (MDL, 타이머, 작업 항목, 문자열, 레지스트리...)
  *  DriverNdis.c   : ndis.sys (NDIS 6 미니포트)
  */
+/**
+ *  파일 : DriverKernel.h
+ *
+ *  전체 기능 : 드라이버가 부르는 커널 함수의 구현 파일 세 개(DriverKernel.c, DriverNtos.c, DriverNdis.c)가 함께 쓰는 정의
+ */
 
 #ifndef __DRIVERKERNEL_H__
 #define __DRIVERKERNEL_H__
