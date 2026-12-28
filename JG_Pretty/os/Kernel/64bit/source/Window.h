@@ -274,8 +274,10 @@ typedef struct kWindowManagerStruct
     int iMouseX;
     int iMouseY;
 
-    // 화면 영역 정보
+    // 화면 영역 정보. 모니터를 확장하면 stScreenArea는 두 모니터를 모두 담은 영역(음수 좌표도 있다)이고
+    // stMainArea는 작업 표시줄이 있는 주 모니터다
     RECT stScreenArea;
+    RECT stMainArea;
 
     // 비디오 메모리의 어드레스
     COLOR* pstVideoMemory;
@@ -375,6 +377,8 @@ void GetScreenArea( RECT* pstScreenArea );
 void GetPhysicalDisplayResolution( int* piWidth, int* piHeight );
 BOOL CopyScreenRectangle( COLOR* destination, int stride, int x, int y, int width, int height );
 BOOL SetDisplayResolution( int iWidth, int iHeight );
+void CopyRowToFB( void* pvDst, const void* pvSrc, int iBytes );
+void DrawScreenRectangle( int iX1, int iY1, int iX2, int iY2, COLOR stColor );
 QWORD CreateWindow( int iX, int iY, int iWidth, int iHeight, DWORD dwFlags,
         const char* pcTitle );
 BOOL DeleteWindow( QWORD qwWindowID );

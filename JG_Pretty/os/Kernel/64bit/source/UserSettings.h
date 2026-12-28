@@ -30,6 +30,13 @@ typedef struct
     int iBluetooth;         // 0 = Bluetooth is off
     int iSoundOut;          // 0 = automatic, else number of the HD Audio output
     int iDeskAnim;          // 1 = the desktop of the pixel theme moves
+    int iDisplayMode;       // two monitors: 0 = first only, 1 = the same picture, 2 = extended, 3 = second only
+    int iDisplaySide;       // extended: the other monitor is 0 = right, 1 = left, 2 = above, 3 = below
+    int iDisplayMain;       // 0, 1 = monitor with the task bar
+    int iDisplayRotate1;    // 0..3 quarter turns clockwise
+    int iDisplayRotate2;
+    int iDisplayWidth;      // 0 = as the monitor
+    int iDisplayHeight;
 } USERSETTINGS;
 
 extern USERSETTINGS g_stUserSettings;

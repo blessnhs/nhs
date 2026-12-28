@@ -23,6 +23,7 @@
 #include "../DynamicMemory.h"
 #include "../Utility.h"
 #include "../Console.h"
+#include "../Display.h"
 #include "../Window.h"
 #include "../Graphics.h"
 #include "../RTC.h"
@@ -6552,6 +6553,68 @@ static int WIN32_ABI w32_JG_SetDisplayResolution(int width, int height)
 }
 
 /**
+ *  모니터의 배치 얻기
+ *
+ *  입력   : count (int) - v의 칸 수 (13 이상)
+ *  출력   : v (int*) - 0: 모니터 수, 1: 배치(0 = 1번만, 1 = 복사, 2 = 확장, 3 = 2번만), 2: 다른 모니터의 자리(0 = 오른쪽, 1 = 왼쪽, 2 = 위, 3 = 아래),
+ *                      3, 4: 1번과 2번의 회전(90도씩), 5: 주 모니터, 6, 7: 해상도(0 = 모니터 그대로),
+ *                      8, 9: 1번의 크기, 10, 11: 2번의 크기, 12: 2번이 화면을 얻는 방법
+ *  반환   : int - 성공이면 1
+ *  콜스택 : Win32 앱 → [gs_vWin32Exports] w32_JG_GetDisplayLayout()
+ *  등록된 표 : gs_vWin32Exports
+ *  호출하는 함수 : Display_GetLayout(), Display_GetCount(), Display_GetSize(), Display_GetKind()
+ */
+static int WIN32_ABI w32_JG_GetDisplayLayout(int* v, int count)
+{
+    DISPLAYLAYOUT l;
+    if (!v || count < 13) return 0;
+    Display_GetLayout(&l);
+    v[0] = Display_GetCount();
+    v[1] = l.iMode; v[2] = l.iSide; v[3] = l.viRotation[0]; v[4] = l.viRotation[1]; v[5] = l.iMain; v[6] = l.iWidth; v[7] = l.iHeight;
+    Display_GetSize(0, &v[8], &v[9]);
+    Display_GetSize(1, &v[10], &v[11]);
+    v[12] = Display_GetKind();
+    return 1;
+}
+
+/**
+ *  모니터의 배치 바꾸기
+ *
+ *  입력   : v (const int*) - w32_JG_GetDisplayLayout()의 1~7번 칸
+ *           save (int) - 1이면 다음 부팅에도 쓰도록 남긴다
+ *  반환   : int - 바꿨으면 1
+ *  콜스택 : Win32 앱 → [gs_vWin32Exports] w32_JG_SetDisplayLayout()
+ *  등록된 표 : gs_vWin32Exports
+ *  호출하는 함수 : Display_SetLayout(), Display_Save()
+ */
+static int WIN32_ABI w32_JG_SetDisplayLayout(const int* v, int save)
+{
+    if (!v) return 0;
+    DISPLAYLAYOUT l = { v[1], v[2], { v[3], v[4] }, v[5], v[6], v[7] };
+    DISPLAYLAYOUT now;
+    Display_GetLayout(&now);
+    // 저장만 할 때는 화면을 다시 만들지 않는다
+    if (memcmp(&l, &now, sizeof(l)) != 0 && !Display_SetLayout(&l)) return 0;
+    if (save) Display_Save();
+    return 1;
+}
+
+/**
+ *  모니터마다 번호 보이기 (1.5초)
+ *
+ *  입력   : 없음
+ *  반환   : int - 항상 1
+ *  콜스택 : Win32 앱 → [gs_vWin32Exports] w32_JG_IdentifyDisplays()
+ *  등록된 표 : gs_vWin32Exports
+ *  호출하는 함수 : Display_Identify()
+ */
+static int WIN32_ABI w32_JG_IdentifyDisplays(void)
+{
+    Display_Identify();
+    return 1;
+}
+
+/**
  *  PCI와 USB 장치 목록 만들기
  *
  *  기능   : 장치마다 제조사/제품 번호, 종류, 위치, 드라이버 상태를 채운다.
@@ -10196,6 +10259,9 @@ static const WIN32_EXPORT_ENTRY gs_vWin32Exports[] = {
     { "JG_RescanDrivers",          (void*)w32_JG_RescanDrivers },
     { "JG_GetDisplayInfo",         (void*)w32_JG_GetDisplayInfo },
     { "JG_SetDisplayResolution",   (void*)w32_JG_SetDisplayResolution },
+    { "JG_GetDisplayLayout",       (void*)w32_JG_GetDisplayLayout },
+    { "JG_SetDisplayLayout",       (void*)w32_JG_SetDisplayLayout },
+    { "JG_IdentifyDisplays",       (void*)w32_JG_IdentifyDisplays },
     { "JG_GetVolumes",             (void*)w32_JG_GetVolumes },
     { "JG_ListDir",                (void*)w32_JG_ListDir },
     { "JG_FileOp",                 (void*)w32_JG_FileOp },

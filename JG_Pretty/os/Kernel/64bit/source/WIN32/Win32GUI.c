@@ -18,6 +18,7 @@
  *  이 파일을 쓰는 곳 : WIN32/WoW64Com.c, Notify.c, Panel.c, SettingsApp.c, WIN32/Win32DirectX.c, WIN32/WoW64Gui.c, PanelPixel.h, WIN32/PELoader.c, WIN32/Win32API.c
  */
 #include "Win32API.h"
+#include "../Display.h"
 #include "../UserSettings.h"
 #include "PELoader.h"
 #include "WoW64.h"
@@ -274,6 +275,23 @@ static BOOL resize_top_window(WIN32_WINDOW* pWin, int x, int y, int w, int h)
 }
 
 /**
+ *  창의 가운데가 있는 모니터의 영역 얻기
+ *
+ *  입력   : pWin (WIN32_WINDOW*) - 창
+ *  출력   : area (RECT*) - 모니터의 영역
+ *  반환   : 없음
+ *  콜스택 : Win32 앱 → [gs_vGuiExports] w32_SetWindowPos() → Win32_ResizeWindowClient() → window_monitor()
+ *  호출하는 곳 : Win32_ResizeWindowClient(), Win32_SetFullScreen()
+ *  호출하는 함수 : GetWindowArea(), Display_GetMonitorArea()
+ */
+static void window_monitor(WIN32_WINDOW* pWin, RECT* area)
+{
+    RECT r;
+    if (!GetWindowArea(pWin->jgWinId, &r)) { GetScreenArea(area); return; }
+    Display_GetMonitorArea((r.iX1 + r.iX2) / 2, (r.iY1 + r.iY2) / 2, area);
+}
+
+/**
  *  창 안쪽을 정해진 크기로 바꾸고 화면 가운데에 놓기
  *
  *  입력   : pProc (WIN32_PROCESS*) - 프로그램 하나의 상태(WIN32_PROCESS)
@@ -284,7 +302,7 @@ static BOOL resize_top_window(WIN32_WINDOW* pWin, int x, int y, int w, int h)
  *  콜스택 : Win32 앱 → [gs_vDDVtbl] dd_SetDisplayMode() → Win32_ResizeWindowClient()
  *           또는 32비트 앱 → [gs_vWoW64GuiSigs] h32_DestroyWindow() → Win32_SetFullScreen() → Win32_ResizeWindowClient()
  *  호출하는 곳 : Win32_SetFullScreen(), w32_SetWindowPos(), dd_SetDisplayMode()
- *  호출하는 함수 : Win32_GetWindowByHwnd(), GetScreenArea(), GetRectangleWidth(), GetRectangleHeight(), resize_top_window()
+ *  호출하는 함수 : Win32_GetWindowByHwnd(), window_monitor(), GetRectangleWidth(), GetRectangleHeight(), resize_top_window()
  */
 BOOL Win32_ResizeWindowClient(WIN32_PROCESS* pProc, W32_HWND hwnd, int clientW, int clientH)
 {
@@ -293,14 +311,14 @@ BOOL Win32_ResizeWindowClient(WIN32_PROCESS* pProc, W32_HWND hwnd, int clientW, 
     int newW = clientW + 4;
     int newH = clientH + WINDOW_TITLEBAR_HEIGHT + 2;
     RECT stScreen;
-    GetScreenArea(&stScreen);
+    window_monitor(pWin, &stScreen);
     int sw = GetRectangleWidth(&stScreen);
     int sh = GetRectangleHeight(&stScreen);
     int nx = (sw - newW) / 2;
     int ny = (sh - newH) / 2;
     if (nx < 8) nx = 8;
     if (ny < 8) ny = 8;
-    return resize_top_window(pWin, nx, ny, newW, newH);
+    return resize_top_window(pWin, stScreen.iX1 + nx, stScreen.iY1 + ny, newW, newH);
 }
 
 /**
@@ -317,7 +335,7 @@ BOOL Win32_ResizeWindowClient(WIN32_PROCESS* pProc, W32_HWND hwnd, int clientW, 
  *  반환   : 없음
  *  콜스택 : 32비트 앱 → [gs_vWoW64GuiSigs] h32_DestroyWindow() → Win32_SetFullScreen()
  *  호출하는 곳 : has_mode_window(), leave_mode(), h32_DestroyWindow()
- *  호출하는 함수 : Win32_GetWindowByHwnd(), resize_top_window(), GetScreenArea(), GetRectangleWidth(), GetRectangleHeight(), Win32_ResizeWindowClient()
+ *  호출하는 함수 : Win32_GetWindowByHwnd(), resize_top_window(), window_monitor(), GetWindowArea(), GetRectangleWidth(), GetRectangleHeight(), Win32_ResizeWindowClient()
  */
 void Win32_SetFullScreen(WIN32_PROCESS* pProc, W32_HWND hwnd, int w, int h)
 {
@@ -336,14 +354,17 @@ void Win32_SetFullScreen(WIN32_PROCESS* pProc, W32_HWND hwnd, int w, int h)
     pWin = Win32_GetWindowByHwnd(pProc, hwnd);
     if (!pWin || pWin->isChild || pWin->jgWinId == WINDOW_INVALIDID) return;
     RECT stScreen;
-    GetScreenArea(&stScreen);
+    window_monitor(pWin, &stScreen);
     int scale = (GetRectangleWidth(&stScreen) - 4) / w;
     int scaleY = (GetRectangleHeight(&stScreen) - WINDOW_TITLEBAR_HEIGHT - 2) / h;
     if (scaleY < scale) scale = scaleY;
     if (scale < 1) scale = 1;
     if (!pProc->fsW)
     {
-        pProc->fsSaveX = pWin->x; pProc->fsSaveY = pWin->y;
+        // 끌어 옮긴 창도 제자리로 되돌리도록 지금 위치를 묻는다
+        RECT stNow;
+        BOOL known = GetWindowArea(pWin->jgWinId, &stNow);
+        pProc->fsSaveX = known ? stNow.iX1 : pWin->x; pProc->fsSaveY = known ? stNow.iY1 : pWin->y;
         pProc->fsSaveW = pWin->w; pProc->fsSaveH = pWin->h;
     }
     pProc->fsW = 0;
@@ -3807,6 +3828,13 @@ static int WIN32_ABI w32_GetSystemMetrics(int nIndex)
     RECT r; GetScreenArea(&r);
     if (nIndex == 0) return GetRectangleWidth(&r);
     if (nIndex == 1) return GetRectangleHeight(&r);
+    const RECT* all = &GetWindowManager()->stScreenArea;
+    if (nIndex == 76) return all->iX1;                          // SM_XVIRTUALSCREEN
+    if (nIndex == 77) return all->iY1;                          // SM_YVIRTUALSCREEN
+    if (nIndex == 78) return GetRectangleWidth(all);            // SM_CXVIRTUALSCREEN
+    if (nIndex == 79) return GetRectangleHeight(all);           // SM_CYVIRTUALSCREEN
+    DISPLAYLAYOUT l; Display_GetLayout(&l);
+    if (nIndex == 80) return l.iMode == DISPLAY_EXTEND ? 2 : 1; // SM_CMONITORS
     return 0;
 }
 
@@ -4556,10 +4584,12 @@ static W32_BOOL WIN32_ABI w32_SetWindowPos(W32_HWND hwnd, W32_HWND hAfter, int x
     WIN32_PROCESS* pProc = Win32_GetCurrentProcess();
     WIN32_WINDOW* pWin = Win32_GetWindowByHwnd(pProc, hwnd);
     if (!pWin || pWin->isChild || pWin->jgWinId == WINDOW_INVALIDID) return 0;
-    // [비트] 비트 1을 확인한다
-    if (!(flags & 0x0002)) MoveWindow(pWin->jgWinId, x, y); // SWP_NOMOVE
     // [비트] 비트 0을 확인한다
-    if (!(flags & 0x0001) && cx > 4 && cy > WINDOW_TITLEBAR_HEIGHT + 2)
+    BOOL resize = !(flags & 0x0001) && cx > 4 && cy > WINDOW_TITLEBAR_HEIGHT + 2;
+    // 크기를 바꾸는 창은 지금 있는 모니터의 가운데에 놓으므로 먼저 옮기지 않는다
+    // [비트] 비트 1을 확인한다
+    if (!(flags & 0x0002) && !resize) MoveWindow(pWin->jgWinId, x, y); // SWP_NOMOVE
+    if (resize)
         Win32_ResizeWindowClient(pProc, hwnd, cx - 4, cy - WINDOW_TITLEBAR_HEIGHT - 2);
     return 1;
 }
@@ -5105,11 +5135,12 @@ static W32_BOOL WIN32_ABI w32_TrackPopupMenu(W32_HANDLE hMenu, W32_UINT uFlags, 
     int itemH = 22;
     int popW = 180;
     int popH = count * itemH + 6;
-    RECT scr; GetScreenArea(&scr);
+    RECT scr; Display_GetMonitorArea(x, y, &scr);
+    int bottom = scr.iX1 == 0 && scr.iY1 == 0 ? scr.iY2 - 32 : scr.iY2;      // the task bar is on the main monitor
     if (x + popW > scr.iX2) x = scr.iX2 - popW - 4;
-    if (y + popH > scr.iY2 - 32) y = scr.iY2 - 32 - popH;
-    if (x < 2) x = 2;
-    if (y < 2) y = 2;
+    if (y + popH > bottom) y = bottom - popH;
+    if (x < scr.iX1 + 2) x = scr.iX1 + 2;
+    if (y < scr.iY1 + 2) y = scr.iY1 + 2;
 
     QWORD wid = CreateWindow(x, y, popW, popH, WINDOW_FLAGS_SHOW, "SYS_W32MENU");
     if (wid == WINDOW_INVALIDID) return 0;

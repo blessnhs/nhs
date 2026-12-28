@@ -34,7 +34,7 @@ typedef QWORD               UEFI_U64;
 // Legacy BootLoader occupies 0x7C00..0x7DFF and VBE ModeInfoBlock occupies 0x7E00..0x7EFF
 #define UEFI_BOOTINFO_ADDRESS           0x8000ULL
 #define UEFI_BOOTINFO_MAGIC             0x554546494A474F53ULL   // "UEFIJGOS"
-#define UEFI_BOOTINFO_VERSION           2
+#define UEFI_BOOTINFO_VERSION           3
 
 // Feature flags in dwFlags
 // [비트] 화면 정보(GOP)가 들어 있다
@@ -95,6 +95,16 @@ typedef struct kUEFIBootInfoStruct
     UEFI_U64 qwInstalledRAMMB;
     UEFI_U64 qwHighRAMBase;
     UEFI_U64 qwHighRAMSize;
+
+    // Version 3: a second monitor that has its own framebuffer (qwSecondBase is 0 when there is none)
+    UEFI_U64 qwSecondBase;
+    UEFI_U64 qwSecondSize;
+    UEFI_U32 dwSecondWidth;
+    UEFI_U32 dwSecondHeight;
+    UEFI_U32 dwSecondPixelsPerScanLine;
+    UEFI_U32 dwSecondPixelFormat;
+    UEFI_U32 dwGopCount;        // monitors that the firmware reported (for the log)
+    UEFI_U32 dwReserved1;
 } UEFIBOOTINFO;
 
 #pragma pack( pop )

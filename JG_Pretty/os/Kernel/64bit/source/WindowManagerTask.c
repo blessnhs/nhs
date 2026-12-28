@@ -211,8 +211,8 @@ BOOL ProcessMouseData( void )
         if( bIsAbs == TRUE )
         {
             // USB HID Absolute Tablet: exact 1:1 pixel mapping from 0..32767 -> screen resolution
-            iAbsScreenX = ( int )( ( ( QWORD ) iRelativeX * ( QWORD ) iScrW ) / 32768ULL );
-            iAbsScreenY = ( int )( ( ( QWORD ) iRelativeY * ( QWORD ) iScrH ) / 32768ULL );
+            iAbsScreenX = ( int )( ( ( QWORD ) iRelativeX * ( QWORD ) iScrW ) / 32768ULL ) + pstWindowManager->stScreenArea.iX1;
+            iAbsScreenY = ( int )( ( ( QWORD ) iRelativeY * ( QWORD ) iScrH ) / 32768ULL ) + pstWindowManager->stScreenArea.iY1;
             bHasAbsolute = TRUE;
             iTotalDX = 0;
             iTotalDY = 0;
@@ -861,11 +861,7 @@ BOOL ProcessEventQueueData( void )
 void DrawResizeMarker( const RECT* pstArea, BOOL bShowMarker )
 {
     RECT stMarkerArea;
-    WINDOWMANAGER* pstWindowManager;
-    
-    // 윈도우 매니저를 반환
-    pstWindowManager = GetWindowManager();
-    
+
     // 윈도우 크기 변경 표식을 출력하는 경우
     if( bShowMarker == TRUE )
     {
@@ -873,53 +869,44 @@ void DrawResizeMarker( const RECT* pstArea, BOOL bShowMarker )
         SetRectangleData( pstArea->iX1, pstArea->iY1, 
             pstArea->iX1 + WINDOWMANAGER_RESIZEMARKERSIZE, 
             pstArea->iY1 + WINDOWMANAGER_RESIZEMARKERSIZE, &stMarkerArea );
-        InternalDrawRect( &( pstWindowManager->stScreenArea ), 
-                pstWindowManager->pstVideoMemory, stMarkerArea.iX1, stMarkerArea.iY1,
+        DrawScreenRectangle( stMarkerArea.iX1, stMarkerArea.iY1,
                 stMarkerArea.iX2, stMarkerArea.iY1 + WINDOWMANAGER_THICK_RESIZEMARKER,
-                WINDOWMANAGER_COLOR_RESIZEMARKER, TRUE );
-        InternalDrawRect( &( pstWindowManager->stScreenArea ), 
-                pstWindowManager->pstVideoMemory, stMarkerArea.iX1, stMarkerArea.iY1,
+                WINDOWMANAGER_COLOR_RESIZEMARKER );
+        DrawScreenRectangle( stMarkerArea.iX1, stMarkerArea.iY1,
                 stMarkerArea.iX1 + WINDOWMANAGER_THICK_RESIZEMARKER, stMarkerArea.iY2, 
-                WINDOWMANAGER_COLOR_RESIZEMARKER, TRUE );
+                WINDOWMANAGER_COLOR_RESIZEMARKER );
         
         // 오른쪽 위 표식
         SetRectangleData( pstArea->iX2 - WINDOWMANAGER_RESIZEMARKERSIZE, 
             pstArea->iY1, pstArea->iX2, pstArea->iY1 + WINDOWMANAGER_RESIZEMARKERSIZE,
             &stMarkerArea );
-        InternalDrawRect( &( pstWindowManager->stScreenArea ), 
-                pstWindowManager->pstVideoMemory, stMarkerArea.iX1, stMarkerArea.iY1,
+        DrawScreenRectangle( stMarkerArea.iX1, stMarkerArea.iY1,
                 stMarkerArea.iX2, stMarkerArea.iY1 + WINDOWMANAGER_THICK_RESIZEMARKER, 
-                WINDOWMANAGER_COLOR_RESIZEMARKER, TRUE );
-        InternalDrawRect( &( pstWindowManager->stScreenArea ), 
-                pstWindowManager->pstVideoMemory, stMarkerArea.iX2 - 
+                WINDOWMANAGER_COLOR_RESIZEMARKER );
+        DrawScreenRectangle( stMarkerArea.iX2 - 
                 WINDOWMANAGER_THICK_RESIZEMARKER, stMarkerArea.iY1,
-                stMarkerArea.iX2, stMarkerArea.iY2, WINDOWMANAGER_COLOR_RESIZEMARKER,
-                TRUE );
+                stMarkerArea.iX2, stMarkerArea.iY2, WINDOWMANAGER_COLOR_RESIZEMARKER );
 
         // 왼쪽 아래 표식
         SetRectangleData( pstArea->iX1, pstArea->iY2 - WINDOWMANAGER_RESIZEMARKERSIZE, 
             pstArea->iX1 + WINDOWMANAGER_RESIZEMARKERSIZE, pstArea->iY2, &stMarkerArea );
-        InternalDrawRect( &( pstWindowManager->stScreenArea ), 
-                pstWindowManager->pstVideoMemory, stMarkerArea.iX1, stMarkerArea.iY2 - 
+        DrawScreenRectangle( stMarkerArea.iX1, stMarkerArea.iY2 - 
                 WINDOWMANAGER_THICK_RESIZEMARKER, stMarkerArea.iX2, stMarkerArea.iY2, 
-                WINDOWMANAGER_COLOR_RESIZEMARKER, TRUE );
-        InternalDrawRect( &( pstWindowManager->stScreenArea ), 
-                pstWindowManager->pstVideoMemory, stMarkerArea.iX1, stMarkerArea.iY1,
+                WINDOWMANAGER_COLOR_RESIZEMARKER );
+        DrawScreenRectangle( stMarkerArea.iX1, stMarkerArea.iY1,
                 stMarkerArea.iX1 + WINDOWMANAGER_THICK_RESIZEMARKER, stMarkerArea.iY2, 
-                WINDOWMANAGER_COLOR_RESIZEMARKER, TRUE );
+                WINDOWMANAGER_COLOR_RESIZEMARKER );
 
         // 오른쪽 아래 표식
         SetRectangleData( pstArea->iX2 - WINDOWMANAGER_RESIZEMARKERSIZE, 
             pstArea->iY2 - WINDOWMANAGER_RESIZEMARKERSIZE, pstArea->iX2, pstArea->iY2,
             &stMarkerArea );
-        InternalDrawRect( &( pstWindowManager->stScreenArea ), 
-                pstWindowManager->pstVideoMemory, stMarkerArea.iX1, stMarkerArea.iY2 - 
+        DrawScreenRectangle( stMarkerArea.iX1, stMarkerArea.iY2 - 
                 WINDOWMANAGER_THICK_RESIZEMARKER, stMarkerArea.iX2, stMarkerArea.iY2, 
-                WINDOWMANAGER_COLOR_RESIZEMARKER, TRUE );
-        InternalDrawRect( &( pstWindowManager->stScreenArea ), 
-                pstWindowManager->pstVideoMemory, stMarkerArea.iX2 - 
+                WINDOWMANAGER_COLOR_RESIZEMARKER );
+        DrawScreenRectangle( stMarkerArea.iX2 - 
                 WINDOWMANAGER_THICK_RESIZEMARKER, stMarkerArea.iY1, stMarkerArea.iX2, 
-                stMarkerArea.iY2, WINDOWMANAGER_COLOR_RESIZEMARKER, TRUE );
+                stMarkerArea.iY2, WINDOWMANAGER_COLOR_RESIZEMARKER );
     }
     // 윈도우 크기 변경 표식을 삭제하는 경우
     else

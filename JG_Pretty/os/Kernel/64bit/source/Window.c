@@ -28,6 +28,7 @@
 #include "Utility.h"
 #include "JPEG.h"
 #include "GPU/i915_kbl.h"
+#include "Display.h"
 #include "FAT32/fat_filelib.h"
 // GUI 시스템 관련 자료구조
 static WINDOWPOOLMANAGER gs_stWindowPoolManager;
@@ -35,17 +36,6 @@ static WINDOWPOOLMANAGER gs_stWindowPoolManager;
 static WINDOWMANAGER gs_stWindowManager;
 static MUTEX gs_stWmQueueLock;
 
-// 논리 해상도 <-> 물리 UEFI GOP 고속 바이리니어 안티앨리어싱 스케일링 LUT (최대 4096x2160)
-#define DISPLAY_LUT_MAX_W   4096
-#define DISPLAY_LUT_MAX_H   2160
-static WORD gs_awPhysToLogX0[ DISPLAY_LUT_MAX_W ];
-static WORD gs_awPhysToLogX1[ DISPLAY_LUT_MAX_W ];
-static BYTE gs_abPhysWeightX[ DISPLAY_LUT_MAX_W ];
-static WORD gs_awPhysToLogY0[ DISPLAY_LUT_MAX_H ];
-static WORD gs_awPhysToLogY1[ DISPLAY_LUT_MAX_H ];
-static BYTE gs_abPhysWeightY[ DISPLAY_LUT_MAX_H ];
-
-extern void Panel_OnResolutionChanged( int iNewWidth, int iNewHeight );
 static inline WORD ConvertColorToRGB565( COLOR stColor );
 
 /**
@@ -58,7 +48,7 @@ static inline WORD ConvertColorToRGB565( COLOR stColor );
  *  반환   : DWORD - 섞은 색
  *  콜스택 : Win32 앱 → [gs_vWin32Exports] w32_SetConsoleTitleA() → DrawWindowTitle() → BlendPixelsFast()
  *           또는 부트로더 → START → Main() → StartWindowManager() → InitializeGUISystem() → CreateWindow() → DrawWindowTitle() → BlendPixelsFast()
- *  호출하는 곳 : FlushLogicalRectToPhysicalGOP(), DrawWindowTitle(), DrawButton()
+ *  호출하는 곳 : DrawWindowTitle(), DrawButton()
  */
 static inline DWORD BlendPixelsFast( DWORD c0, DWORD c1, DWORD w1 )
 {
@@ -69,159 +59,6 @@ static inline DWORD BlendPixelsFast( DWORD c0, DWORD c1, DWORD w1 )
     DWORD g  = ( ( ( c0 & 0x0000FF00U ) * w0 + ( c1 & 0x0000FF00U ) * w1 ) >> 8 ) & 0x0000FF00U;
     // [비트] 따로 계산한 빨강·파랑과 초록을 다시 합친다
     return rb | g;
-}
-
-/**
- *  화면 크기를 바꿔 볼 때 쓸 표 만들기: 화면의 각 점이 원래 그림의 어느 두 점을 몇 대 몇으로 섞는지
- *
- *  입력   : iLogW (int) - 원래 그림의 가로 크기
- *           iLogH (int) - 원래 그림의 세로 크기
- *           iPhysW (int) - 실제 화면의 가로 크기
- *           iPhysH (int) - 실제 화면의 세로 크기
- *  반환   : 없음
- *  콜스택 : Win32 앱 → [gs_vWin32Exports] w32_JG_SetDisplayResolution() → SetDisplayResolution() → RebuildDisplayScaleLUT()
- *  호출하는 곳 : SetDisplayResolution()
- */
-static void RebuildDisplayScaleLUT( int iLogW, int iLogH, int iPhysW, int iPhysH )
-{
-    int pw = ( iPhysW > DISPLAY_LUT_MAX_W ) ? DISPLAY_LUT_MAX_W : iPhysW;
-    int ph = ( iPhysH > DISPLAY_LUT_MAX_H ) ? DISPLAY_LUT_MAX_H : iPhysH;
-    long maxX = ( long )( iLogW - 1 ) * 256L;
-    long maxY = ( long )( iLogH - 1 ) * 256L;
-
-    /* Centered-pixel fixed-point mapping preserves ALL 1px bitmap font strokes up to 2.0x scaling */
-    for( int x = 0 ; x < pw ; x++ )
-    {
-        long fp = ( ( ( long )( x * 2 + 1 ) * ( long ) iLogW * 128L ) / ( long ) iPhysW ) - 128L;
-        if( fp < 0 ) fp = 0;
-        if( fp > maxX ) fp = maxX;
-        // [비트] 위쪽은 점 번호, 아래 8비트는 섞는 비율이다 (소수를 정수로 나타낸 것)
-        int x0 = ( int )( fp >> 8 );
-        int x1 = ( x0 + 1 < iLogW ) ? ( x0 + 1 ) : x0;
-        gs_awPhysToLogX0[ x ] = ( WORD ) x0;
-        gs_awPhysToLogX1[ x ] = ( WORD ) x1;
-        // [비트] 아래 8비트만 쓴다
-        gs_abPhysWeightX[ x ] = ( BYTE )( fp & 0xFF );
-    }
-    for( int y = 0 ; y < ph ; y++ )
-    {
-        long fp = ( ( ( long )( y * 2 + 1 ) * ( long ) iLogH * 128L ) / ( long ) iPhysH ) - 128L;
-        if( fp < 0 ) fp = 0;
-        if( fp > maxY ) fp = maxY;
-        // [비트] 위쪽은 점 번호, 아래 8비트는 섞는 비율이다
-        int y0 = ( int )( fp >> 8 );
-        int y1 = ( y0 + 1 < iLogH ) ? ( y0 + 1 ) : y0;
-        gs_awPhysToLogY0[ y ] = ( WORD ) y0;
-        gs_awPhysToLogY1[ y ] = ( WORD ) y1;
-        gs_abPhysWeightY[ y ] = ( BYTE )( fp & 0xFF );
-    }
-}
-
-/**
- *  정한 해상도의 그림을 실제 화면 크기로 늘리거나 줄여 보내기
- *
- *  기능   : 표에 적힌 네 점을 섞어 부드럽게 만든다. 실제 해상도로 쓰고 있으면 아무 일도 하지 않는다
- *  입력   : pstLogRect (const RECT*) - 바뀐 영역
- *  반환   : 없음
- *  콜스택 : 부트로더 → START → Main() → StartWindowManager() → MoveCursor() → RedrawWindowByArea() → FlushLogicalRectToPhysicalGOP()
- *           또는 Win32 앱 → [gs_vWin32Exports] w32_JG_SetDisplayResolution() → SetDisplayResolution() → RedrawWindowByArea() → FlushLogicalRectToPhysicalGOP()
- *  호출하는 곳 : RedrawWindowByArea(), DrawCursor()
- *  호출하는 함수 : BlendPixelsFast(), ConvertColorToRGB565()
- */
-static void FlushLogicalRectToPhysicalGOP( const RECT* pstLogRect )
-{
-    if( !gs_stWindowManager.bScaledDisplay || !gs_stWindowManager.pdwLogicalFB || !pstLogRect )
-        return;
-
-    int logW  = gs_stWindowManager.stScreenArea.iX2 + 1;
-    int logH  = gs_stWindowManager.stScreenArea.iY2 + 1;
-    int physW = gs_stWindowManager.iPhysWidth;
-    int physH = gs_stWindowManager.iPhysHeight;
-    if( logW <= 0 || logH <= 0 || physW <= 0 || physH <= 0 ) return;
-    if( physW > DISPLAY_LUT_MAX_W ) physW = DISPLAY_LUT_MAX_W;
-    if( physH > DISPLAY_LUT_MAX_H ) physH = DISPLAY_LUT_MAX_H;
-
-    int lx1 = pstLogRect->iX1; int ly1 = pstLogRect->iY1;
-    int lx2 = pstLogRect->iX2; int ly2 = pstLogRect->iY2;
-    if( lx1 < 0 ) lx1 = 0; if( ly1 < 0 ) ly1 = 0;
-    if( lx2 >= logW ) lx2 = logW - 1;
-    if( ly2 >= logH ) ly2 = logH - 1;
-    if( lx1 > lx2 || ly1 > ly2 ) return;
-
-    int px1 = ( int )( ( ( QWORD ) lx1 * ( QWORD ) physW ) / ( QWORD ) logW ) - 2;
-    int py1 = ( int )( ( ( QWORD ) ly1 * ( QWORD ) physH ) / ( QWORD ) logH ) - 2;
-    int px2 = ( int )( ( ( QWORD )( lx2 + 1 ) * ( QWORD ) physW ) / ( QWORD ) logW ) + 2;
-    int py2 = ( int )( ( ( QWORD )( ly2 + 1 ) * ( QWORD ) physH ) / ( QWORD ) logH ) + 2;
-    if( px1 < 0 ) px1 = 0; if( py1 < 0 ) py1 = 0;
-    if( px2 >= physW ) px2 = physW - 1;
-    if( py2 >= physH ) py2 = physH - 1;
-
-    const DWORD* pdwSrcBase = gs_stWindowManager.pdwLogicalFB;
-    DWORD physStride = gs_stWindowManager.dwPhysPixelsPerScanLine;
-
-    if( gs_stWindowManager.dwPhysBitsPerPixel == 32 )
-    {
-        DWORD* pdwDstBase = ( DWORD* ) gs_stWindowManager.qwPhysVideoMemoryAddress;
-        BOOL bSwapRB = ( gs_stWindowManager.dwPhysPixelFormat == UEFI_PIXELFORMAT_RGBX8888 );
-        for( int py = py1 ; py <= py2 ; py++ )
-        {
-            const DWORD* pRow0 = pdwSrcBase + ( QWORD ) gs_awPhysToLogY0[ py ] * ( QWORD ) logW;
-            const DWORD* pRow1 = pdwSrcBase + ( QWORD ) gs_awPhysToLogY1[ py ] * ( QWORD ) logW;
-            DWORD wy = gs_abPhysWeightY[ py ];
-            DWORD* pDstRow = pdwDstBase + ( QWORD ) py * ( QWORD ) physStride;
-
-            if( wy == 0 )
-            {
-                for( int px = px1 ; px <= px2 ; px++ )
-                {
-                    DWORD c = BlendPixelsFast( pRow0[ gs_awPhysToLogX0[ px ] ],
-                                               pRow0[ gs_awPhysToLogX1[ px ] ],
-                                               gs_abPhysWeightX[ px ] );
-                    if( bSwapRB )
-                        // [비트] 화면이 RGBX 순서면 빨강과 파랑의 자리를 바꾼다
-                        c = ( ( c & 0xFFU ) << 16 ) | ( c & 0xFF00U ) | ( ( c >> 16 ) & 0xFFU );
-                    pDstRow[ px ] = c;
-                }
-            }
-            else
-            {
-                for( int px = px1 ; px <= px2 ; px++ )
-                {
-                    int x0 = gs_awPhysToLogX0[ px ];
-                    int x1 = gs_awPhysToLogX1[ px ];
-                    DWORD wx = gs_abPhysWeightX[ px ];
-                    DWORD top = BlendPixelsFast( pRow0[ x0 ], pRow0[ x1 ], wx );
-                    DWORD bot = BlendPixelsFast( pRow1[ x0 ], pRow1[ x1 ], wx );
-                    DWORD c   = BlendPixelsFast( top, bot, wy );
-                    if( bSwapRB )
-                        // [비트] 화면이 RGBX 순서면 빨강과 파랑의 자리를 바꾼다
-                        c = ( ( c & 0xFFU ) << 16 ) | ( c & 0xFF00U ) | ( ( c >> 16 ) & 0xFFU );
-                    pDstRow[ px ] = c;
-                }
-            }
-        }
-    }
-    else
-    {
-        WORD* pwDstBase = ( WORD* ) gs_stWindowManager.qwPhysVideoMemoryAddress;
-        for( int py = py1 ; py <= py2 ; py++ )
-        {
-            const DWORD* pRow0 = pdwSrcBase + ( QWORD ) gs_awPhysToLogY0[ py ] * ( QWORD ) logW;
-            const DWORD* pRow1 = pdwSrcBase + ( QWORD ) gs_awPhysToLogY1[ py ] * ( QWORD ) logW;
-            DWORD wy = gs_abPhysWeightY[ py ];
-            WORD* pDstRow = pwDstBase + ( QWORD ) py * ( QWORD ) physStride;
-            for( int px = px1 ; px <= px2 ; px++ )
-            {
-                int x0 = gs_awPhysToLogX0[ px ];
-                int x1 = gs_awPhysToLogX1[ px ];
-                DWORD wx = gs_abPhysWeightX[ px ];
-                DWORD c = BlendPixelsFast(
-                    BlendPixelsFast( pRow0[ x0 ], pRow0[ x1 ], wx ),
-                    BlendPixelsFast( pRow1[ x0 ], pRow1[ x1 ], wx ), wy );
-                pDstRow[ px ] = ConvertColorToRGB565( ( COLOR ) c );
-            }
-        }
-    }
 }
 
 // 글로벌 UI 테마 팔레트 테이블
@@ -388,9 +225,9 @@ static inline DWORD ConvertColorTo32Bit( COLOR stColor, DWORD dwPixelFormat )
  *
  *  입력   : stColor (COLOR) - 색 (0x00RRGGBB)
  *  반환   : WORD - 16비트 색 (빨강 5비트, 초록 6비트, 파랑 5비트)
- *  콜스택 : 부트로더 → START → Main() → StartWindowManager() → MoveCursor() → RedrawWindowByArea() → FlushLogicalRectToPhysicalGOP() → ConvertColorToRGB565()
- *           또는 Win32 앱 → [gs_vWin32Exports] w32_JG_SetDisplayResolution() → SetDisplayResolution() → RedrawWindowByArea() → FlushLogicalRectToPhysicalGOP() → ConvertColorToRGB565()
- *  호출하는 곳 : FlushLogicalRectToPhysicalGOP(), DrawPixelToFrameBuffer(), CopyWindowBufferToFrameBuffer()
+ *  콜스택 : 부트로더 → START → Main() → StartWindowManager() → MoveCursor() → RedrawWindowByArea() → Display_Flush() → ConvertColorToRGB565()
+ *           또는 Win32 앱 → [gs_vWin32Exports] w32_JG_SetDisplayResolution() → SetDisplayResolution() → RedrawWindowByArea() → Display_Flush() → ConvertColorToRGB565()
+ *  호출하는 곳 : Display_Flush(), DrawPixelToFrameBuffer(), CopyWindowBufferToFrameBuffer()
  */
 static inline WORD ConvertColorToRGB565( COLOR stColor )
 {
@@ -427,7 +264,7 @@ static inline void DrawPixelToFrameBuffer( int iX, int iY, COLOR stColor )
     if( gs_stWindowManager.dwBitsPerPixel == 32 )
     {
         DWORD* pdwFB = ( DWORD* ) gs_stWindowManager.qwVideoMemoryAddress;
-        pdwFB[ ( QWORD ) iY * gs_stWindowManager.dwPixelsPerScanLine + iX ] =
+        pdwFB[ ( long ) iY * ( long ) gs_stWindowManager.dwPixelsPerScanLine + iX ] =
             ConvertColorTo32Bit( stColor, gs_stWindowManager.dwPixelFormat );
     }
     else
@@ -857,6 +694,9 @@ void InitializeGUISystem( void )
     gs_stWindowManager.bScaledDisplay           = FALSE;
     gs_stWindowManager.pdwLogicalFB             = NULL;
 
+    gs_stWindowManager.stMainArea               = gs_stWindowManager.stScreenArea;
+    Display_Init();
+
     // 뮤텍스 초기화
     InitializeMutex( &( gs_stWindowManager.stLock ) );
     InitializeMutex( &gs_stWmQueueLock );
@@ -964,6 +804,7 @@ QWORD GetBackgroundWindowID( void )
 /**
  *  화면 영역의 크기를 반환
  *
+ *  기능   : 모니터를 확장했으면 작업 표시줄이 있는 주 모니터의 영역이다. 왼쪽 위는 항상 (0, 0)이다
  *  입력   : 없음
  *  출력   : pstScreenArea (RECT*) - 화면 영역
  *  반환   : 없음
@@ -974,7 +815,7 @@ QWORD GetBackgroundWindowID( void )
  */
 void GetScreenArea( RECT* pstScreenArea )
 {
-    memcpy( pstScreenArea, &( gs_stWindowManager.stScreenArea ), sizeof( RECT ) );
+    memcpy( pstScreenArea, &( gs_stWindowManager.stMainArea ), sizeof( RECT ) );
 }
 
 /**
@@ -1009,21 +850,22 @@ void GetPhysicalDisplayResolution( int* piWidth, int* piHeight )
  */
 BOOL CopyScreenRectangle( COLOR* destination, int stride, int x, int y, int width, int height )
 {
-    if( !destination || x < 0 || y < 0 || width <= 0 || height <= 0 || stride < width )
+    if( !destination || width <= 0 || height <= 0 || stride < width )
         return FALSE;
 
     Lock( &gs_stWindowManager.stLock );
-    int w = GetRectangleWidth( &gs_stWindowManager.stScreenArea );
-    int h = GetRectangleHeight( &gs_stWindowManager.stScreenArea );
+    const RECT* area = &gs_stWindowManager.stScreenArea;
+    int w = GetRectangleWidth( area );
     DWORD screenStride = gs_stWindowManager.dwPixelsPerScanLine;
     DWORD bpp = gs_stWindowManager.dwBitsPerPixel;
     QWORD address = gs_stWindowManager.qwVideoMemoryAddress;
-    BOOL ok = x < w && y < h && width <= w - x && height <= h - y &&
+    BOOL ok = x >= area->iX1 && y >= area->iY1 && x <= area->iX2 && y <= area->iY2 &&
+              width <= area->iX2 - x + 1 && height <= area->iY2 - y + 1 &&
               address && screenStride >= (DWORD)w && (bpp == 16 || bpp == 32);
     if( ok && bpp == 32 )
     {
         BOOL swap = gs_stWindowManager.dwPixelFormat == UEFI_PIXELFORMAT_RGBX8888;
-        const volatile DWORD* source = (const volatile DWORD*)address + (QWORD)y * screenStride + x;
+        const volatile DWORD* source = (const volatile DWORD*)address + (long)y * (long)screenStride + x;
         for( int row = 0; row < height; ++row )
         {
             for( int col = 0; col < width; ++col )
@@ -1039,7 +881,7 @@ BOOL CopyScreenRectangle( COLOR* destination, int stride, int x, int y, int widt
     }
     else if( ok )
     {
-        const volatile WORD* source = (const volatile WORD*)address + (QWORD)y * screenStride + x;
+        const volatile WORD* source = (const volatile WORD*)address + (long)y * (long)screenStride + x;
         for( int row = 0; row < height; ++row )
         {
             for( int col = 0; col < width; ++col )
@@ -1060,138 +902,21 @@ BOOL CopyScreenRectangle( COLOR* destination, int stride, int x, int y, int widt
 /**
  *  화면 해상도 바꾸기
  *
- *  기능   : 모니터의 해상도와 다르면 메모리에 그린 뒤 늘리거나 줄여 보낸다. 화면 밖으로 나간 창은 안으로 옮긴다
+ *  기능   : 모니터의 배치와 회전은 그대로 두고 주 화면의 해상도만 바꾼다
  *  입력   : iWidth (int) - 가로 크기 (픽셀)
  *           iHeight (int) - 세로 크기 (픽셀)
  *  반환   : BOOL - 성공이면 TRUE, 640x480보다 작거나 2560x1600보다 크면 FALSE
  *  콜스택 : Win32 앱 → [gs_vWin32Exports] w32_JG_SetDisplayResolution() → SetDisplayResolution()
  *  호출하는 곳 : w32_JG_SetDisplayResolution()
- *  호출하는 함수 : AllocateMemory(), FreeMemory(), memset(), Lock(), RebuildDisplayScaleLUT(), GetVBEModeInfoBlock(), Unlock(), ResizeWindow(), DrawRect(), DrawBackgroundImage() 외 8개
+ *  호출하는 함수 : Display_GetLayout(), Display_SetLayout()
  */
 BOOL SetDisplayResolution( int iWidth, int iHeight )
 {
-    if( iWidth < 640 || iWidth > 2560 || iHeight < 480 || iHeight > 1600 )
-        return FALSE;
-
-    int curW = gs_stWindowManager.stScreenArea.iX2 + 1;
-    int curH = gs_stWindowManager.stScreenArea.iY2 + 1;
-    if( curW == iWidth && curH == iHeight )
-        return TRUE;
-
-    BOOL bNative = ( iWidth == gs_stWindowManager.iPhysWidth &&
-                     iHeight == gs_stWindowManager.iPhysHeight );
-
-    BYTE* pbNewBitmap = ( BYTE* ) AllocateMemory( ( ( QWORD ) iWidth * ( QWORD ) iHeight + 7 ) / 8 );
-    if( pbNewBitmap == NULL ) return FALSE;
-
-    DWORD* pdwNewFB = NULL;
-    if( !bNative )
-    {
-        pdwNewFB = ( DWORD* ) AllocateMemory( ( QWORD ) iWidth * ( QWORD ) iHeight * sizeof( DWORD ) );
-        if( pdwNewFB == NULL )
-        {
-            FreeMemory( pbNewBitmap );
-            return FALSE;
-        }
-        memset( pdwNewFB, 0, ( QWORD ) iWidth * ( QWORD ) iHeight * sizeof( DWORD ) );
-    }
-
-    BYTE*  pbOldBitmap = NULL;
-    DWORD* pdwOldFB    = NULL;
-
-    Lock( &( gs_stWindowManager.stLock ) );
-    pbOldBitmap = gs_stWindowManager.pbDrawBitmap;
-    pdwOldFB    = gs_stWindowManager.pdwLogicalFB;
-    gs_stWindowManager.pbDrawBitmap = pbNewBitmap;
-
-    if( bNative )
-    {
-        gs_stWindowManager.bScaledDisplay      = FALSE;
-        gs_stWindowManager.pdwLogicalFB        = NULL;
-        gs_stWindowManager.qwVideoMemoryAddress = gs_stWindowManager.qwPhysVideoMemoryAddress;
-        gs_stWindowManager.pstVideoMemory      = ( COLOR* ) gs_stWindowManager.qwPhysVideoMemoryAddress;
-        gs_stWindowManager.dwBitsPerPixel      = gs_stWindowManager.dwPhysBitsPerPixel;
-        gs_stWindowManager.dwPixelsPerScanLine = gs_stWindowManager.dwPhysPixelsPerScanLine;
-        gs_stWindowManager.dwPixelFormat       = gs_stWindowManager.dwPhysPixelFormat;
-    }
-    else
-    {
-        gs_stWindowManager.pdwLogicalFB        = pdwNewFB;
-        gs_stWindowManager.qwVideoMemoryAddress = ( QWORD ) pdwNewFB;
-        gs_stWindowManager.pstVideoMemory      = ( COLOR* ) pdwNewFB;
-        gs_stWindowManager.dwBitsPerPixel      = 32;
-        gs_stWindowManager.dwPixelsPerScanLine = ( DWORD ) iWidth;
-        gs_stWindowManager.dwPixelFormat       = UEFI_PIXELFORMAT_BGRX8888;
-        RebuildDisplayScaleLUT( iWidth, iHeight, gs_stWindowManager.iPhysWidth, gs_stWindowManager.iPhysHeight );
-        gs_stWindowManager.bScaledDisplay      = TRUE;
-    }
-
-    gs_stWindowManager.stScreenArea.iX1 = 0;
-    gs_stWindowManager.stScreenArea.iY1 = 0;
-    gs_stWindowManager.stScreenArea.iX2 = iWidth - 1;
-    gs_stWindowManager.stScreenArea.iY2 = iHeight - 1;
-
-    if( gs_stWindowManager.iMouseX >= iWidth )  gs_stWindowManager.iMouseX = iWidth / 2;
-    if( gs_stWindowManager.iMouseY >= iHeight ) gs_stWindowManager.iMouseY = iHeight / 2;
-
-    VBEMODEINFOBLOCK* pstVBE = GetVBEModeInfoBlock();
-    if( pstVBE != NULL )
-    {
-        pstVBE->wXResolution = ( WORD ) iWidth;
-        pstVBE->wYResolution = ( WORD ) iHeight;
-    }
-    Unlock( &( gs_stWindowManager.stLock ) );
-
-    if( pbOldBitmap ) FreeMemory( pbOldBitmap );
-    if( pdwOldFB )    FreeMemory( pdwOldFB );
-
-    // 배경 윈도우 크기 변경 + 배경화면 재렌더링
-    QWORD qwBgID = gs_stWindowManager.qwBackgoundWindowID;
-    ResizeWindow( qwBgID, 0, 0, iWidth, iHeight );
-    DrawRect( qwBgID, 0, 0, iWidth - 1, iHeight - 1, WINDOW_COLOR_SYSTEMBACKGROUND, TRUE );
-    DrawBackgroundImage();
-
-    // 바탕화면 런처 및 하단 태스크바 해상도 재배치
-    Panel_OnResolutionChanged( iWidth, iHeight );
-
-    // 화면 밖으로 나간 일반 윈도우를 새 화면 안으로 안전하게 이동
-    QWORD vqwMoveIDs[ 32 ];
-    int viMoveX[ 32 ], viMoveY[ 32 ];
-    int iMoveCnt = 0;
-    Lock( &( gs_stWindowManager.stLock ) );
-    WINDOW* pstW = GetHeaderFromList( &( gs_stWindowManager.stWindowList ) );
-    while( pstW != NULL && iMoveCnt < 32 )
-    {
-        // [비트] 바탕화면이 아니고 제목 줄이 있는 창만 옮긴다
-        if( pstW->stLink.qwID != qwBgID && ( pstW->dwFlags & WINDOW_FLAGS_DRAWTITLE ) )
-        {
-            int wx = pstW->stArea.iX1;
-            int wy = pstW->stArea.iY1;
-            int ww = GetRectangleWidth( &( pstW->stArea ) );
-            int wh = GetRectangleHeight( &( pstW->stArea ) );
-            int nx = wx, ny = wy;
-            if( nx + ww > iWidth )  nx = iWidth - ww;
-            if( ny + wh > iHeight - 32 ) ny = iHeight - 32 - wh;
-            if( nx < 4 ) nx = 4;
-            if( ny < 4 ) ny = 4;
-            if( nx != wx || ny != wy )
-            {
-                vqwMoveIDs[ iMoveCnt ] = pstW->stLink.qwID;
-                viMoveX[ iMoveCnt ] = nx;
-                viMoveY[ iMoveCnt ] = ny;
-                iMoveCnt++;
-            }
-        }
-        pstW = GetNextFromList( &( gs_stWindowManager.stWindowList ), pstW );
-    }
-    Unlock( &( gs_stWindowManager.stLock ) );
-    for( int k = 0 ; k < iMoveCnt ; k++ )
-        MoveWindow( vqwMoveIDs[ k ], viMoveX[ k ], viMoveY[ k ] );
-
-    RECT stFull;
-    SetRectangleData( 0, 0, iWidth - 1, iHeight - 1, &stFull );
-    RedrawWindowByArea( &stFull, WINDOW_INVALIDID );
-    return TRUE;
+    DISPLAYLAYOUT stLayout;
+    Display_GetLayout( &stLayout );
+    stLayout.iWidth = iWidth;
+    stLayout.iHeight = iHeight;
+    return Display_SetLayout( &stLayout );
 }
 
 /**
@@ -1613,7 +1338,7 @@ BOOL ShowWindow( QWORD qwWindowID, BOOL bShow )
  *  호출하는 곳 : RedrawWindowByArea()
  *  호출하는 함수 : memcpy()
  */
-static void CopyRowToFB( void* pvDst, const void* pvSrc, int iBytes )
+void CopyRowToFB( void* pvDst, const void* pvSrc, int iBytes )
 {
     BYTE* d = ( BYTE* ) pvDst;
     const BYTE* s = ( const BYTE* ) pvSrc;
@@ -1721,7 +1446,7 @@ BOOL RedrawWindowByArea( const RECT* pstArea, QWORD qwDrawWindowID )
             int iSrcX = stFastArea.iX1 - pstWindow->stArea.iX1;
             int iSrcY = stFastArea.iY1 - pstWindow->stArea.iY1;
             DWORD* pdwFB = ( DWORD* ) gs_stWindowManager.qwVideoMemoryAddress +
-                           ( QWORD ) stFastArea.iY1 * ( QWORD ) iScrStride + stFastArea.iX1;
+                           ( long ) stFastArea.iY1 * iScrStride + stFastArea.iX1;
             COLOR* pstSrc = pstWindow->pstWindowBuffer + ( QWORD ) iSrcY * ( QWORD ) iWinW + iSrcX;
             int iRowBytes = iCopyW * ( int ) sizeof( DWORD );
 
@@ -1740,7 +1465,7 @@ BOOL RedrawWindowByArea( const RECT* pstArea, QWORD qwDrawWindowID )
                     gs_stWindowManager.iMouseY + MOUSE_CURSOR_HEIGHT, &stCursorArea );
             if( IsRectangleOverlapped( &stFastArea, &stCursorArea ) == TRUE )
                 DrawCursor( gs_stWindowManager.iMouseX, gs_stWindowManager.iMouseY );
-            FlushLogicalRectToPhysicalGOP( &stFastArea );
+            Display_Flush( &stFastArea );
             return TRUE;
         }
     }
@@ -1859,7 +1584,7 @@ BOOL RedrawWindowByArea( const RECT* pstArea, QWORD qwDrawWindowID )
     {
         DrawCursor( gs_stWindowManager.iMouseX, gs_stWindowManager.iMouseY );
     }
-    FlushLogicalRectToPhysicalGOP( &stOverlappedArea );
+    Display_Flush( &stOverlappedArea );
 }
 
 /**
@@ -1933,7 +1658,7 @@ static void CopyWindowBufferToFrameBuffer( const WINDOW* pstWindow,
             }
 
             pdwCurrentVideoMemoryAddress = ( DWORD* ) gs_stWindowManager.qwVideoMemoryAddress +
-                ( QWORD )( stOverlappedArea.iY1 + iOffsetY ) * iScreenWidth +
+                ( long )( stOverlappedArea.iY1 + iOffsetY ) * iScreenWidth +
                 stOverlappedArea.iX1;
 
             pstCurrentWindowBufferAddress = pstWindow->pstWindowBuffer +
@@ -3065,11 +2790,11 @@ BOOL ToggleMaximizeWindow( QWORD qwWindowID )
         pstWindow->stRestoreArea = pstWindow->stArea;
         // [비트] WINDOW_FLAGS_MAXIMIZED 표시를 켠다 (다른 비트는 그대로)
         pstWindow->dwFlags |= WINDOW_FLAGS_MAXIMIZED;
-        stTarget.iX1 = 0;
-        stTarget.iY1 = 0;
-        stTarget.iX2 = gs_stWindowManager.stScreenArea.iX2;
-        stTarget.iY2 = gs_stWindowManager.stScreenArea.iY2 - APPLICATIONPANEL_HEIGHT;
-        if( stTarget.iY2 < WINDOW_HEIGHT_MIN ) stTarget.iY2 = gs_stWindowManager.stScreenArea.iY2;
+        // 창의 가운데가 있는 모니터에 꽉 채운다. 작업 표시줄은 주 모니터에만 있다
+        Display_GetMonitorArea( ( pstWindow->stArea.iX1 + pstWindow->stArea.iX2 ) / 2,
+                                ( pstWindow->stArea.iY1 + pstWindow->stArea.iY2 ) / 2, &stTarget );
+        if( stTarget.iX1 == 0 && stTarget.iY1 == 0 && stTarget.iY2 - APPLICATIONPANEL_HEIGHT >= WINDOW_HEIGHT_MIN )
+            stTarget.iY2 -= APPLICATIONPANEL_HEIGHT;
     }
     else
     {
@@ -4120,7 +3845,7 @@ void SetCursorHiddenArea( const RECT* pstArea )
  *  콜스택 : 부트로더 → START → Main() → StartWindowManager() → MoveCursor() → DrawCursor()
  *           또는 Win32 앱 → [gs_vGuiExports] w32_SetCursorPos() → MoveCursor() → DrawCursor()
  *  호출하는 곳 : RedrawWindowByArea(), MoveCursor()
- *  호출하는 함수 : IsInRectangle(), DrawPixelToFrameBuffer(), SetRectangleData(), FlushLogicalRectToPhysicalGOP()
+ *  호출하는 함수 : IsInRectangle(), DrawPixelToFrameBuffer(), SetRectangleData(), Display_Flush()
  */
 static void DrawCursor( int iX, int iY )
 {
@@ -4134,6 +3859,9 @@ static void DrawCursor( int iX, int iY )
     {
         return;
     }
+
+    // 화면 배치가 바뀌는 도중에 예전 화면 메모리에 쓰지 않도록 한다
+    Lock( &( gs_stWindowManager.stLock ) );
 
     // 커서 데이터의 시작 위치를 설정
     pbCurrentPos = gs_vwMouseBuffer;
@@ -4170,12 +3898,38 @@ static void DrawCursor( int iX, int iY )
             pbCurrentPos++;
         }
     }
+    Unlock( &( gs_stWindowManager.stLock ) );
     if( gs_stWindowManager.bScaledDisplay )
     {
         RECT stCur;
         SetRectangleData( iX, iY, iX + MOUSE_CURSOR_WIDTH, iY + MOUSE_CURSOR_HEIGHT, &stCur );
-        FlushLogicalRectToPhysicalGOP( &stCur );
+        Display_Flush( &stCur );
     }
+}
+
+/**
+ *  창을 거치지 않고 화면에 바로 사각형 채우기 (창 크기 변경 표식)
+ *
+ *  입력   : iX1 (int) - 왼쪽
+ *           iY1 (int) - 위쪽
+ *           iX2 (int) - 오른쪽
+ *           iY2 (int) - 아래쪽
+ *           stColor (COLOR) - 색
+ *  반환   : 없음
+ *  콜스택 : 부트로더 → START → Main() → StartWindowManager() → ProcessMouseData() → DrawResizeMarker() → DrawScreenRectangle()
+ *  호출하는 곳 : DrawResizeMarker()
+ *  호출하는 함수 : Lock(), DrawPixelToFrameBuffer(), Unlock(), Display_Flush()
+ */
+void DrawScreenRectangle( int iX1, int iY1, int iX2, int iY2, COLOR stColor )
+{
+    RECT stArea;
+    Lock( &( gs_stWindowManager.stLock ) );
+    for( int y = iY1 ; y <= iY2 ; y++ )
+        for( int x = iX1 ; x <= iX2 ; x++ )
+            DrawPixelToFrameBuffer( x, y, stColor );
+    Unlock( &( gs_stWindowManager.stLock ) );
+    SetRectangleData( iX1, iY1, iX2, iY2, &stArea );
+    Display_Flush( &stArea );
 }
 
 /**
@@ -4194,24 +3948,14 @@ void MoveCursor( int iX, int iY )
 {
     RECT stPreviousArea;
 
-    // 마우스 커서가 화면을 벗어나지 못하도록 보정
-    if( iX < gs_stWindowManager.stScreenArea.iX1 )
-    {
-        iX = gs_stWindowManager.stScreenArea.iX1;
-    }
-    else if( iX > gs_stWindowManager.stScreenArea.iX2 )
-    {
-        iX = gs_stWindowManager.stScreenArea.iX2;
-    }
-
-    if( iY < gs_stWindowManager.stScreenArea.iY1 )
-    {
-        iY = gs_stWindowManager.stScreenArea.iY1;
-    }
-    else if( iY > gs_stWindowManager.stScreenArea.iY2 )
-    {
-        iY = gs_stWindowManager.stScreenArea.iY2;
-    }
+    // 마우스 커서가 화면을 벗어나지 못하도록 보정. 모니터의 크기가 다르면 화면 밖의 빈 곳이 있으므로
+    // 어느 모니터에도 없는 자리면 가장 가까운 모니터의 끝으로 옮긴다
+    RECT stMonitor;
+    Display_GetMonitorArea( iX, iY, &stMonitor );
+    if( iX < stMonitor.iX1 ) iX = stMonitor.iX1;
+    else if( iX > stMonitor.iX2 ) iX = stMonitor.iX2;
+    if( iY < stMonitor.iY1 ) iY = stMonitor.iY1;
+    else if( iY > stMonitor.iY2 ) iY = stMonitor.iY2;
 
     // 동기화 처리
     Lock( &( gs_stWindowManager.stLock ) );
@@ -5172,7 +4916,7 @@ static void DrawProceduralDesktopWallpaper( QWORD qwWindowID )
  *  호출하는 곳 : InitializeGUISystem(), SetDisplayResolution(), Panel_RefreshDesktop()
  *  호출하는 함수 : GetWindowManager(), DrawCustomWallpaperToWindow(), DrawProceduralDesktopWallpaper(), IsBootDevicesReady(), fl_fopen(), AllocateMemory(), fl_fclose(), fl_fread(), JPEGInit(), printf() 외 5개
  */
-void DrawBackgroundImage( void )
+static void DrawMainBackground( void )
 {
     JPEG* pstJpeg;
     COLOR* pstOutputBuffer;
@@ -5251,8 +4995,8 @@ void DrawBackgroundImage( void )
     }
     
     // 디코딩된 이미지를 윈도우 화면 가운데에 표시
-    iScreenWidth = GetRectangleWidth( &( pstWindowManager->stScreenArea ) );
-    iScreenHeight = GetRectangleHeight( &( pstWindowManager->stScreenArea ) );
+    iScreenWidth = GetRectangleWidth( &( pstWindowManager->stMainArea ) );
+    iScreenHeight = GetRectangleHeight( &( pstWindowManager->stMainArea ) );
 
     iMiddleX = ( iScreenWidth - pstJpeg->width ) / 2;
     iMiddleY = ( iScreenHeight - pstJpeg->height ) / 2;
@@ -5268,6 +5012,21 @@ void DrawBackgroundImage( void )
     FreeMemory( pstJpeg );
 
     fl_fclose( fp );
+}
+
+/**
+ *  바탕화면 그림 그리기 (확장한 모니터까지)
+ *
+ *  입력   : 없음
+ *  반환   : 없음
+ *  콜스택 : 부트로더 → START → Main() → StartWindowManager() → InitializeGUISystem() → DrawBackgroundImage()
+ *  호출하는 곳 : InitializeGUISystem(), Display_SetLayout(), Panel_RefreshDesktop()
+ *  호출하는 함수 : DrawMainBackground(), Display_PaintSecondBackground()
+ */
+void DrawBackgroundImage( void )
+{
+    DrawMainBackground();
+    Display_PaintSecondBackground();
 }
 
 //==============================================================================

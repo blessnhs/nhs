@@ -11,19 +11,20 @@
 #include "Utility.h"
 #include "Task.h"
 #include "Window.h"
+#include "Display.h"
 #include "AUDIO/hda.h"
 #include "FS/vfs.h"
 #include "DebugLog.h"
 
 #define USERSETTINGS_FILE   "WinApps/settings.cfg"
 
-USERSETTINGS g_stUserSettings = { 5, 0, 0, 1, 500, 1, 500, 25, 0, 1, 1, 0, 0, 1, 0, 1, 1, 0, 1 };
+USERSETTINGS g_stUserSettings = { 5, 0, 0, 1, 500, 1, 500, 25, 0, 1, 1, 0, 0, 1, 0, 1, 1, 0, 1, 1, 0, 0, 0, 0, 0, 0 };
 
 static char gs_cDrive = 0;              // drive of the settings file
 static BOOL gs_bLoaded = FALSE;
 static volatile BOOL gs_bSaving = FALSE;
-static char gs_vcSaved[ 512 ];          // text of the file as it was last read or written
-static char gs_vcPending[ 512 ];
+static char gs_vcSaved[ 1024 ];          // text of the file as it was last read or written
+static char gs_vcPending[ 1024 ];
 
 // One line per value: name, address, range
 typedef struct { const char* pcName; int* piValue; int iMin; int iMax; } SETTINGITEM;
@@ -48,6 +49,13 @@ static const SETTINGITEM gs_vstItems[] =
     { "bluetooth",    &g_stUserSettings.iBluetooth,     0,   1 },
     { "sound_out",    &g_stUserSettings.iSoundOut,      0,   6 },
     { "desk_anim",    &g_stUserSettings.iDeskAnim,      0,   1 },
+    { "disp_mode",    &g_stUserSettings.iDisplayMode,   0,   3 },
+    { "disp_side",    &g_stUserSettings.iDisplaySide,   0,   3 },
+    { "disp_main",    &g_stUserSettings.iDisplayMain,   0,   1 },
+    { "disp_turn1",   &g_stUserSettings.iDisplayRotate1, 0,  3 },
+    { "disp_turn2",   &g_stUserSettings.iDisplayRotate2, 0,  3 },
+    { "disp_width",   &g_stUserSettings.iDisplayWidth,  0,   4096 },
+    { "disp_height",  &g_stUserSettings.iDisplayHeight, 0,   4096 },
 };
 #define ITEMCOUNT ( ( int )( sizeof( gs_vstItems ) / sizeof( gs_vstItems[ 0 ] ) ) )
 
@@ -62,7 +70,7 @@ static const SETTINGITEM gs_vstItems[] =
  */
 void UserSettings_Default( void )
 {
-    USERSETTINGS stDefault = { 5, 0, 0, 1, 500, 1, 500, 25, 0, 1, 1, 0, 0, 1, 0, 1, 1, 0, 1 };
+    USERSETTINGS stDefault = { 5, 0, 0, 1, 500, 1, 500, 25, 0, 1, 1, 0, 0, 1, 0, 1, 1, 0, 1, 1, 0, 0, 0, 0, 0, 0 };
     g_stUserSettings = stDefault;
 }
 
@@ -209,6 +217,7 @@ void UserSettings_Load( void )
             sprintf( vcPath, "%c:/WinApps", vstVolume[ i ].letter );
             if( VFS_IsDirectory( vcPath ) ) gs_cDrive = vstVolume[ i ].letter;
         }
+    Display_ApplySaved();
     MakeText( gs_vcSaved );
     gs_bLoaded = TRUE;
 }
@@ -245,8 +254,8 @@ static void SaveTask( void )
 void UserSettings_AutoSave( void )
 {
     static QWORD s_qwNextCheck = 0;
-    static char s_vcSeen[ 512 ];
-    char vcNow[ 512 ];
+    static char s_vcSeen[ 1024 ];
+    char vcNow[ 1024 ];
     QWORD qwNow = GetTickCount();
     if( gs_bLoaded == FALSE || gs_cDrive == 0 || gs_bSaving || qwNow < s_qwNextCheck ) return;
     s_qwNextCheck = qwNow + 1000;

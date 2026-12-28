@@ -325,37 +325,29 @@ static void HaltWithError(EFI_SYSTEM_TABLE *ST, const CHAR16 *msg, EFI_STATUS st
 // Step 1: Configure UEFI Graphics Output Protocol (GOP)
 // =============================================================================
 /**
- *  화면 모드 정하기 (1단계)
+ *  모니터 하나의 화면 모드 정하기
  *
  *  기능   : GOP가 알려 주는 모드를 모두 살펴 점수를 매기고 가장 높은 모드로 바꾼다
  *             - 1920x1080이 2000점으로 가장 높고, 1600x900, 1600x1200, 1440x900 ... 순서다
  *             - 표에 없는 해상도는 800x600~2560x1440 안에서 화소 수에 비례해 점수를 준다
  *             - 32비트 BGRX 형식이면 50점, RGBX이면 40점을 더한다
  *             - 화면을 메모리로 직접 쓸 수 없는 형식(BltOnly)은 뺀다
- *           모드를 바꾼 뒤 프레임버퍼 주소, 크기, 해상도, 한 줄의 화소 수, 색 마스크를 bootInfo에 적는다
- *  입력   : ST (EFI_SYSTEM_TABLE*) - 펌웨어의 시스템 테이블 (콘솔, 부트 서비스, 설정 표)
- *  출력   : bootInfo (UEFIBOOTINFO*) - GOP 정보와 UEFI_BOOTFLAG_GOP_VALID 플래그
- *  반환   : EFI_STATUS - EFI_SUCCESS, GOP가 없으면 펌웨어의 오류 코드
- *  콜스택 : UEFI 펌웨어 → efi_main() → SetupGraphics()
- *  호출하는 곳 : efi_main()
+ *  입력   : ST (EFI_SYSTEM_TABLE*) - 펌웨어의 시스템 테이블
+ *           gop (EFI_GRAPHICS_OUTPUT_PROTOCOL*) - 모니터의 GOP
+ *  반환   : 없음. 바꾸지 못하면 지금 모드를 그대로 쓴다
+ *  콜스택 : UEFI 펌웨어 → efi_main() → SetupGraphics() → SelectBestMode()
+ *  호출하는 곳 : SetupGraphics()
  *  호출하는 함수 : PrintStr()
  */
-static EFI_STATUS SetupGraphics(EFI_SYSTEM_TABLE *ST, UEFIBOOTINFO *bootInfo)
+static void SelectBestMode(EFI_SYSTEM_TABLE *ST, EFI_GRAPHICS_OUTPUT_PROTOCOL *gop)
 {
-    EFI_GUID gopGuid = EFI_GRAPHICS_OUTPUT_PROTOCOL_GUID;
-    EFI_GRAPHICS_OUTPUT_PROTOCOL *gop = NULL;
-    EFI_STATUS status = ST->BootServices->LocateProtocol(&gopGuid, NULL, (VOID **)&gop);
-    if (EFI_ERROR(status) || gop == NULL || gop->Mode == NULL) {
-        return status;
-    }
-
     UINT32 bestMode = gop->Mode->Mode;
     UINT32 bestScore = 0;
 
     for (UINT32 m = 0; m < gop->Mode->MaxMode; m++) {
         EFI_GRAPHICS_OUTPUT_MODE_INFORMATION *info = NULL;
         UINTN infoSize = 0;
-        status = gop->QueryMode(gop, m, &infoSize, &info);
+        EFI_STATUS status = gop->QueryMode(gop, m, &infoSize, &info);
         if (EFI_ERROR(status) || info == NULL) {
             continue;
         }
@@ -408,9 +400,88 @@ static EFI_STATUS SetupGraphics(EFI_SYSTEM_TABLE *ST, UEFIBOOTINFO *bootInfo)
     }
 
     if (bestMode != gop->Mode->Mode) {
-        status = gop->SetMode(gop, bestMode);
+        EFI_STATUS status = gop->SetMode(gop, bestMode);
         if (EFI_ERROR(status)) {
             PrintStr(ST, L"[WARN] GOP SetMode failed, keeping current mode.\r\n");
+        }
+    }
+}
+
+/**
+ *  모니터마다 하나씩 있는 GOP 모으기
+ *
+ *  기능   : 펌웨어는 모니터가 여러 대면 GOP를 여러 개 내놓을 수 있다. 콘솔용 가상 GOP는 장치 경로가 없으므로 뺀다
+ *           (모니터가 둘이면 가상 GOP에는 프레임버퍼 주소가 없어서 그것으로는 화면을 그릴 수 없다)
+ *  입력   : ST (EFI_SYSTEM_TABLE*) - 펌웨어의 시스템 테이블
+ *           max (UINTN) - 받을 수 있는 수
+ *  출력   : list (EFI_GRAPHICS_OUTPUT_PROTOCOL**) - 찾은 GOP
+ *  반환   : UINTN - 찾은 수
+ *  콜스택 : UEFI 펌웨어 → efi_main() → SetupGraphics() → CollectMonitors()
+ *  호출하는 곳 : SetupGraphics()
+ */
+static UINTN CollectMonitors(EFI_SYSTEM_TABLE *ST, EFI_GRAPHICS_OUTPUT_PROTOCOL **list, UINTN max)
+{
+    typedef EFI_STATUS (EFIAPI *LOCATE_HANDLE_BUFFER)(UINT32, EFI_GUID *, VOID *, UINTN *, EFI_HANDLE **);
+    EFI_GUID gopGuid = EFI_GRAPHICS_OUTPUT_PROTOCOL_GUID;
+    EFI_GUID pathGuid = { 0x09576e91, 0x6d3f, 0x11d2, { 0x8e, 0x39, 0x00, 0xa0, 0xc9, 0x69, 0x72, 0x3b } };
+    EFI_HANDLE *handles = NULL;
+    UINTN count = 0, found = 0;
+
+    // 2 = ByProtocol
+    EFI_STATUS status = ((LOCATE_HANDLE_BUFFER)ST->BootServices->LocateHandleBuffer)(2, &gopGuid, NULL, &count, &handles);
+    if (EFI_ERROR(status) || handles == NULL) {
+        return 0;
+    }
+    for (UINTN i = 0; i < count && found < max; i++) {
+        EFI_GRAPHICS_OUTPUT_PROTOCOL *gop = NULL;
+        VOID *path = NULL;
+        if (EFI_ERROR(ST->BootServices->HandleProtocol(handles[i], &pathGuid, &path)) || path == NULL) {
+            continue;
+        }
+        if (EFI_ERROR(ST->BootServices->HandleProtocol(handles[i], &gopGuid, (VOID **)&gop)) || gop == NULL || gop->Mode == NULL) {
+            continue;
+        }
+        list[found++] = gop;
+    }
+    ST->BootServices->FreePool(handles);
+    return found;
+}
+
+/**
+ *  화면 준비 (1단계)
+ *
+ *  기능   : 모니터마다 모드를 정한 뒤 첫 모니터의 프레임버퍼 주소, 크기, 해상도, 한 줄의 화소 수, 색 마스크를 bootInfo에 적는다
+ *           프레임버퍼가 따로 있는 모니터가 하나 더 있으면 qwSecondBase와 그 뒤에 적는다
+ *  입력   : ST (EFI_SYSTEM_TABLE*) - 펌웨어의 시스템 테이블 (콘솔, 부트 서비스, 설정 표)
+ *  출력   : bootInfo (UEFIBOOTINFO*) - GOP 정보와 UEFI_BOOTFLAG_GOP_VALID 플래그
+ *  반환   : EFI_STATUS - EFI_SUCCESS, GOP가 없으면 펌웨어의 오류 코드
+ *  콜스택 : UEFI 펌웨어 → efi_main() → SetupGraphics()
+ *  호출하는 곳 : efi_main()
+ *  호출하는 함수 : CollectMonitors(), SelectBestMode()
+ */
+static EFI_STATUS SetupGraphics(EFI_SYSTEM_TABLE *ST, UEFIBOOTINFO *bootInfo)
+{
+    EFI_GUID gopGuid = EFI_GRAPHICS_OUTPUT_PROTOCOL_GUID;
+    EFI_GRAPHICS_OUTPUT_PROTOCOL *gop = NULL;
+    EFI_STATUS status = ST->BootServices->LocateProtocol(&gopGuid, NULL, (VOID **)&gop);
+    if (EFI_ERROR(status) || gop == NULL || gop->Mode == NULL) {
+        return status;
+    }
+    SelectBestMode(ST, gop);
+
+    // 펌웨어가 고른 GOP에 화면 주소가 없으면(모니터가 여러 대) 진짜 모니터의 것으로 바꾼다
+    EFI_GRAPHICS_OUTPUT_PROTOCOL *monitor[8];
+    UINTN monitors = CollectMonitors(ST, monitor, 8);
+    if (monitors > 1) {
+        for (UINTN i = 0; i < monitors; i++) {
+            SelectBestMode(ST, monitor[i]);
+        }
+    }
+    UINT64 base = gop->Mode->Info->PixelFormat == PixelBltOnly ? 0 : gop->Mode->FrameBufferBase;
+    for (UINTN i = 0; i < monitors && base == 0; i++) {
+        if (monitor[i]->Mode->FrameBufferBase != 0 && monitor[i]->Mode->Info->PixelFormat != PixelBltOnly) {
+            gop = monitor[i];
+            base = gop->Mode->FrameBufferBase;
         }
     }
 
@@ -439,6 +510,27 @@ static EFI_STATUS SetupGraphics(EFI_SYSTEM_TABLE *ST, UEFIBOOTINFO *bootInfo)
         bootInfo->dwRedMask     = cur->PixelInformation.RedMask;
         bootInfo->dwGreenMask   = cur->PixelInformation.GreenMask;
         bootInfo->dwBlueMask    = cur->PixelInformation.BlueMask;
+    }
+
+    // 프레임버퍼가 겹치지 않는 모니터를 하나 더 찾는다. 주소가 같으면 펌웨어가 화면을 복사하고 있는 것이다
+    bootInfo->dwGopCount = (UINT32)monitors;
+    for (UINTN i = 0; i < monitors; i++) {
+        EFI_GRAPHICS_OUTPUT_MODE_INFORMATION *info = monitor[i]->Mode->Info;
+        UINT64 start = monitor[i]->Mode->FrameBufferBase;
+        UINT64 size  = (UINT64)info->PixelsPerScanLine * info->VerticalResolution * 4;
+        if (start == 0 || start + size > 64ULL * 1024 * 1024 * 1024 ||
+            (info->PixelFormat != PixelRedGreenBlueReserved8BitPerColor && info->PixelFormat != PixelBlueGreenRedReserved8BitPerColor) ||
+            (start < base + (UINT64)cur->PixelsPerScanLine * cur->VerticalResolution * 4 && base < start + size)) {
+            continue;
+        }
+        bootInfo->qwSecondBase              = start;
+        bootInfo->qwSecondSize              = size;
+        bootInfo->dwSecondWidth             = info->HorizontalResolution;
+        bootInfo->dwSecondHeight            = info->VerticalResolution;
+        bootInfo->dwSecondPixelsPerScanLine = info->PixelsPerScanLine;
+        bootInfo->dwSecondPixelFormat       = info->PixelFormat == PixelRedGreenBlueReserved8BitPerColor ?
+                                              UEFI_PIXELFORMAT_RGBX8888 : UEFI_PIXELFORMAT_BGRX8888;
+        break;
     }
 
     return EFI_SUCCESS;
@@ -743,6 +835,8 @@ static void AnalyzeMemoryMap(
  *             - 나머지 3GB 위 : 캐시 끔 (PCI 장치, APIC의 레지스터)
  *  입력   : framebufferBase (UINT64) - 프레임버퍼 주소
  *           framebufferSize (UINT64) - 프레임버퍼 크기
+ *           secondBase (UINT64) - 둘째 모니터의 프레임버퍼 주소, 없으면 0
+ *           secondSize (UINT64) - 그 크기
  *           ramBase (UINT64) - 4GB 위쪽 메모리의 시작
  *           ramSize (UINT64) - 4GB 위쪽 메모리의 크기
  *  출력   : 0x100000~0x141FFF - 완성된 페이지 테이블
@@ -751,7 +845,8 @@ static void AnalyzeMemoryMap(
  *  호출하는 곳 : efi_main()
  *  호출하는 함수 : BootMemZero()
  */
-static void BuildPageTables(UINT64 framebufferBase, UINT64 framebufferSize, UINT64 ramBase, UINT64 ramSize)
+static void BuildPageTables(UINT64 framebufferBase, UINT64 framebufferSize, UINT64 secondBase, UINT64 secondSize,
+                            UINT64 ramBase, UINT64 ramSize)
 {
     UINT64 *pml4 = (UINT64 *)0x100000ULL;
     UINT64 *pdpt = (UINT64 *)0x101000ULL;
@@ -782,7 +877,8 @@ static void BuildPageTables(UINT64 framebufferBase, UINT64 framebufferSize, UINT
 
         // Map GOP framebuffer with PWT=1, PCD=0 (PAT1 -> Write-Combining in Kernel64)
         // even when framebufferBase >= 0xC0000000; mark other >= 3GB MMIO/APIC UC.
-        if (framebufferSize > 0 && physAddr >= fbStart && physAddr < fbEnd) {
+        if ((framebufferSize > 0 && physAddr >= fbStart && physAddr < fbEnd) ||
+            (secondBase != 0 && physAddr + 0x200000ULL > secondBase && physAddr < secondBase + secondSize)) {
             // [비트] PWT만 켠다. 커널의 PAT 1번 칸이 Write-Combining이 된다
             flags |= PT_FLAG_PWT;
         } else if (physAddr >= 0xC0000000ULL && !(physAddr >= ramBase && physAddr < ramBase + ramSize)) {
@@ -1087,7 +1183,8 @@ EFI_STATUS EFIAPI efi_main(EFI_HANDLE ImageHandle, EFI_SYSTEM_TABLE *SystemTable
     UEFIBootTraceMark(&bootInfo, 4);
 
     // Build 64GB identity-mapped Page Tables at 0x100000
-    BuildPageTables(bootInfo.qwFramebufferBase, bootInfo.qwFramebufferSize, bootInfo.qwHighRAMBase, bootInfo.qwHighRAMSize);
+    BuildPageTables(bootInfo.qwFramebufferBase, bootInfo.qwFramebufferSize, bootInfo.qwSecondBase, bootInfo.qwSecondSize,
+                    bootInfo.qwHighRAMBase, bootInfo.qwHighRAMSize);
 
     // Jump to Kernel64 EntryPoint.s (0x200000) with clean GDT and 0x6FFFF8 stack
     UEFIBootTraceMark(&bootInfo, 5);

@@ -532,11 +532,11 @@ static void DrawSettingsUI( SETTINGSWINDOW* s )
         y = ChoiceRow( s, x, y, "도트 모험 화면의 움직임", &u->iDeskAnim, "끄기", "켜기" );
         y = ChoiceRow( s, x, y, "시계", &u->iClock24, "오전/오후", "24시간" ) + 10;
         WINDOWMANAGER* pstWM = GetWindowManager();
-        sprintf( line, "지금 해상도: %d x %d, %d비트 색", GetRectangleWidth( &( pstWM->stScreenArea ) ),
-                 GetRectangleHeight( &( pstWM->stScreenArea ) ), ( int ) pstWM->dwBitsPerPixel );
+        sprintf( line, "지금 해상도: %d x %d, %d비트 색", GetRectangleWidth( &( pstWM->stMainArea ) ),
+                 GetRectangleHeight( &( pstWM->stMainArea ) ), ( int ) pstWM->dwBitsPerPixel );
         Text( s, x, y, txtMain, line );
         y += 26;
-        AppButton( s, x, y, 180, "해상도 바꾸기", "display.exe" );
+        AppButton( s, x, y, 180, "해상도와 모니터", "display.exe" );
         AppButton( s, x + 192, y, 180, "바탕화면 그림", "wallpaper.exe" );
         y += 44;
         y = ChoiceRow( s, x, y, "화면 오른쪽 아래 알림", &u->iNotify, "끄기", "켜기" );
