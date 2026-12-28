@@ -34,6 +34,7 @@
 #include "../CrashDump.h"
 #include "../AssemblyUtility.h"
 #include "../Panel.h"
+#include "../Notify.h"
 
 static WIN32_PROCESS* gs_apWin32Procs[WIN32_MAX_PROCS];
 static BOOL           gs_bWin32Inited = FALSE;
@@ -989,6 +990,69 @@ static BOOL pe_load_jgrt(WIN32_PROCESS* pProc)
 }
 
 // ============================================================================
+// JG_RunCapture: 콘솔 창 대신 메모리에 출력을 모은다
+// ============================================================================
+typedef struct WIN32_CAPTURE
+{
+    char*          out;
+    DWORD          cap, len;            // out은 항상 0으로 끝난다
+    volatile int   refs;                // 부른 쪽 하나, 프로그램 하나
+    volatile BOOL  done;
+    DWORD          exitCode;
+    SPINLOCK       lock;
+} WIN32_CAPTURE;
+
+static BOOL pe_execute(const char* szVfsPath, const char* szArgs, BOOL bSyncShell,
+                       char* error, int errorSize, WIN32_CAPTURE* capture, QWORD* taskId);
+
+/**
+ *  모으는 곳에 출력 더하기. 가득 차면 나머지는 버린다
+ *
+ *  입력   : c (WIN32_CAPTURE*) - 모으는 곳
+ *           data (const char*) - 글
+ *           len (DWORD) - 바이트 수
+ *  반환   : 없음
+ *  콜스택 : Win32 앱 → [gs_vWin32Exports] w32_WriteConsoleA() → Win32_ConsoleWrite() → capture_add()
+ *  호출하는 곳 : Win32_ConsoleWrite()
+ *  호출하는 함수 : LockForSpinLock(), UnlockForSpinLock()
+ */
+static void capture_add(WIN32_CAPTURE* c, const char* data, DWORD len)
+{
+    DWORD i;
+    LockForSpinLock(&c->lock);
+    for (i = 0; i < len && c->len + 1 < c->cap; i++)
+        if (data[i]) c->out[c->len++] = data[i];
+    c->out[c->len] = '\0';
+    UnlockForSpinLock(&c->lock);
+}
+
+/**
+ *  모으는 곳의 참조 하나 놓기. 마지막이면 메모리를 돌려준다
+ *
+ *  입력   : c (WIN32_CAPTURE*) - 모으는 곳
+ *           code (DWORD) - 프로그램의 종료 번호 (ended가 TRUE일 때만 쓴다)
+ *           ended (BOOL) - 프로그램이 끝나서 놓는 것이면 TRUE
+ *  반환   : 없음
+ *  콜스택 : (끝나는 프로그램) Win32_CleanupProcess() → win32_free_process() → capture_release()
+ *           Win32 앱 → [gs_vWin32Exports] w32_JG_RunCapture() → Win32_RunCapture() → capture_release()
+ *  호출하는 곳 : win32_free_process(), Win32_RunCapture()
+ *  호출하는 함수 : FreeMemory()
+ */
+static void capture_release(WIN32_CAPTURE* c, DWORD code, BOOL ended)
+{
+    if (ended)
+    {
+        c->exitCode = code;
+        __atomic_store_n(&c->done, TRUE, __ATOMIC_RELEASE);
+    }
+    if (__atomic_sub_fetch(&c->refs, 1, __ATOMIC_ACQ_REL) == 0)
+    {
+        FreeMemory(c->out);
+        FreeMemory(c);
+    }
+}
+
+// ============================================================================
 // Built-in Win32 Console Window
 // ============================================================================
 #define W32_CON_WIN_W   (WIN32_CON_COLS * FONT_ENGLISHWIDTH + 24)
@@ -1008,7 +1072,7 @@ static BOOL pe_load_jgrt(WIN32_PROCESS* pProc)
  */
 static void Win32_EnsureConsoleWindow(WIN32_PROCESS* pProc)
 {
-    if (!pProc || !pProc->guiConsoleMode) return;
+    if (!pProc || !pProc->guiConsoleMode || pProc->capture) return;
     if (pProc->conWinId != WINDOW_INVALIDID && pProc->conWinId != 0) return;
 
     RECT stScreen;
@@ -1097,6 +1161,7 @@ static void Win32_ConsoleScroll(WIN32_PROCESS* pProc)
 void Win32_ConsoleWrite(WIN32_PROCESS* pProc, const char* data, DWORD len)
 {
     if (!data || len == 0) return;
+    if (pProc && pProc->capture) { capture_add(pProc->capture, data, len); return; }
 
     if (!pProc || !pProc->guiConsoleMode)
     {
@@ -1335,6 +1400,7 @@ static void win32_free_process(WIN32_PROCESS* pProc)
         pProc->imageBase = NULL;
     }
 
+    if (pProc->capture) capture_release(pProc->capture, pProc->dwExitCode, TRUE);
     pProc->used = FALSE;
     FreeMemory(pProc);
 }
@@ -1658,6 +1724,18 @@ static void Win32_CrashExitThunk(void)
             }
         }
 
+        if (pProc->capture)                     // 실행한 프로그램에 알린다. 창은 띄우지 않는다
+        {
+            sprintf(text, "\n[crashed: %.40s at %.60s]\n", what, where);
+            Win32_ConsoleWrite(pProc, text, (DWORD)strlen(text));
+            pfnMessageBox = NULL;
+        }
+        else
+        {
+            char kr[96];
+            sprintf(kr, "%.30s이(가) 멈췄습니다. 누르면 AI 비서가 기록을 살핍니다.", win32_path_basename(pProc->exePath));
+            Notify_Post("프로그램 오류", kr, "jgai.exe --log", WINDOW_INVALIDID);
+        }
         sprintf(text, "%.30s stopped.\n%.40s\nat %.38s\nDetails: %s", win32_path_basename(pProc->exePath),
                 what, where, DEBUGLOG_FILENAME);
         if (pfnMessageBox) pfnMessageBox(NULL, text, "Application Error", 0x10);
@@ -1769,10 +1847,28 @@ BOOL Win32_ExecutePE(const char* path, const char* args, BOOL syncShell)
 BOOL Win32_ExecutePEWithError(const char* szVfsPath, const char* szArgs, BOOL bSyncShell,
                              char* error, int errorSize)
 {
+    return pe_execute(szVfsPath, szArgs, bSyncShell, error, errorSize, NULL, NULL);
+}
+
+/**
+ *  Win32_ExecutePEWithError()의 본문. 콘솔 출력을 모을 곳을 함께 받는다
+ *
+ *  입력   : szVfsPath, szArgs, bSyncShell, errorSize - Win32_ExecutePEWithError()와 같다
+ *           capture (WIN32_CAPTURE*) - 콘솔 창 대신 출력을 모을 곳. 없으면 NULL. 성공하면 참조 하나를 프로그램이 갖는다
+ *  출력   : error (char*) - 실패한 까닭
+ *           taskId (QWORD*) - 만든 태스크의 번호. 필요 없으면 NULL
+ *  반환   : BOOL - 태스크를 만들었으면 TRUE
+ *  콜스택 : (여러 곳) → Win32_ExecutePEWithError() → pe_execute()
+ *           Win32 앱 → [gs_vWin32Exports] w32_JG_RunCapture() → Win32_RunCapture() → pe_execute()
+ *  호출하는 곳 : Win32_ExecutePEWithError(), Win32_RunCapture()
+ */
+static BOOL pe_execute(const char* szVfsPath, const char* szArgs, BOOL bSyncShell,
+                       char* error, int errorSize, WIN32_CAPTURE* capture, QWORD* taskId)
+{
     pe_copy_text(error, errorSize, "");
     Win32_InitSubsystem();
     if (!szVfsPath || !szVfsPath[0]) return pe_launch_error(error, errorSize, bSyncShell, "No executable path");
-    if (!bSyncShell) Panel_ProgramStarting(szVfsPath);
+    if (!bSyncShell && !capture) Panel_ProgramStarting(szVfsPath);
 
     DebugLog_SetStage("WIN32:load", szVfsPath);
     DebugLog_Write("WIN32", "LAUNCH_BEGIN path='%s' sync=%d", szVfsPath, bSyncShell ? 1 : 0);
@@ -1905,6 +2001,7 @@ BOOL Win32_ExecutePEWithError(const char* szVfsPath, const char* szArgs, BOOL bS
         return pe_launch_error(error, errorSize, bSyncShell, "Too many concurrent Win32 processes");
     }
 
+    pProc->capture = capture;
     __atomic_store_n(&gs_pPendingLaunch, pProc, __ATOMIC_RELEASE);
     // Win32 앱은 독립 프로세스(TASK_FLAGS_PROCESS)로 생성해 파일 탐색기를 닫아도
     // 실행 중인 Win32 앱이 뮤텍스를 쥔 채 강제 종료되지 않도록 보호한다.
@@ -1919,9 +2016,11 @@ BOOL Win32_ExecutePEWithError(const char* szVfsPath, const char* szArgs, BOOL bS
         __atomic_store_n(&gs_pPendingLaunch, NULL, __ATOMIC_RELEASE);
         Unlock(&gs_stWin32LaunchMutex);
         DebugLog_Write("WIN32", "LAUNCH_FAIL_CREATETASK path='%s'", szVfsPath);
+        pProc->capture = NULL;              // 실행하지 못했으니 참조는 부른 쪽에 남는다
         Win32_CleanupProcess(pProc);
         return pe_launch_error(error, errorSize, bSyncShell, "Cannot create Win32 task");
     }
+    if (taskId) *taskId = pTask->stLink.qwID;
     {
         QWORD waitStart = GetTickCount();
         while (__atomic_load_n(&gs_pPendingLaunch, __ATOMIC_ACQUIRE) != NULL)
@@ -2070,4 +2169,96 @@ void Win32_FormatActiveApps(char* out, int outCap)
     }
     if (count == 0)
         memcpy(out, "none", 5);
+}
+
+/**
+ *  태스크가 보이는 창을 하나라도 띄웠는지
+ *
+ *  입력   : taskId (QWORD) - 태스크 번호
+ *  반환   : BOOL - 있으면 TRUE
+ *  콜스택 : Win32 앱 → [gs_vWin32Exports] w32_JG_RunCapture() → Win32_RunCapture() → task_has_window()
+ *  호출하는 곳 : Win32_RunCapture()
+ *  호출하는 함수 : GetWindowListSnapshot()
+ */
+static BOOL task_has_window(QWORD taskId)
+{
+    WINDOW_SNAPSHOT win[32];
+    int i, n = GetWindowListSnapshot(win, 32);
+    for (i = 0; i < n; i++)
+        if (win[i].qwTaskID == taskId) return TRUE;
+    return FALSE;
+}
+
+/**
+ *  프로그램을 실행하고 콘솔에 쓴 글과 끝난 결과 받기
+ *
+ *  기능   : 콘솔 창을 띄우지 않고 출력을 모은다. 창을 띄우는 프로그램이면 3초 동안 지켜본 뒤 켜 둔 채로 돌아온다. 창도 없이
+ *           waitMs 안에 끝나지 않으면 프로그램을 끝낸다. 입력을 기다리는 프로그램에는 입력이 끝났다고 알린다.
+ *  입력   : path (const char*) - 실행 파일의 경로
+ *           args (const char*) - 명령줄 인자 (240바이트까지)
+ *           cap (DWORD) - out의 크기
+ *           waitMs (DWORD) - 가장 오래 기다릴 시간
+ *  출력   : out (char*) - 콘솔에 쓴 글. 실행하지 못했으면 그 까닭
+ *           exitCode (DWORD*) - 종료 번호. 필요 없으면 NULL
+ *  반환   : int - RUNCAPTURE_ 값
+ *  콜스택 : Win32 앱 → [gs_vWin32Exports] w32_JG_RunCapture() → Win32_RunCapture()
+ *  호출하는 곳 : w32_JG_RunCapture()
+ *  호출하는 함수 : AllocateMemory(), pe_execute(), capture_release(), task_has_window(), Win32_KillProcessOfTask(), Sleep()
+ */
+int Win32_RunCapture(const char* path, const char* args, char* out, DWORD cap, DWORD waitMs, DWORD* exitCode)
+{
+    WIN32_CAPTURE* c;
+    QWORD taskId = 0, start, seen = 0;
+    int result = RUNCAPTURE_EXITED;
+    DWORD i;
+
+    if (exitCode) *exitCode = 0;
+    if (!out || cap < 128) return RUNCAPTURE_FAILED;
+    out[0] = '\0';
+    if (!path || strlen(path) > 250 || (args && strlen(args) > 240))
+    {
+        pe_copy_text(out, (int)cap, "Path or arguments too long");
+        return RUNCAPTURE_FAILED;
+    }
+    c = (WIN32_CAPTURE*)AllocateMemory(sizeof(WIN32_CAPTURE));
+    if (!c) return RUNCAPTURE_FAILED;
+    memset(c, 0, sizeof(*c));
+    InitializeSpinLock(&c->lock);
+    c->out = (char*)AllocateMemory(cap);
+    if (!c->out) { FreeMemory(c); return RUNCAPTURE_FAILED; }
+    c->out[0] = '\0';
+    c->cap = cap;
+    c->refs = 2;
+    if (!pe_execute(path, args, FALSE, out, (int)cap, c, &taskId))
+    {
+        FreeMemory(c->out);
+        FreeMemory(c);
+        return RUNCAPTURE_FAILED;
+    }
+
+    start = GetTickCount();
+    while (!__atomic_load_n(&c->done, __ATOMIC_ACQUIRE))
+    {
+        QWORD now = GetTickCount();
+        Sleep(10);
+        if (!seen && task_has_window(taskId)) seen = now;
+        if (seen && now - seen >= 3000) { result = RUNCAPTURE_WINDOW; break; }
+        if (!seen && now - start >= waitMs)
+        {
+            Win32_KillProcessOfTask(taskId);
+            result = RUNCAPTURE_TIMEOUT;
+            break;
+        }
+    }
+    LockForSpinLock(&c->lock);
+    for (i = 0; i < c->len; i++) out[i] = c->out[i];
+    out[c->len] = '\0';
+    UnlockForSpinLock(&c->lock);
+    if (result == RUNCAPTURE_EXITED)
+    {
+        if (exitCode) *exitCode = c->exitCode;
+        if (c->exitCode == 0xC0000005U) result = RUNCAPTURE_CRASHED;
+    }
+    capture_release(c, 0, FALSE);
+    return result;
 }

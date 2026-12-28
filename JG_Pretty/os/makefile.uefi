@@ -52,6 +52,7 @@ image: BootUEFI Kernel64 WinApps
 		done; \
 		for txt in WinApps/jgtorrent/*.txt; do if [ -f "$$txt" ]; then LC_ALL=C.UTF-8 mcopy -i /tmp/jgos_esp.img "$$txt" ::/WinApps/jgtorrent/; fi; done; \
 		for txt in WinApps/*.txt; do if [ -f "$$txt" ]; then LC_ALL=C.UTF-8 mcopy -i /tmp/jgos_esp.img "$$txt" ::/WinApps/; fi; done; \
+		if [ -f WinApps/tcc/tcc.exe ]; then mcopy -s -i /tmp/jgos_esp.img WinApps/tcc/include WinApps/tcc/lib WinApps/tcc/COPYING ::/WinApps/tcc/; fi; \
 		if [ -f WinApps/jgrt.dll ]; then mcopy -i /tmp/jgos_esp.img WinApps/jgrt.dll ::/WinApps/jgrt.dll; fi; \
 		if ls WinApps/SysWOW64/*.dll >/dev/null 2>&1; then mmd -i /tmp/jgos_esp.img ::/WinApps/SysWOW64; mcopy -i /tmp/jgos_esp.img WinApps/SysWOW64/*.dll ::/WinApps/SysWOW64/; fi; \
 		if sh JGRT/install.sh /tmp/jgos_hub/HUB; then mcopy -s -i /tmp/jgos_esp.img /tmp/jgos_hub/HUB ::/WinApps/; fi; rm -rf /tmp/jgos_hub; \
@@ -88,6 +89,7 @@ image: BootUEFI Kernel64 WinApps
 		done; \
 		for txt in WinApps/jgtorrent/*.txt; do if [ -f "$$txt" ]; then LC_ALL=C.UTF-8 mcopy -i $(ESP_IMG) "$$txt" ::/WinApps/jgtorrent/; fi; done; \
 		for txt in WinApps/*.txt; do if [ -f "$$txt" ]; then LC_ALL=C.UTF-8 mcopy -i $(ESP_IMG) "$$txt" ::/WinApps/; fi; done; \
+		if [ -f WinApps/tcc/tcc.exe ]; then mcopy -s -i $(ESP_IMG) WinApps/tcc/include WinApps/tcc/lib WinApps/tcc/COPYING ::/WinApps/tcc/; fi; \
 		if [ -f WinApps/jgrt.dll ]; then mcopy -i $(ESP_IMG) WinApps/jgrt.dll ::/WinApps/jgrt.dll; fi; \
 		if ls WinApps/SysWOW64/*.dll >/dev/null 2>&1; then mmd -i $(ESP_IMG) ::/WinApps/SysWOW64; mcopy -i $(ESP_IMG) WinApps/SysWOW64/*.dll ::/WinApps/SysWOW64/; fi; \
 		if sh JGRT/install.sh /tmp/jgos_hub/HUB; then mcopy -s -i $(ESP_IMG) /tmp/jgos_hub/HUB ::/WinApps/; fi; rm -rf /tmp/jgos_hub; \

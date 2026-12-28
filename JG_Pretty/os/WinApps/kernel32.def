@@ -82,6 +82,7 @@ EXPORTS
     JG_GetSystemStats
     GetProcAddress
     JG_EnumTasks
+    JG_RunCapture
     JG_KillTask
     JG_ReadDebugLog
     JG_WriteDebugLog

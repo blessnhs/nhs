@@ -440,11 +440,15 @@ static LRESULT backup_proc(HWND w, UINT msg, WPARAM wp, LPARAM lp)
 
 void WinMainCRTStartup(void)
 {
+    char arg[16];
     fd_commit(&g_f[0]); fd_commit(&g_f[1]);
     g_vols = JG_GetVolumes(g_vol, COUNT(g_vol), 0);
     cfg_load();
     app_run(backup_proc, "JGBackup", "Backup", WIN_W, WIN_H);
     app_resizable();
     SetTimer(g_win, 1, 200, 0);
+    /* The AI app starts it like this, after the user agreed there. Newer files in the backup stay in any case */
+    arg_path(arg, sizeof(arg));
+    if (starts_with(arg, "--go")) { g_force = 0; begin(0); }
     app_loop();
 }

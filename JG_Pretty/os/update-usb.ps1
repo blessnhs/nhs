@@ -155,6 +155,11 @@ try {
     Copy-Item -Force "$src\WinApps\Drivers\*" "$usb\WinApps\Drivers\" -Include *.sys, *.inf, *.bin, *.txt
     Copy-Item -Force "$src\WinApps\*.txt" "$usb\WinApps\"
     Copy-Item -Force "$src\WinApps\jgtorrent\*.txt" "$usb\WinApps\jgtorrent\" -Exclude settings.txt
+    # C 컴파일러(AI 비서가 앱을 만들 때 쓴다)의 헤더와 라이브러리
+    if (Test-Path "$src\WinApps\tcc\tcc.exe") {
+        Copy-Item -Force "$src\WinApps\tcc\COPYING" "$usb\WinApps\tcc\"
+        Copy-Item -Force -Recurse "$src\WinApps\tcc\include", "$src\WinApps\tcc\lib" "$usb\WinApps\tcc\"
+    }
     Copy-Item -Force "$src\WinApps\jgrt.dll" "$usb\WinApps\"
     New-Item -ItemType Directory -Force "$usb\WinApps\SysWOW64" | Out-Null
     Copy-Item -Force "$src\WinApps\SysWOW64\*.dll" "$usb\WinApps\SysWOW64\"

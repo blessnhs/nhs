@@ -7,3 +7,7 @@ yt_dbg.log
 
 # mail account of the user (may hold a password)
 mail.cfg
+
+# AI assistant: API key, what it spent, the jobs, its log, copies for undo and its own files
+jgai/*
+!jgai/jgai.exe

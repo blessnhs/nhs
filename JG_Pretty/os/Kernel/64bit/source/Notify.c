@@ -672,6 +672,34 @@ static void CheckDrives( VFS_VOLUME_INFO* pstOld, int* piOld, BOOL bTell )
 }
 
 /**
+ *  AI 비서에 예약한 작업 가운데 지금 할 것을 시작하기
+ *
+ *  기능   : jobs.txt의 한 줄은 "1 07:30 1111100 backup ..." 이다(켜짐, 시각, 일요일부터의 요일 7칸, 할 일). 커널은 시각만
+ *           보고 "jgai.exe --job 줄번호"를 실행한다. 실제 작업은 앱이 사용자에게 승인을 받은 뒤에 한다.
+ *  입력   : pcText (const char*) - jobs.txt의 내용
+ *           iNow (int) - 0시부터의 분
+ *           iWeek (int) - 요일 (일요일 0)
+ *  반환   : 없음
+ *  콜스택 : 부트로더 → START → Main() → StartWindowManager() → (태스크) ApplicationPanelGUITask() → (태스크) Notify_Task() → CheckJobs()
+ *  호출하는 곳 : Notify_Task()
+ *  호출하는 함수 : NextLine(), TwoDigits(), sprintf(), Panel_LaunchWinApp()
+ */
+static void CheckJobs( const char* pcText, int iNow, int iWeek )
+{
+    int iLine = 0;
+    for( const char* p = pcText ; *p ; p = NextLine( p ), iLine++ )
+    {
+        int h, m, i;
+        char vcExe[ 32 ];
+        if( p[ 0 ] != '1' || p[ 1 ] != ' ' || !TwoDigits( p + 2, &h ) || p[ 4 ] != ':' || !TwoDigits( p + 5, &m ) || p[ 7 ] != ' ' ) continue;
+        for( i = 0 ; i < 7 && ( p[ 8 + i ] == '0' || p[ 8 + i ] == '1' ) ; i++ );
+        if( i < 7 || p[ 8 + iWeek ] != '1' || h * 60 + m != iNow ) continue;
+        sprintf( vcExe, "jgai.exe --job %d", iLine );
+        Panel_LaunchWinApp( vcExe );
+    }
+}
+
+/**
  *  알림을 살피는 태스크의 본문
  *
  *  기능   : 1초마다 드라이브를, 1분마다 일정과 알람을 확인한다. 공유 폴더(SMB)의 연결 유지도 여기서 부른다. 끝나지 않는다
@@ -679,7 +707,7 @@ static void CheckDrives( VFS_VOLUME_INFO* pstOld, int* piOld, BOOL bTell )
  *  반환   : 없음
  *  콜스택 : 부트로더 → START → Main() → StartWindowManager() → (태스크) ApplicationPanelGUITask() → (태스크) Notify_Task()
  *  호출하는 곳 : ApplicationPanelGUITask()(주소를 넘김)
- *  호출하는 함수 : IsBootDevicesReady(), Sleep(), CheckDrives(), VFS_GetGeneration(), SMB_Tick(), ReadRTCTime(), ReadRTCDate(), sprintf(), ReadSmallFile(), CheckCalendar() 외 2개
+ *  호출하는 함수 : IsBootDevicesReady(), Sleep(), CheckDrives(), VFS_GetGeneration(), SMB_Tick(), ReadRTCTime(), ReadRTCDate(), sprintf(), ReadSmallFile(), CheckCalendar(), CheckJobs() 외 2개
  */
 void Notify_Task( void )
 {
@@ -710,7 +738,9 @@ void Notify_Task( void )
         if( bFirst ) continue;
         ReadRTCDate( &wYear, &bMonth, &bDay, &bWeek );
         sprintf( vcDate, "%d-%d%d-%d%d", wYear, bMonth / 10, bMonth % 10, bDay / 10, bDay % 10 );
-        BOOL bCalendar = FALSE, bAlarm = FALSE;
+        // 요일은 날짜로 계산한다: RTC의 요일 칸은 맞춰져 있지 않은 PC가 많다
+        int iY = wYear - ( bMonth < 3 ), iWeek = ( iY + iY / 4 - iY / 100 + iY / 400 + "-bed=pen+mad."[ bMonth <= 12 ? bMonth : 0 ] + bDay ) % 7;
+        BOOL bCalendar = FALSE, bAlarm = FALSE, bJobs = FALSE;
         for( int iPass = 0 ; iPass < 2 ; iPass++ )      // USB drives first, like the search for the programs
             for( int i = 0 ; i < iOld ; i++ )
             {
@@ -728,6 +758,13 @@ void Notify_Task( void )
                 {
                     bAlarm = TRUE;
                     CheckAlarms( pc, iNow );
+                    FreeMemory( pc );
+                }
+                sprintf( vcPath, "%c:/WinApps/jgai/jobs.txt", s_vstOld[ i ].letter );
+                if( !bJobs && ( pc = ReadSmallFile( vcPath ) ) != NULL )
+                {
+                    bJobs = TRUE;
+                    CheckJobs( pc, iNow, iWeek );
                     FreeMemory( pc );
                 }
             }

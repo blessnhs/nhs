@@ -390,6 +390,23 @@ void Win32_NormalizePath(const char* inPath, char* outPath, int maxLen)
         outPath[o++] = c;
     }
     outPath[o] = '\0';
+
+    // "D:/a/../b"와 "D:/a/./b"를 "D:/b", "D:/a/b"로 만든다
+    for (i = o = 2; i < maxLen && outPath[i]; )
+    {
+        int n = 1;
+        if (outPath[i] != '/') { outPath[o++] = outPath[i++]; continue; }
+        while (outPath[i + n] && outPath[i + n] != '/') n++;        // 빗금과 이름 하나
+        if (n == 2 && outPath[i + 1] == '.') i += 2;
+        else if (n == 3 && outPath[i + 1] == '.' && outPath[i + 2] == '.')
+        {
+            i += 3;
+            while (o > 2 && outPath[--o] != '/') {}
+        }
+        else while (n-- > 0) outPath[o++] = outPath[i++];
+        if (!outPath[i] && o == 2) outPath[o++] = '/';              // 드라이브의 맨 위
+    }
+    outPath[o] = '\0';
 }
 
 /**
@@ -763,6 +780,7 @@ static W32_BOOL WIN32_ABI w32_ReadConsoleA(W32_HANDLE hIn, void* lpBuf,
     char* dst = (char*)lpBuf;
     DWORD count = 0;
     WIN32_PROCESS* pProc = Win32_GetCurrentProcess();
+    if (pProc && pProc->capture) { if (lpRead) *lpRead = 0; return 1; }     // JG_RunCapture: 입력이 없다
     if (pProc && pProc->guiConsoleMode)
     {
         // 자기 콘솔 창에서 한 줄을 입력받는다. Enter를 누를 때까지 기다린다.
@@ -7539,6 +7557,28 @@ static int WIN32_ABI w32_JG_EnumTasks(JG_TASK_INFO* outBuf, int maxCount)
 }
 
 /**
+ *  프로그램을 실행하고 콘솔에 쓴 글과 끝난 결과 받기 (콘솔 창은 뜨지 않는다)
+ *
+ *  입력   : path (const char*) - 실행 파일의 경로
+ *           args (const char*) - 명령줄 인자 (240바이트까지)
+ *           cap (DWORD) - out의 크기 (128바이트 이상, 256KB까지만 쓴다)
+ *           waitMs (DWORD) - 가장 오래 기다릴 시간
+ *  출력   : out (char*) - 콘솔에 쓴 글. 실행하지 못했으면 그 까닭
+ *           exitCode (DWORD*) - 종료 번호
+ *  반환   : int - 0 실행 못 함, 1 끝남, 2 창을 띄우고 계속 실행 중, 3 시간이 지나 끝냄, 4 오류로 멈춤
+ *  콜스택 : Win32 앱 → [gs_vWin32Exports] w32_JG_RunCapture()
+ *  등록된 표 : gs_vWin32Exports
+ *  호출하는 함수 : Win32_NormalizePath(), Win32_RunCapture()
+ */
+static int WIN32_ABI w32_JG_RunCapture(const char* path, const char* args, char* out, DWORD cap, DWORD waitMs, DWORD* exitCode)
+{
+    char full[256];
+    if (!path || !out || cap < 128) return RUNCAPTURE_FAILED;
+    Win32_NormalizePath(path, full, sizeof(full));
+    return Win32_RunCapture(full, args ? args : "", out, cap > 256 * 1024 ? 256 * 1024 : cap, waitMs, exitCode);
+}
+
+/**
  *  태스크 끝내기
  *
  *  기능   : Windows 프로그램에 속한 태스크이면 프로그램 전체를 끝내고, 아니면 그 태스크만 끝낸다. 자기 자신은 끝낼 수 없다.
@@ -10191,6 +10231,7 @@ static const WIN32_EXPORT_ENTRY gs_vWin32Exports[] = {
     { "JG_SetUsageSite",           (void*)w32_JG_SetUsageSite },
     { "JG_EnumTasks",              (void*)w32_JG_EnumTasks },
     { "JG_KillTask",               (void*)w32_JG_KillTask },
+    { "JG_RunCapture",             (void*)w32_JG_RunCapture },
     { "JG_ReadDebugLog",           (void*)w32_JG_ReadDebugLog },
     { "JG_WriteDebugLog",          (void*)w32_JG_WriteDebugLog },
     { "JG_ImeIsKorean",            (void*)w32_JG_ImeIsKorean },

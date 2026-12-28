@@ -1,6 +1,11 @@
 # 작업 내역
 
 ## 2026-12-28
+- **AI 비서 앱 추가** (`jgai.c`, `ai_json.h`, `ai_api.h`, `ai_tools.h`): Claude와 대화하며 파일, 빌드, 실행, 오류 분석을 맡긴다. 모든 일은 카드로 보여 주고 승인해야 진행(항상 허용 없음). 쓰기 허용 폴더, 비밀 파일 차단, 되돌리기, 승인 기록, 하루 비용 한도. 문서 `Doc/JGOS_AI_비서_사용법.md`
+- **상주 관리** (`jgai.c`, `Notify.c`, `backup.c`): 프로그램 오류 알림에서 오류 기록 열기, 디스크 정리, 백업 바로 시작(`backup.exe --go`), 정한 시각의 예약 작업(실행 전에 다시 승인)
+- **JG OS 안의 C 컴파일러** (`WinApps/tcc`, `tcc_src`, `tcc_build.sh`): TinyCC 이식. 문서 `Doc/JGOS_C_컴파일러.md`
+- 커널: 출력을 받아 실행하는 `JG_RunCapture`, 경로의 `..` 처리(`PELoader.*`, `Win32API.c`), 창에 바로 쓴 UTF-8 한글이 깨지던 것 수정(`Win32GUI.c`)
+- 디스크 이미지와 `update-usb.ps1`이 `tcc`의 헤더와 라이브러리도 복사. QEMU와 가짜 AI 서버로 확인, 실제 AI 서버와 실제 PC는 미확인
 - **사용 시간 표시** (`AppUsage.c/.h`, `PanelPixel.h`, `Panel.c`, `Window.*`, `PELoader.*`, `Win32API.c`, `webbrowser.c`): 화면 왼쪽 위에 켠 뒤의 시간, [+]를 누르면 앱별 시간. 웹 브라우저는 유튜브, 네이버 등 사이트별로 나눔(새 함수 `JG_SetUsageSite`). QEMU에서 확인, 문서 `Doc/JGOS_사용시간_표시.md`
 - **주석 작업 중 찾은 커널 결함 네 가지 수정** (`Graphics.c`, `DynamicMemory.c`, `WIN32/Win32API.*`, `WIN32/Win32GUI.c`, `WIN32/WoW64Gui.c`): QEMU와 호스트 시험에서 수정 전 실패, 수정 후 통과 확인
   - 한글이 화면 영역의 위나 왼쪽에 걸리면 버퍼 앞 메모리를 덮어쓰거나 일부만 그려지던 것

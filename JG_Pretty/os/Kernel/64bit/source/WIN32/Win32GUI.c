@@ -595,7 +595,37 @@ static void dc_draw_text(WIN32_PROCESS* pProc, WIN32_DC* dc, int x, int y, const
         if (dc->winIdx < 0) return;
         WIN32_WINDOW* pWin = &pProc->windows[dc->winIdx];
         if (pWin->used && pWin->jgWinId != WINDOW_INVALIDID)
-            DrawText(pWin->jgWinId, x, WINDOW_TITLEBAR_HEIGHT + y, fg, bg, str, c);
+        {
+            // DrawText()는 완성형만 안다. UTF-8 한글은 완성형으로 바꾸어 조금씩 나누어 그린다
+            char part[260];
+            int n = 0, penX = x;
+            for (int i = 0; i < c; )
+            {
+                BYTE ch = (BYTE)str[i];
+                // [비트] 첫 바이트가 1110xxxx이고 뒤의 두 바이트가 10xxxxxx이면 UTF-8 3바이트 글자다
+                if ((ch & 0xF0u) == 0xE0u && i + 2 < c && ((BYTE)str[i + 1] & 0xC0u) == 0x80u && ((BYTE)str[i + 2] & 0xC0u) == 0x80u)
+                {
+                    // [비트] 4비트, 6비트, 6비트를 이어 붙여 유니코드 번호를 만들고, 완성형의 앞 바이트와 뒤 바이트로 나눈다
+                    WORD k = jg_ucs_to_euckr(((DWORD)(ch & 0x0Fu) << 12) | ((DWORD)((BYTE)str[i + 1] & 0x3Fu) << 6) | (DWORD)((BYTE)str[i + 2] & 0x3Fu));
+                    if (k) { part[n++] = (char)(k >> 8); part[n++] = (char)(k & 0xFF); }
+                    else { part[n++] = ' '; part[n++] = ' '; }
+                    i += 3;
+                }
+                else
+                {
+                    part[n++] = str[i++];
+                    // 완성형 글자는 두 바이트가 한 묶음이다
+                    if (ch >= 0x80 && i < c) part[n++] = str[i++];
+                }
+                if (n >= 256 || i >= c)
+                {
+                    DrawText(pWin->jgWinId, penX, WINDOW_TITLEBAR_HEIGHT + y, fg, bg, part, n);
+                    // 영문은 한 바이트에 8픽셀, 완성형 한글은 두 바이트에 16픽셀이다
+                    penX += n * FONT_ENGLISHWIDTH;
+                    n = 0;
+                }
+            }
+        }
         return;
     }
 

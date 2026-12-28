@@ -31,6 +31,7 @@ static const USAGENAME gs_vstExe[] =
     { "filefind.exe",    "파일 찾기",    19 },  { "jgtorrent.exe",   "토렌트",      18 },
     { "calendar.exe",    "달력",          1 },  { "clock.exe",       "시계",         8 },
     { "backup.exe",      "백업",          0 },  { "zipmgr.exe",      "압축",         0 },
+    { "jgai.exe",        "AI 비서",       9 },
     { "netshare.exe",    "공유 폴더",     0 },  { "print.exe",       "인쇄",         1 },
     { "taskmgr.exe",     "작업 관리자",   4 },  { "launcher.exe",    "모든 앱",     17 },
     { "devmgr.exe",      "장치 관리자",   8 },  { "display.exe",     "해상도",       8 },

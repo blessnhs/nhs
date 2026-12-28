@@ -132,8 +132,11 @@ static void LaunchTask( void )
 
     for( int wait = 0 ; wait < 750 && IsBootDevicesReady() == FALSE ; wait++ )
         Sleep( 20 );
+    char* args = exe;           // "jgai.exe --log": 빈칸 뒤는 인자다
+    while( *args && *args != ' ' ) args++;
+    if( *args ) *args++ = '\0';
     if( FindWinApp( exe, path, sizeof( path ) ) )
-        Win32_ExecutePE( path, "", FALSE );
+        Win32_ExecutePE( path, args, FALSE );
     else if( memcmp( exe, "explorer.exe", 13 ) == 0 )
         FileExplorerTask();     // 커널에 들어 있는 탐색기
     else

@@ -277,6 +277,7 @@ typedef struct {
     WIN32_THREAD_ENTRY   threads[WIN32_MAX_THREADS];
     WIN32_SYNC_OBJ       syncObjs[WIN32_MAX_SYNCOBJS];
     WIN32_FILEMAP_ENTRY  mappings[WIN32_MAX_MAPPINGS];
+    struct WIN32_CAPTURE* capture;             // JG_RunCapture로 실행한 프로그램: 콘솔 창 대신 여기에 출력을 모은다
     char        usageSite[64];                 // 웹 브라우저가 보고 있는 사이트 (JG_SetUsageSite)
 } WIN32_PROCESS;
 
@@ -285,6 +286,10 @@ const char* Win32_PEString(const BYTE* image, DWORD size, QWORD rva);
 void Win32_SetImportError(WIN32_PROCESS* proc, const char* dll, const char* symbol, DWORD ordinal);
 void* Win32_LookupPEExportOrdinal(BYTE* imageBase, DWORD imageSize, DWORD ordinal);
 BOOL Win32_ExecutePEWithError(const char* path, const char* args, BOOL syncShell, char* error, int errorSize);
+
+// 다른 프로그램을 실행하고 콘솔에 쓴 글과 끝난 결과를 받는다 (AI 비서의 빌드와 실행)
+enum { RUNCAPTURE_FAILED, RUNCAPTURE_EXITED, RUNCAPTURE_WINDOW, RUNCAPTURE_TIMEOUT, RUNCAPTURE_CRASHED };
+int  Win32_RunCapture(const char* path, const char* args, char* out, DWORD cap, DWORD waitMs, DWORD* exitCode);
 BOOL Win32_ExecutePE(const char* szVfsPath, const char* szArgs, BOOL bSyncShell);
 BOOL Win32_IsExeFileName(const char* szName);
 
