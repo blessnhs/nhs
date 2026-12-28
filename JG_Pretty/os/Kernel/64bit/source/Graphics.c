@@ -847,9 +847,6 @@ void InternalDrawHangulText( const RECT* pstMemoryArea, COLOR* pstMemoryAddress,
     // 한글 문자의 개수만큼 반복
     for( k = 0 ; k < iLength ; k += 2 )
     {
-        // 문자를 출력할 위치의 Y좌표를 구함
-        iCurrentY = iY * iMemoryAreaWidth;
-
         // 현재 폰트를 표시하는 영역을 RECT 자료구조에 설정
         SetRectangleData( iCurrentX, iY, iCurrentX + FONT_HANGULWIDTH - 1,
                 iY + FONT_HANGULHEIGHT - 1, &stFontArea );
@@ -900,12 +897,15 @@ void InternalDrawHangulText( const RECT* pstMemoryArea, COLOR* pstMemoryAddress,
         iOverlappedWidth = GetRectangleWidth( &stOverlappedArea );
         iOverlappedHeight = GetRectangleHeight( &stOverlappedArea );
 
+        // 위쪽이 잘렸으면 영역 안에 있는 첫 줄부터 출력
+        iCurrentY = ( iY + iStartYOffset ) * iMemoryAreaWidth;
+
         // 출력에서 제외된 y오프셋만큼 비트맵 데이터를 제외
         iBitmapStartIndex += iStartYOffset;
 
         // 문자 출력
-        // 겹치는 영역의 y오프셋부터 높이만큼 출력
-        for( j = iStartYOffset ; j < iOverlappedHeight ; j++ )
+        // 겹치는 영역의 높이만큼 출력
+        for( j = 0 ; j < iOverlappedHeight ; j++ )
         {
             // 이번 라인에서 출력할 폰트 비트맵과 비트 오프셋 계산
             wBitmap = g_vusHangulFont[ iBitmapStartIndex++ ];
@@ -913,7 +913,7 @@ void InternalDrawHangulText( const RECT* pstMemoryArea, COLOR* pstMemoryAddress,
             wCurrentBitmask = 0x01 << ( FONT_HANGULWIDTH - 1 - iStartXOffset );
 
             // 겹치는 영역의 x오프셋부터 너비만큼 현재 라인에 출력
-            for( i = iStartXOffset ; i < iOverlappedWidth ; i++ )
+            for( i = iStartXOffset ; i < iStartXOffset + iOverlappedWidth ; i++ )
             {
                 // [비트] 이 자리의 비트가 1이면 글자의 점이다
                 if( wBitmap & wCurrentBitmask )

@@ -470,7 +470,7 @@ H(ShowWindow)
  *  콜스택 : 32비트 앱 → [gs_vWoW64GuiSigs] h32_DestroyWindow()
  *  등록된 표 : gs_vWoW64GuiSigs
  *  호출하는 곳 : h32_DefWindowProcA(), dlg_run()
- *  호출하는 함수 : wow_proc(), win64(), Win32_SetFullScreen(), gui()
+ *  호출하는 함수 : wow_proc(), win64(), Win32_SetFullScreen(), gui(), Win32_FreeControl()
  */
 H(DestroyWindow)
 {
@@ -481,10 +481,7 @@ H(DestroyWindow)
     // the controls of the window
     for (i = 0; i < WIN32_MAX_WINDOWS; i++)
         if (p->windows[i].used && p->windows[i].isChild && gui()->win[i].parent == a[0])
-        {
-            p->controls[p->windows[i].ctrlIdx].used = FALSE;
-            p->windows[i].used = FALSE;
-        }
+            Win32_FreeControl(p, i);
     return W64("DestroyWindow", a[0]);
 }
 /**

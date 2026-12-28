@@ -734,11 +734,11 @@ DYNAMICMEMORY* kGetDynamicMemoryManager( void )
  *  입력   : blk (void*) - 예전 블록. NULL이면 새로 할당만 한다
  *           size (size_t) - 새 크기. 0이면 해제만 한다
  *  반환   : void* - 새 블록의 주소, 실패하면 NULL(예전 블록은 그대로 남는다)
- *  주의   : 예전 블록의 크기를 확인하지 않고 새 크기만큼 복사한다. 늘릴 때는 예전 블록 뒤쪽의 값까지 읽힌다
+ *  주의   : 늘린 부분은 0으로 비우지 않는다. 복사는 예전 블록과 새 크기 가운데 작은 만큼만 한다
  *  콜스택 : Win32 앱 → [gs_vWin32Exports] w32_send() → send() → net_proto_unix_send() → net_proto_unix_write() → krealloc()
  *           또는 부트로더 → START → Main() → … → dhcp_config_if() → send() → net_proto_unix_send() → net_proto_unix_write() → krealloc()
  *  호출하는 곳 : net_proto_unix_write()
- *  호출하는 함수 : FreeMemory(), AllocateMemory(), memcpy()
+ *  호출하는 함수 : FreeMemory(), AllocateMemory(), GetAllocatedBlockSize(), memcpy()
  */
 void *krealloc (void *blk, size_t size)
 {
@@ -757,7 +757,10 @@ void *krealloc (void *blk, size_t size)
 		/* if allocation OK, and if old block exists, copy old block to new */
 		if (new_blk != 0 && blk != 0) {
 
-			memcpy (new_blk, blk, size);
+			/* the old block may be smaller than the new size */
+			QWORD old = GetAllocatedBlockSize (blk);
+
+			memcpy (new_blk, blk, old < size ? old : size);
 
 			/* free the old block */
 			DEL (blk);

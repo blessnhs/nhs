@@ -1149,6 +1149,32 @@ static W32_BOOL WIN32_ABI w32_ReadFile(W32_HANDLE hFile, void* lpBuf, DWORD nByt
 }
 
 /**
+ *  파일 버퍼를 필요한 크기까지 늘리기
+ *
+ *  기능   : 모자라면 두 배(그래도 모자라면 필요한 만큼 + 8KB)의 새 버퍼로 옮긴다. 지금 크기만큼의 내용은 그대로 남는다
+ *  입력   : f (WIN32_FILE*) - 메모리에 올려 둔 파일
+ *           need (QWORD) - 필요한 바이트 수
+ *  출력   : f (WIN32_FILE*) - data와 capacity가 바뀐다
+ *  반환   : BOOL - 쓸 수 있으면 TRUE. 메모리가 없거나 2GB가 넘으면 FALSE(파일은 그대로다)
+ *  콜스택 : Win32 앱 → [gs_vWin32Exports] w32_WriteFile() → w32_reserve()
+ *  호출하는 곳 : w32_WriteFile(), w32_SetEndOfFile()
+ *  호출하는 함수 : AllocateMemory(), memcpy(), FreeMemory()
+ */
+static BOOL w32_reserve(WIN32_FILE* f, QWORD need)
+{
+    if (need <= f->capacity) return TRUE;
+    if (need > 0x7FFFFFFFULL) return FALSE;     // memcpy/memset take an int size
+    QWORD newCap = f->capacity * 2;
+    if (newCap < need) newCap = need + 8192;
+    BYTE* nb = (BYTE*)AllocateMemory(newCap);
+    if (!nb) return FALSE;
+    if (f->size > 0) memcpy(nb, f->data, (int)f->size);
+    FreeMemory(f->data);
+    f->data = nb; f->capacity = newCap;
+    return TRUE;
+}
+
+/**
  *  파일에 쓰기
  *
  *  기능   : 표준 출력/오류 핸들이면 콘솔에 쓴다. 보통 파일은 메모리의 버퍼에 쓰고(모자라면 두 배로 늘린다) dirty 표시만 한다.
@@ -1162,7 +1188,7 @@ static W32_BOOL WIN32_ABI w32_ReadFile(W32_HANDLE hFile, void* lpBuf, DWORD nByt
  *  콜스택 : Win32 앱 → [gs_vWin32Exports] w32_WriteFile()
  *  등록된 표 : gs_vWin32Exports
  *  호출하는 곳 : w32_fwrite(), w32_fputs(), w32_fprintf()
- *  호출하는 함수 : w32_WriteConsoleA(), Win32_GetCurrentProcess(), file_to_idx(), w32_lock_file_io(), VFS_UpdaterWriteAt(), memset(), Unlock(), AllocateMemory(), memcpy(), FreeMemory()
+ *  호출하는 함수 : w32_WriteConsoleA(), Win32_GetCurrentProcess(), file_to_idx(), w32_lock_file_io(), VFS_UpdaterWriteAt(), memset(), Unlock(), w32_reserve(), memcpy()
  */
 static W32_BOOL WIN32_ABI w32_WriteFile(W32_HANDLE hFile, const void* lpBuf, DWORD nBytes,
                                         DWORD* lpWritten, void* lpOv)
@@ -1185,19 +1211,12 @@ static W32_BOOL WIN32_ABI w32_WriteFile(W32_HANDLE hFile, const void* lpBuf, DWO
         return done ? 1 : 0;
     }
     if (f->streaming) { if (lpWritten) *lpWritten = 0; return 0; }     // opened for reading
-    if (f->pos + nBytes > f->capacity)
-    {
-        QWORD newCap = f->capacity * 2;
-        if (newCap < f->pos + nBytes) newCap = f->pos + nBytes + 8192;
-        BYTE* nb = (BYTE*)AllocateMemory(newCap);
-        if (!nb) return 0;
-        if (f->size > 0) memcpy(nb, f->data, (int)f->size);
-        FreeMemory(f->data);
-        f->data = nb; f->capacity = newCap;
-    }
+    if (!w32_reserve(f, f->pos + nBytes)) { if (lpWritten) *lpWritten = 0; return 0; }
+    // written after a seek beyond the end: the gap reads as 0
+    if (f->pos > f->size && nBytes > 0) memset(f->data + f->size, 0, (int)(f->pos - f->size));
     memcpy(f->data + f->pos, lpBuf, (int)nBytes);
     f->pos += nBytes;
-    if (f->pos > f->size) f->size = f->pos;
+    if (nBytes > 0 && f->pos > f->size) f->size = f->pos;
     f->dirty = TRUE;
     if (lpWritten) *lpWritten = nBytes;
     return 1;
@@ -5576,20 +5595,24 @@ static W32_BOOL WIN32_ABI w32_FlushFileBuffers(W32_HANDLE hFile)
 /**
  *  지금 위치를 파일의 끝으로 하기
  *
- *  기능   : 크기 값만 바꾼다. 버퍼를 늘리지는 않는다.
+ *  기능   : 파일이 커지면 버퍼를 늘리고 늘어난 부분을 0으로 채운다. 디스크에서 바로 읽고 쓰는 큰 파일은 크기를 바꿀 수 없다.
  *  입력   : hFile (W32_HANDLE) - 파일 핸들(CreateFile이 돌려준 값)
  *  반환   : W32_BOOL - 성공하면 1, 실패하면 0
  *  콜스택 : Win32 앱 → [gs_vWin32Exports] w32_SetEndOfFile()
  *  등록된 표 : gs_vWin32Exports
- *  호출하는 함수 : Win32_GetCurrentProcess(), file_to_idx()
+ *  호출하는 함수 : Win32_GetCurrentProcess(), file_to_idx(), w32_reserve(), memset()
  */
 static W32_BOOL WIN32_ABI w32_SetEndOfFile(W32_HANDLE hFile)
 {
     WIN32_PROCESS* pProc = Win32_GetCurrentProcess();
     int idx = file_to_idx(hFile);
     if (!pProc || idx < 0 || !pProc->files[idx].used) return 0;
-    pProc->files[idx].size = pProc->files[idx].pos;
-    pProc->files[idx].dirty = TRUE;
+    WIN32_FILE* f = &pProc->files[idx];
+    if (f->streaming) return f->pos == f->size ? 1 : 0;
+    if (!w32_reserve(f, f->pos)) return 0;
+    if (f->pos > f->size) memset(f->data + f->size, 0, (int)(f->pos - f->size));
+    f->size = f->pos;
+    f->dirty = TRUE;
     return 1;
 }
 /**

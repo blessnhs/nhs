@@ -1987,9 +1987,68 @@ static W32_LRESULT invoke_wndproc(WIN32_PROCESS* pProc, W32_WNDPROC fn, W32_HWND
 }
 
 /**
+ *  컨트롤 하나 없애기
+ *
+ *  기능   : 여러 줄 입력 칸의 글자 버퍼를 돌려주고, 컨트롤과 창 핸들의 자리를 비운다
+ *  입력   : pProc (WIN32_PROCESS*) - 프로그램
+ *           wi (int) - 컨트롤의 창 칸 번호. 컨트롤이 아니면 아무 일도 하지 않는다
+ *  반환   : 없음
+ *  콜스택 : Win32 앱 → [gs_vGuiExports] w32_DestroyWindow() → free_window_slot() → Win32_FreeControl()
+ *  호출하는 곳 : free_window_slot(), h32_DestroyWindow()
+ *  호출하는 함수 : FreeMemory()
+ */
+void Win32_FreeControl(WIN32_PROCESS* pProc, int wi)
+{
+    if (!pProc || wi < 0 || wi >= WIN32_MAX_WINDOWS || !pProc->windows[wi].used || !pProc->windows[wi].isChild) return;
+    WIN32_CONTROL* c = &pProc->controls[pProc->windows[wi].ctrlIdx];
+    if (c->multiText) FreeMemory(c->multiText);
+    c->multiText = NULL;
+    c->used = FALSE;
+    pProc->windows[wi].used = FALSE;
+}
+
+/**
+ *  창이나 컨트롤의 자리 비우기
+ *
+ *  기능   : 창이면 커널 창을 지우고 안에 있는 컨트롤도 모두 없앤다. 컨트롤이면 있던 자리를 부모 창의 바탕색으로 지우고
+ *           부모에게 다시 그리게 한다
+ *  입력   : pProc (WIN32_PROCESS*) - 프로그램
+ *           wi (int) - 창 칸 번호
+ *  반환   : 없음
+ *  콜스택 : Win32 앱 → [gs_vGuiExports] w32_DestroyWindow() → free_window_slot()
+ *  호출하는 곳 : w32_DefWindowProcA(), w32_CreateWindowExA(), w32_DestroyWindow()
+ *  호출하는 함수 : Win32_FreeControl(), DrawRect(), Win32_ColorRefToJG(), UpdateScreenByID(), DeleteWindow()
+ */
+static void free_window_slot(WIN32_PROCESS* pProc, int wi)
+{
+    WIN32_WINDOW* pWin = &pProc->windows[wi];
+    int i;
+    if (pWin->isChild)
+    {
+        WIN32_CONTROL* c = &pProc->controls[pWin->ctrlIdx];
+        int pi = c->parentIdx;
+        Win32_FreeControl(pProc, wi);
+        if (pi < 0 || pi >= WIN32_MAX_WINDOWS) return;
+        WIN32_WINDOW* par = &pProc->windows[pi];
+        if (!par->used || par->isChild || par->jgWinId == WINDOW_INVALIDID) return;
+        DrawRect(par->jgWinId, c->x, WINDOW_TITLEBAR_HEIGHT + c->y, c->x + c->w - 1, WINDOW_TITLEBAR_HEIGHT + c->y + c->h - 1,
+                 Win32_ColorRefToJG(par->bgColor), TRUE);
+        UpdateScreenByID(par->jgWinId);
+        par->needsPaint = TRUE;
+        return;
+    }
+    if (pWin->jgWinId != WINDOW_INVALIDID) DeleteWindow(pWin->jgWinId);
+    pWin->jgWinId = WINDOW_INVALIDID;
+    for (i = 0; i < WIN32_MAX_WINDOWS; i++)
+        if (pProc->windows[i].used && pProc->windows[i].isChild && pProc->controls[pProc->windows[i].ctrlIdx].parentIdx == wi)
+            Win32_FreeControl(pProc, i);
+    pWin->used = FALSE;
+}
+
+/**
  *  창 메시지의 기본 처리
  *
- *  기능   : WM_CLOSE이면 WM_DESTROY를 보낸 뒤 창을 없앤다. 나머지는 아무 일도 하지 않는다.
+ *  기능   : WM_CLOSE이면 WM_DESTROY를 보낸 뒤 창과 그 안의 컨트롤을 없앤다. 나머지는 아무 일도 하지 않는다.
  *  입력   : hwnd (W32_HWND) - 창 핸들
  *           msg (W32_UINT) - 창 메시지 번호
  *           wParam (W32_WPARAM) - 메시지의 첫 번째 값 (받기만 하고 쓰지 않는다)
@@ -1998,7 +2057,7 @@ static W32_LRESULT invoke_wndproc(WIN32_PROCESS* pProc, W32_WNDPROC fn, W32_HWND
  *  콜스택 : Win32 앱 → [gs_vGuiExports] w32_DefWindowProcA()
  *  등록된 표 : gs_vGuiExports
  *  호출하는 곳 : invoke_wndproc()(주소를 넘김), w32_CreateWindowExA()(주소를 넘김), w32_DispatchMessageA()
- *  호출하는 함수 : Win32_GetCurrentProcess(), hwnd_to_idx(), invoke_wndproc(), DeleteWindow()
+ *  호출하는 함수 : Win32_GetCurrentProcess(), hwnd_to_idx(), invoke_wndproc(), free_window_slot()
  */
 static W32_LRESULT WIN32_ABI w32_DefWindowProcA(W32_HWND hwnd, W32_UINT msg,
                                                 W32_WPARAM wParam, W32_LPARAM lParam)
@@ -2012,12 +2071,7 @@ static W32_LRESULT WIN32_ABI w32_DefWindowProcA(W32_HWND hwnd, W32_UINT msg,
     {
         WIN32_WINDOW* pWin = &pProc->windows[wi];
         if (pWin->wndProc) invoke_wndproc(pProc, pWin->wndProc, hwnd, W32_WM_DESTROY, 0, 0);
-        if (!pWin->isChild && pWin->jgWinId != WINDOW_INVALIDID)
-        {
-            DeleteWindow(pWin->jgWinId);
-            pWin->jgWinId = WINDOW_INVALIDID;
-        }
-        pWin->used = FALSE;
+        if (pWin->used) free_window_slot(pProc, wi);
         return 0;
     }
     return 0;
@@ -2165,8 +2219,7 @@ static W32_HWND WIN32_ABI w32_CreateWindowExA(DWORD dwExStyle, const char* lpCla
         if (!pWin->used) return NULL;
         if (!made)
         {
-            DeleteWindow(pWin->jgWinId);
-            pWin->used = FALSE;
+            free_window_slot(pProc, wi);
             return NULL;
         }
         // Windows are created hidden unless WS_VISIBLE is given
@@ -2259,13 +2312,13 @@ static W32_BOOL WIN32_ABI w32_UpdateWindow(W32_HWND hwnd)
 }
 
 /**
- *  창 없애기. WM_DESTROY를 보낸 뒤 커널 창을 지운다
+ *  창 없애기. WM_DESTROY를 보낸 뒤 커널 창과 안에 있는 컨트롤을 없앤다. 컨트롤 하나만 없앨 수도 있다
  *
  *  입력   : hwnd (W32_HWND) - 창 핸들
  *  반환   : W32_BOOL - 성공하면 1, 실패하면 0
  *  콜스택 : Win32 앱 → [gs_vGuiExports] w32_DestroyWindow()
  *  등록된 표 : gs_vGuiExports
- *  호출하는 함수 : Win32_GetCurrentProcess(), hwnd_to_idx(), invoke_wndproc(), DeleteWindow()
+ *  호출하는 함수 : Win32_GetCurrentProcess(), hwnd_to_idx(), invoke_wndproc(), free_window_slot()
  */
 static W32_BOOL WIN32_ABI w32_DestroyWindow(W32_HWND hwnd)
 {
@@ -2274,12 +2327,7 @@ static W32_BOOL WIN32_ABI w32_DestroyWindow(W32_HWND hwnd)
     if (!pProc || wi < 0 || !pProc->windows[wi].used) return 0;
     WIN32_WINDOW* pWin = &pProc->windows[wi];
     if (pWin->wndProc) invoke_wndproc(pProc, pWin->wndProc, hwnd, W32_WM_DESTROY, 0, 0);
-    if (!pWin->isChild && pWin->jgWinId != WINDOW_INVALIDID)
-    {
-        DeleteWindow(pWin->jgWinId);
-        pWin->jgWinId = WINDOW_INVALIDID;
-    }
-    pWin->used = FALSE;
+    if (pWin->used) free_window_slot(pProc, wi);
     return 1;
 }
 
