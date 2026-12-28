@@ -1,3 +1,12 @@
+/**
+ *  파일 : FS/blockdev.c
+ *
+ *  전체 기능 : 디스크 종류(NVMe, SATA, IDE, USB)에 관계없이 섹터를 읽고 쓰는 층
+ *    디스크마다 읽기, 쓰기 함수를 표(BLOCKDEV)에 적어 두고 파일 시스템은 BlockDev_Read/Write만 부른다
+ *    폴더나 표처럼 작은 읽기는 4KB씩 1024칸(4MB)의 캐시에 둔다. 쓰기는 항상 디스크에 바로 하고 겹치는 캐시만 버린다
+ *
+ *  이 파일을 쓰는 곳 : FS/exfat.c, FS/fat32_vfs.c, FS/vfs.c, FS/ntfs.c, SettingsApp.c, FS/ext4.c, ConsoleShell.c, FS/smb.c, WebBrowser.c, FAT32/fat_access.c 외 3곳
+ */
 #include "blockdev.h"
 #include "../STORAGE/ahci.h"
 #include "../STORAGE/nvme.h"
@@ -14,6 +23,15 @@ static BLOCKDEV g_blockDevs[BLOCKDEV_MAX_DEVICES];
 static int g_blockDevCount = 0;
 static SPINLOCK g_cacheLock;
 
+/**
+ *  디스크 연결 방식의 이름
+ *
+ *  입력   : bus (BLOCKDEV_BUS) - 연결 방식
+ *  반환   : const char* - 이름 문자열
+ *  콜스택 : 부트로더 → START → Main() → BootDevices() → VFS_Initialize() → VFS_RescanAll() → BlockDev_BusName()
+ *           또는 Win32 앱 → [gs_vWin32Exports] w32_JG_GetVolumes() → VFS_RescanAll() → BlockDev_BusName()
+ *  호출하는 곳 : SMB_AddVolumes(), VFS_RescanAll(), DrawSettingsUI()
+ */
 const char* BlockDev_BusName(BLOCKDEV_BUS bus)
 {
     switch (bus)
@@ -27,26 +45,91 @@ const char* BlockDev_BusName(BLOCKDEV_BUS bus)
     }
 }
 
+/**
+ *  NVMe 디스크 읽기
+ *
+ *  입력   : dev (BLOCKDEV*) - 디스크
+ *           lba (QWORD) - 시작 섹터 번호
+ *           count (DWORD) - 섹터 수
+ *  출력   : buf (void*) - 읽은 데이터
+ *  반환   : BOOL - 성공하면 TRUE
+ *  콜스택 : 부트로더 → START → Main() → BootDevices() → VFS_Initialize() → VFS_RescanAll() → BlockDev_ScanAll() → (콜백) nvme_read()
+ *           또는 Win32 앱 → [gs_vWin32Exports] w32_JG_GetVolumes() → VFS_RescanAll() → BlockDev_ScanAll() → (콜백) nvme_read()
+ *  호출하는 곳 : BlockDev_ScanAll()(주소를 넘김)
+ *  호출하는 함수 : nvme_readSectors()
+ */
 static BOOL nvme_read(BLOCKDEV* dev, QWORD lba, DWORD count, void* buf)
 {
     return nvme_readSectors(dev->index, lba, count, buf);
 }
 
+/**
+ *  NVMe 디스크 쓰기
+ *
+ *  입력   : dev (BLOCKDEV*) - 디스크
+ *           lba (QWORD) - 시작 섹터 번호
+ *           count (DWORD) - 섹터 수
+ *           buf (const void*) - 쓸 데이터
+ *  반환   : BOOL - 성공하면 TRUE
+ *  콜스택 : 부트로더 → START → Main() → BootDevices() → VFS_Initialize() → VFS_RescanAll() → BlockDev_ScanAll() → (콜백) nvme_write()
+ *           또는 Win32 앱 → [gs_vWin32Exports] w32_JG_GetVolumes() → VFS_RescanAll() → BlockDev_ScanAll() → (콜백) nvme_write()
+ *  호출하는 곳 : BlockDev_ScanAll()(주소를 넘김)
+ *  호출하는 함수 : nvme_writeSectors()
+ */
 static BOOL nvme_write(BLOCKDEV* dev, QWORD lba, DWORD count, const void* buf)
 {
     return nvme_writeSectors(dev->index, lba, count, buf);
 }
 
+/**
+ *  SATA 디스크 읽기
+ *
+ *  입력   : dev (BLOCKDEV*) - 디스크
+ *           lba (QWORD) - 시작 섹터 번호
+ *           count (DWORD) - 섹터 수
+ *  출력   : buf (void*) - 읽은 데이터
+ *  반환   : BOOL - 성공하면 TRUE
+ *  콜스택 : 부트로더 → START → Main() → BootDevices() → VFS_Initialize() → VFS_RescanAll() → BlockDev_ScanAll() → (콜백) sata_read()
+ *           또는 Win32 앱 → [gs_vWin32Exports] w32_JG_GetVolumes() → VFS_RescanAll() → BlockDev_ScanAll() → (콜백) sata_read()
+ *  호출하는 곳 : BlockDev_ScanAll()(주소를 넘김)
+ *  호출하는 함수 : ahci_readSectors()
+ */
 static BOOL sata_read(BLOCKDEV* dev, QWORD lba, DWORD count, void* buf)
 {
     return ahci_readSectors(dev->index, lba, count, buf);
 }
 
+/**
+ *  SATA 디스크 쓰기
+ *
+ *  입력   : dev (BLOCKDEV*) - 디스크
+ *           lba (QWORD) - 시작 섹터 번호
+ *           count (DWORD) - 섹터 수
+ *           buf (const void*) - 쓸 데이터
+ *  반환   : BOOL - 성공하면 TRUE
+ *  콜스택 : 부트로더 → START → Main() → BootDevices() → VFS_Initialize() → VFS_RescanAll() → BlockDev_ScanAll() → (콜백) sata_write()
+ *           또는 Win32 앱 → [gs_vWin32Exports] w32_JG_GetVolumes() → VFS_RescanAll() → BlockDev_ScanAll() → (콜백) sata_write()
+ *  호출하는 곳 : BlockDev_ScanAll()(주소를 넘김)
+ *  호출하는 함수 : ahci_writeSectors()
+ */
 static BOOL sata_write(BLOCKDEV* dev, QWORD lba, DWORD count, const void* buf)
 {
     return ahci_writeSectors(dev->index, lba, count, buf);
 }
 
+/**
+ *  IDE 디스크 읽기 (64섹터씩 나누어)
+ *
+ *  입력   : dev (BLOCKDEV*) - 디스크
+ *           lba (QWORD) - 시작 섹터 번호
+ *           count (DWORD) - 섹터 수
+ *  출력   : buf (void*) - 읽은 데이터
+ *  반환   : BOOL - 성공하면 TRUE
+ *  콜스택 : 부트로더 → START → Main() → BootDevices() → VFS_Initialize() → VFS_RescanAll() → BlockDev_ScanAll() → (콜백) ide_read()
+ *           또는 Win32 앱 → [gs_vWin32Exports] w32_JG_GetVolumes() → VFS_RescanAll() → BlockDev_ScanAll() → (콜백) ide_read()
+ *  호출하는 곳 : BlockDev_ScanAll()(주소를 넘김)
+ *  호출하는 함수 : ReadHDDSector()
+ */
 static BOOL ide_read(BLOCKDEV* dev, QWORD lba, DWORD count, void* buf)
 {
     BYTE* p = (BYTE*)buf;
@@ -65,6 +148,19 @@ static BOOL ide_read(BLOCKDEV* dev, QWORD lba, DWORD count, void* buf)
     return TRUE;
 }
 
+/**
+ *  IDE 디스크 쓰기 (64섹터씩 나누어)
+ *
+ *  입력   : dev (BLOCKDEV*) - 디스크
+ *           lba (QWORD) - 시작 섹터 번호
+ *           count (DWORD) - 섹터 수
+ *           buf (const void*) - 쓸 데이터
+ *  반환   : BOOL - 성공하면 TRUE
+ *  콜스택 : 부트로더 → START → Main() → BootDevices() → VFS_Initialize() → VFS_RescanAll() → BlockDev_ScanAll() → (콜백) ide_write()
+ *           또는 Win32 앱 → [gs_vWin32Exports] w32_JG_GetVolumes() → VFS_RescanAll() → BlockDev_ScanAll() → (콜백) ide_write()
+ *  호출하는 곳 : BlockDev_ScanAll()(주소를 넘김)
+ *  호출하는 함수 : WriteHDDSector()
+ */
 static BOOL ide_write(BLOCKDEV* dev, QWORD lba, DWORD count, const void* buf)
 {
     const BYTE* p = (const BYTE*)buf;
@@ -83,6 +179,18 @@ static BOOL ide_write(BLOCKDEV* dev, QWORD lba, DWORD count, const void* buf)
     return TRUE;
 }
 
+/**
+ *  USB 디스크 읽기
+ *
+ *  입력   : dev (BLOCKDEV*) - 디스크
+ *           lba (QWORD) - 시작 섹터 번호
+ *           count (DWORD) - 섹터 수
+ *  출력   : buf (void*) - 읽은 데이터
+ *  반환   : BOOL - 성공하면 TRUE, 뺀 디스크면 FALSE
+ *  콜스택 : 부트로더 → START → Main() → BootDevices() → VFS_Initialize() → VFS_RescanAll() → BlockDev_ScanAll() → (콜백) usb_read()
+ *           또는 Win32 앱 → [gs_vWin32Exports] w32_JG_GetVolumes() → VFS_RescanAll() → BlockDev_ScanAll() → (콜백) usb_read()
+ *  호출하는 곳 : BlockDev_ScanAll()(주소를 넘김)
+ */
 static BOOL usb_read(BLOCKDEV* dev, QWORD lba, DWORD count, void* buf)
 {
     disk_t* disk = (disk_t*)dev->ctx;
@@ -91,6 +199,18 @@ static BOOL usb_read(BLOCKDEV* dev, QWORD lba, DWORD count, void* buf)
     return (disk->type->readSectors((uint32_t)lba, buf, count, disk) == CE_GOOD) ? TRUE : FALSE;
 }
 
+/**
+ *  USB 디스크 쓰기
+ *
+ *  입력   : dev (BLOCKDEV*) - 디스크
+ *           lba (QWORD) - 시작 섹터 번호
+ *           count (DWORD) - 섹터 수
+ *           buf (const void*) - 쓸 데이터
+ *  반환   : BOOL - 성공하면 TRUE, 뺀 디스크면 FALSE
+ *  콜스택 : 부트로더 → START → Main() → BootDevices() → VFS_Initialize() → VFS_RescanAll() → BlockDev_ScanAll() → (콜백) usb_write()
+ *           또는 Win32 앱 → [gs_vWin32Exports] w32_JG_GetVolumes() → VFS_RescanAll() → BlockDev_ScanAll() → (콜백) usb_write()
+ *  호출하는 곳 : BlockDev_ScanAll()(주소를 넘김)
+ */
 static BOOL usb_write(BLOCKDEV* dev, QWORD lba, DWORD count, const void* buf)
 {
     disk_t* disk = (disk_t*)dev->ctx;
@@ -99,6 +219,15 @@ static BOOL usb_write(BLOCKDEV* dev, QWORD lba, DWORD count, const void* buf)
     return (disk->type->writeSectors((uint32_t)lba, buf, count, disk) == CE_GOOD) ? TRUE : FALSE;
 }
 
+/**
+ *  디스크를 목록에 더하기
+ *
+ *  입력   : tmpl (const BLOCKDEV*) - 디스크 정보
+ *  반환   : 없음
+ *  콜스택 : 부트로더 → START → Main() → BootDevices() → VFS_Initialize() → VFS_RescanAll() → BlockDev_ScanAll() → addBlockDev()
+ *           또는 Win32 앱 → [gs_vWin32Exports] w32_JG_GetVolumes() → VFS_RescanAll() → BlockDev_ScanAll() → addBlockDev()
+ *  호출하는 곳 : BlockDev_ScanAll()
+ */
 static void addBlockDev(const BLOCKDEV* tmpl)
 {
     if (g_blockDevCount >= BLOCKDEV_MAX_DEVICES)
@@ -108,6 +237,17 @@ static void addBlockDev(const BLOCKDEV* tmpl)
     g_blockDevCount++;
 }
 
+/**
+ *  연결된 디스크를 모두 찾아 목록 만들기
+ *
+ *  기능   : NVMe → SATA → IDE → USB 순서로 찾는다. IDE는 상태 포트가 0x00이나 0xFF면 아무것도 없는 것으로 본다
+ *  입력   : 없음
+ *  반환   : 없음
+ *  콜스택 : 부트로더 → START → Main() → BootDevices() → VFS_Initialize() → VFS_RescanAll() → BlockDev_ScanAll()
+ *           또는 Win32 앱 → [gs_vWin32Exports] w32_JG_GetVolumes() → VFS_RescanAll() → BlockDev_ScanAll()
+ *  호출하는 곳 : VFS_RescanAll()
+ *  호출하는 함수 : InitializeSpinLock(), BlockDev_DropCache(), memset(), nvme_getDriveCount(), nvme_getDriveSectorCount(), sprintf(), nvme_getDriveModel(), memcpy(), nvme_read()(주소를 넘김), nvme_write()(주소를 넘김) 외 13개
+ */
 void BlockDev_ScanAll(void)
 {
     static BOOL lockReady = FALSE;
@@ -231,11 +371,29 @@ void BlockDev_ScanAll(void)
     }
 }
 
+/**
+ *  디스크 수
+ *
+ *  입력   : 없음
+ *  반환   : int - 디스크 수
+ *  콜스택 : 부트로더 → START → Main() → BootDevices() → VFS_Initialize() → VFS_RescanAll() → BlockDev_GetCount()
+ *           또는 Win32 앱 → [gs_vWin32Exports] w32_JG_GetVolumes() → VFS_RescanAll() → BlockDev_GetCount()
+ *  호출하는 곳 : VFS_RescanAll(), DrawSettingsUI(), wb_load_builtin_sysinfo()
+ */
 int BlockDev_GetCount(void)
 {
     return g_blockDevCount;
 }
 
+/**
+ *  몇 번째 디스크 얻기
+ *
+ *  입력   : index (int) - 번호 (0부터)
+ *  반환   : BLOCKDEV* - 디스크, 없으면 NULL
+ *  콜스택 : 부트로더 → START → Main() → BootDevices() → VFS_Initialize() → VFS_RescanAll() → BlockDev_Get()
+ *           또는 Win32 앱 → [gs_vWin32Exports] w32_JG_GetVolumes() → VFS_RescanAll() → BlockDev_Get()
+ *  호출하는 곳 : VFS_RescanAll(), DrawSettingsUI()
+ */
 BLOCKDEV* BlockDev_Get(int index)
 {
     if (index < 0 || index >= g_blockDevCount)
@@ -255,11 +413,33 @@ static BLOCKDEV* g_cacheDev[BCACHE_LINES];      // NULL = empty
 static QWORD     g_cacheTag[BCACHE_LINES];
 static DWORD     g_cacheGen;                    // Changes with every write: a line read meanwhile is not kept
 
+/**
+ *  캐시에서 쓸 칸 정하기
+ *
+ *  입력   : dev (const BLOCKDEV*) - 디스크
+ *           line (QWORD) - 4KB 단위로 센 디스크 위치
+ *  반환   : DWORD - 칸 번호 (0~1023)
+ *  콜스택 : CPU 인터럽트 → ISRDivideError → CommonExceptionHandler() → DebugLog_EmergencyFlushFromException() → dbg_flush_internal() → BlockDev_Write() → bcache_forget() → bcache_slot()
+ *           또는 부트로더 → START → Main() → … → VFS_RescanAll() → BlockDev_ScanPartitions() → BlockDev_Read() → bcache_read() → bcache_slot()
+ *  호출하는 곳 : bcache_forget(), bcache_read()
+ */
 static DWORD bcache_slot(const BLOCKDEV* dev, QWORD line)
 {
+    // [비트] 위치의 위아래 비트를 XOR로 섞어 여러 칸에 고르게 퍼뜨린다
     return (DWORD)((line ^ (line >> 10) ^ ((QWORD)dev->id * 389)) % BCACHE_LINES);
 }
 
+/**
+ *  캐시를 모두 버리기
+ *
+ *  기능   : 이 함수를 거치지 않고 디스크에 쓴 다음에 불러야 한다
+ *  입력   : 없음
+ *  반환   : 없음
+ *  콜스택 : 사용자 프로그램(syscall) → SystemCallEntryPoint → ProcessSystemCall() → BlockDev_DropCache()
+ *           또는 부트로더 → START → Main() → InitializeSystemCall() → (콜백) SystemCallEntryPoint → ProcessSystemCall() → BlockDev_DropCache()
+ *  호출하는 곳 : BlockDev_ScanAll(), UsbWriteSector(), WriteSector(), usb_diskio_write(), WriteUSBSector(), ProcessSystemCall()
+ *  호출하는 함수 : LockForSpinLock(), memset(), UnlockForSpinLock()
+ */
 void BlockDev_DropCache(void)
 {
     LockForSpinLock(&g_cacheLock);
@@ -268,6 +448,18 @@ void BlockDev_DropCache(void)
     UnlockForSpinLock(&g_cacheLock);
 }
 
+/**
+ *  쓴 섹터와 겹치는 캐시 버리기
+ *
+ *  입력   : dev (const BLOCKDEV*) - 디스크
+ *           lba (QWORD) - 시작 섹터 번호
+ *           count (DWORD) - 섹터 수
+ *  반환   : 없음
+ *  콜스택 : CPU 인터럽트 → ISRDivideError → CommonExceptionHandler() → DebugLog_EmergencyFlushFromException() → dbg_flush_internal() → BlockDev_Write() → bcache_forget()
+ *           또는 부트로더 → START → Main() → BootDevices() → DebugLog_Init() → DebugLog_Flush() → dbg_flush_internal() → BlockDev_Write() → bcache_forget()
+ *  호출하는 곳 : BlockDev_Write()
+ *  호출하는 함수 : LockForSpinLock(), bcache_slot(), UnlockForSpinLock()
+ */
 static void bcache_forget(const BLOCKDEV* dev, QWORD lba, DWORD count)
 {
     QWORD line;
@@ -281,6 +473,20 @@ static void bcache_forget(const BLOCKDEV* dev, QWORD lba, DWORD count)
     UnlockForSpinLock(&g_cacheLock);
 }
 
+/**
+ *  캐시를 거쳐 읽기
+ *
+ *  기능   : 없는 줄은 4KB를 디스크에서 읽어 넣는다. 읽는 동안 누가 썼으면(번호가 바뀌면) 캐시에 넣지 않는다
+ *  입력   : dev (BLOCKDEV*) - 디스크
+ *           lba (QWORD) - 시작 섹터 번호
+ *           count (DWORD) - 섹터 수
+ *  출력   : out (BYTE*) - 읽은 데이터
+ *  반환   : BOOL - 성공하면 TRUE
+ *  콜스택 : 부트로더 → START → Main() → BootDevices() → VFS_Initialize() → VFS_RescanAll() → BlockDev_ScanPartitions() → BlockDev_Read() → bcache_read()
+ *           또는 CPU 인터럽트 → ISRDivideError → CommonExceptionHandler() → DebugLog_EmergencyFlushFromException() → dbg_flush_internal() → BlockDev_Write() → bounce_io() → BlockDev_Read() → bcache_read()
+ *  호출하는 곳 : BlockDev_Read()
+ *  호출하는 함수 : bcache_slot(), LockForSpinLock(), memcpy(), UnlockForSpinLock(), AllocateMemory(), FreeMemory()
+ */
 static BOOL bcache_read(BLOCKDEV* dev, QWORD lba, DWORD count, BYTE* out)
 {
     BYTE* tmp = NULL;
@@ -324,6 +530,22 @@ static BOOL bcache_read(BLOCKDEV* dev, QWORD lba, DWORD count, BYTE* out)
 
 // Not every controller reaches a buffer above 4GB: it goes through a small one below
 #define BOUNCE_SECTORS 1024
+/**
+ *  4GB 위쪽 버퍼를 아래쪽 버퍼로 옮겨 읽고 쓰기
+ *
+ *  기능   : 디스크 컨트롤러 가운데 4GB 위쪽 메모리에 닿지 못하는 것이 있기 때문이다
+ *  입력   : dev (BLOCKDEV*) - 디스크
+ *           lba (QWORD) - 시작 섹터 번호
+ *           count (DWORD) - 섹터 수
+ *           buf (BYTE*) - 데이터
+ *           write (BOOL) - TRUE면 쓰기
+ *  출력   : buf (BYTE*) - 데이터
+ *  반환   : BOOL - 성공하면 TRUE
+ *  콜스택 : CPU 인터럽트 → ISRDivideError → CommonExceptionHandler() → DebugLog_EmergencyFlushFromException() → dbg_flush_internal() → BlockDev_Write() → bounce_io()
+ *           또는 부트로더 → START → Main() → BootDevices() → VFS_Initialize() → VFS_RescanAll() → BlockDev_ScanPartitions() → BlockDev_Read() → bounce_io()
+ *  호출하는 곳 : BlockDev_Read(), BlockDev_Write()
+ *  호출하는 함수 : AllocateMemory(), memcpy(), BlockDev_Write(), BlockDev_Read(), FreeMemory()
+ */
 static BOOL bounce_io(BLOCKDEV* dev, QWORD lba, DWORD count, BYTE* buf, BOOL write)
 {
     BYTE* low = (BYTE*)AllocateMemory(BOUNCE_SECTORS * 512);
@@ -342,6 +564,20 @@ static BOOL bounce_io(BLOCKDEV* dev, QWORD lba, DWORD count, BYTE* buf, BOOL wri
     return ok;
 }
 
+/**
+ *  디스크에서 섹터 읽기
+ *
+ *  기능   : 16섹터까지의 작은 읽기는 캐시를 쓴다
+ *  입력   : dev (BLOCKDEV*) - 디스크
+ *           lba (QWORD) - 시작 섹터 번호
+ *           count (DWORD) - 섹터 수
+ *  출력   : buf (void*) - 읽은 데이터
+ *  반환   : BOOL - 성공하면 TRUE
+ *  콜스택 : 부트로더 → START → Main() → BootDevices() → VFS_Initialize() → VFS_RescanAll() → BlockDev_ScanPartitions() → BlockDev_Read()
+ *           또는 CPU 인터럽트 → ISRDivideError → CommonExceptionHandler() → DebugLog_EmergencyFlushFromException() → dbg_flush_internal() → BlockDev_Write() → bounce_io() → BlockDev_Read()
+ *  호출하는 곳 : bounce_io(), BlockDev_ScanPartitions(), exfat_read_cluster(), exfat_fat_get(), exfat_fat_set(), exfat_bmp_set_range(), EXFAT_GetFreeBytes(), exfat_alloc_clusters() 외 26곳
+ *  호출하는 함수 : IsHighMemory(), bounce_io(), AllocateMemory(), LockForSpinLock(), UnlockForSpinLock(), FreeMemory(), bcache_read()
+ */
 BOOL BlockDev_Read(BLOCKDEV* dev, QWORD lba, DWORD count, void* buf)
 {
     if (buf && dev && IsHighMemory(buf))
@@ -364,12 +600,27 @@ BOOL BlockDev_Read(BLOCKDEV* dev, QWORD lba, DWORD count, void* buf)
     }
     // If the whole line cannot be read (bad sector next to it), read exactly what was asked for
     if (g_cacheData && count <= 2 * BCACHE_SECTORS && dev->sectorSize == 512 &&
+        // [비트] 4KB 줄의 끝을 8의 배수로 올려 디스크 끝을 넘지 않는지 확인한다
         ((lba + count + BCACHE_SECTORS - 1) & ~(QWORD)(BCACHE_SECTORS - 1)) <= dev->totalSectors &&
         bcache_read(dev, lba, count, (BYTE*)buf))
         return TRUE;
     return dev->readSectors(dev, lba, count, buf);
 }
 
+/**
+ *  디스크에 섹터 쓰기
+ *
+ *  기능   : 쓰기 전과 후에 모두 캐시를 버려, 그 사이에 다른 코어가 읽은 예전 내용이 남지 않게 한다
+ *  입력   : dev (BLOCKDEV*) - 디스크
+ *           lba (QWORD) - 시작 섹터 번호
+ *           count (DWORD) - 섹터 수
+ *           buf (const void*) - 쓸 데이터
+ *  반환   : BOOL - 성공하면 TRUE
+ *  콜스택 : CPU 인터럽트 → ISRDivideError → CommonExceptionHandler() → DebugLog_EmergencyFlushFromException() → dbg_flush_internal() → BlockDev_Write()
+ *           또는 부트로더 → START → Main() → BootDevices() → DebugLog_Init() → DebugLog_Flush() → dbg_flush_internal() → BlockDev_Write()
+ *  호출하는 곳 : bounce_io(), dbg_flush_internal(), exfat_write_cluster(), exfat_fat_set(), exfat_bmp_set_range(), exfat_link_list(), EXFAT_WriteChunk(), fat_dev_write() 외 3곳
+ *  호출하는 함수 : IsHighMemory(), bounce_io(), bcache_forget()
+ */
 BOOL BlockDev_Write(BLOCKDEV* dev, QWORD lba, DWORD count, const void* buf)
 {
     if (buf && dev && IsHighMemory(buf))
@@ -382,6 +633,16 @@ BOOL BlockDev_Write(BLOCKDEV* dev, QWORD lba, DWORD count, const void* buf)
     return ok;
 }
 
+/**
+ *  파티션 표 없이 바로 파일 시스템이 시작되는 디스크인가
+ *
+ *  입력   : sec (const BYTE*) - 디스크의 첫 섹터
+ *  반환   : BOOL - NTFS, exFAT, FAT의 부트 섹터면 TRUE
+ *  콜스택 : 부트로더 → START → Main() → BootDevices() → VFS_Initialize() → VFS_RescanAll() → BlockDev_ScanPartitions() → isDirectFilesystemBootSector()
+ *           또는 Win32 앱 → [gs_vWin32Exports] w32_JG_GetVolumes() → VFS_RescanAll() → BlockDev_ScanPartitions() → isDirectFilesystemBootSector()
+ *  호출하는 곳 : BlockDev_ScanPartitions()
+ *  호출하는 함수 : memcmp()
+ */
 static BOOL isDirectFilesystemBootSector(const BYTE* sec)
 {
     if (sec[510] != 0x55 || sec[511] != 0xAA)
@@ -441,6 +702,15 @@ typedef struct
 } GPT_PART_ENTRY;
 #pragma pack(pop)
 
+/**
+ *  GUID가 모두 0인가 (빈 파티션 칸)
+ *
+ *  입력   : guid (const BYTE[16]) - 16바이트 GUID
+ *  반환   : BOOL - 모두 0이면 TRUE
+ *  콜스택 : 부트로더 → START → Main() → BootDevices() → VFS_Initialize() → VFS_RescanAll() → BlockDev_ScanPartitions() → isGuidZero()
+ *           또는 Win32 앱 → [gs_vWin32Exports] w32_JG_GetVolumes() → VFS_RescanAll() → BlockDev_ScanPartitions() → isGuidZero()
+ *  호출하는 곳 : BlockDev_ScanPartitions()
+ */
 static BOOL isGuidZero(const BYTE guid[16])
 {
     int i;
@@ -452,6 +722,20 @@ static BOOL isGuidZero(const BYTE guid[16])
     return TRUE;
 }
 
+/**
+ *  디스크의 파티션 찾기
+ *
+ *  기능   : 1) 표 없이 파일 시스템이 바로 시작되는 디스크, 2) GPT(LBA 1의 "EFI PART"), 3) MBR의 주 파티션 4개,
+ *           4) 확장 파티션 안에 사슬처럼 이어진 논리 파티션을 차례로 확인한다
+ *  입력   : dev (BLOCKDEV*) - 디스크
+ *           maxParts (int) - outParts의 칸 수
+ *  출력   : outParts (PARTITION_INFO*) - 파티션 목록
+ *  반환   : int - 파티션 수
+ *  콜스택 : 부트로더 → START → Main() → BootDevices() → VFS_Initialize() → VFS_RescanAll() → BlockDev_ScanPartitions()
+ *           또는 Win32 앱 → [gs_vWin32Exports] w32_JG_GetVolumes() → VFS_RescanAll() → BlockDev_ScanPartitions()
+ *  호출하는 곳 : VFS_RescanAll()
+ *  호출하는 함수 : AllocateMemory(), BlockDev_Read(), FreeMemory(), isDirectFilesystemBootSector(), memcmp(), isGuidZero()
+ */
 int BlockDev_ScanPartitions(BLOCKDEV* dev, PARTITION_INFO* outParts, int maxParts)
 {
     if (!dev || !outParts || maxParts <= 0)

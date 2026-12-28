@@ -1,3 +1,8 @@
+/**
+ *  파일 : FS/exfat.h
+ *
+ *  전체 기능 : exFAT 볼륨 구조체와 함수 선언
+ */
 #ifndef __FS_EXFAT_H__
 #define __FS_EXFAT_H__
 

@@ -1,3 +1,8 @@
+/**
+ *  파일 : FS/fat32_vfs.h
+ *
+ *  전체 기능 : FAT 볼륨 구조체와 함수 선언
+ */
 #ifndef __FS_FAT32_VFS_H__
 #define __FS_FAT32_VFS_H__
 

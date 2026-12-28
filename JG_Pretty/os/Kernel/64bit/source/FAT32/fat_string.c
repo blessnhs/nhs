@@ -1,3 +1,10 @@
+/**
+ *  파일 : FAT32/fat_string.c
+ *
+ *  전체 기능 : FAT 라이브러리: 경로와 파일 이름 문자열 다루기
+ *
+ *  이 파일을 쓰는 곳 : FAT32/fat_filelib.c, FAT32/fat_access.c
+ */
 //-----------------------------------------------------------------------------
 //-----------------------------------------------------------------------------
 //                            FAT16/32 File IO Library
@@ -39,6 +46,15 @@
 //        /dev/etc/samba.conf
 // Returns: -1 = Error, 0 or more = Ok
 //-----------------------------------------------------------------------------
+/**
+ *  경로의 폴더 단계 수 ("/a/b.txt" = 1)
+ *
+ *  입력   : path (char*) - 경로
+ *  반환   : int - 단계 수, 잘못된 경로면 -1
+ *  콜스택 : 사용자 프로그램(syscall) → SystemCallEntryPoint → ProcessSystemCall() → fl_listdirectory() → fl_opendir() → fatfs_total_path_levels()
+ *           또는 부트로더 → START → Main() → InitializeSystemCall() → (콜백) SystemCallEntryPoint → ProcessSystemCall() → fl_listdirectory() → fl_opendir() → fatfs_total_path_levels()
+ *  호출하는 곳 : fatfs_split_path(), main(), _open_directory(), fl_opendir()
+ */
 int fatfs_total_path_levels(char *path)
 {
     int levels = 0;
@@ -87,6 +103,19 @@ int fatfs_total_path_levels(char *path)
 // E.g. C:\folder\file.zip : Level 0 = C:\folder, Level 1 = file.zip
 // Returns: -1 = Error, 0 = Ok
 //-----------------------------------------------------------------------------
+/**
+ *  경로에서 몇 번째 단계의 이름 꺼내기
+ *
+ *  입력   : path (char*) - 경로
+ *           levelreq (int) - 단계 (0부터)
+ *           max_len (int) - output의 크기
+ *  출력   : output (char*) - 이름
+ *  반환   : int - 성공하면 0, 실패하면 -1
+ *  콜스택 : 부트로더 → START → Main() → … → DrawBackgroundImage() → fl_fopen() → _open_file() → fatfs_split_path() → fatfs_get_substring()
+ *           또는 사용자 프로그램(syscall) → SystemCallEntryPoint → ProcessSystemCall() → fl_fopen() → _open_file() → fatfs_split_path() → fatfs_get_substring()
+ *  호출하는 곳 : fatfs_split_path(), main(), _open_directory()
+ *  호출하는 함수 : strlen()
+ */
 int fatfs_get_substring(char *path, int levelreq, char *output, int max_len)
 {
     int i;
@@ -146,6 +175,20 @@ int fatfs_get_substring(char *path, int levelreq, char *output, int max_len)
 // E.g. C:\folder\file.zip -> path = C:\folder  filename = file.zip
 // E.g. C:\file.zip -> path = [blank]  filename = file.zip
 //-----------------------------------------------------------------------------
+/**
+ *  경로를 폴더와 파일 이름으로 나누기
+ *
+ *  입력   : full_path (char*) - 전체 경로
+ *           max_path (int) - path의 크기
+ *           max_filename (int) - filename의 크기
+ *  출력   : path (char*) - 폴더
+ *           filename (char*) - 파일 이름
+ *  반환   : int - 성공하면 0, 실패하면 -1
+ *  콜스택 : 부트로더 → START → Main() → StartWindowManager() → InitializeGUISystem() → DrawBackgroundImage() → fl_fopen() → _open_file() → fatfs_split_path()
+ *           또는 사용자 프로그램(syscall) → SystemCallEntryPoint → ProcessSystemCall() → fl_fopen() → _open_file() → fatfs_split_path()
+ *  호출하는 곳 : main(), _create_directory(), _open_file(), _create_file()
+ *  호출하는 함수 : fatfs_total_path_levels(), fatfs_get_substring(), strlen(), memcpy()
+ */
 int fatfs_split_path(char *full_path, char *path, int max_path, char *filename, int max_filename)
 {
     int strindex;
@@ -177,6 +220,17 @@ int fatfs_split_path(char *full_path, char *path, int max_path, char *filename, 
 //-----------------------------------------------------------------------------
 // FileString_StrCmpNoCase: Compare two strings case with case sensitivity
 //-----------------------------------------------------------------------------
+/**
+ *  대소문자 구분 없이 앞의 n글자 비교
+ *
+ *  입력   : s1 (char*) - 첫 번째 문자열
+ *           s2 (char*) - 두 번째 문자열
+ *           n (int) - 비교할 글자 수
+ *  반환   : int - 같으면 0
+ *  콜스택 : 부트로더 → START → Main() → … → fl_fopen() → _open_file() → _check_file_open() → fatfs_compare_names() → FileString_StrCmpNoCase()
+ *           또는 사용자 프로그램(syscall) → SystemCallEntryPoint → ProcessSystemCall() → fl_fopen() → _open_file() → _check_file_open() → fatfs_compare_names() → FileString_StrCmpNoCase()
+ *  호출하는 곳 : fatfs_compare_names()
+ */
 static int FileString_StrCmpNoCase(char *s1, char *s2, int n)
 {
     int diff;
@@ -212,6 +266,15 @@ static int FileString_StrCmpNoCase(char *s1, char *s2, int n)
 // FileString_GetExtension: Get index to extension within filename
 // Returns -1 if not found or index otherwise
 //-----------------------------------------------------------------------------
+/**
+ *  확장자 앞 점의 위치
+ *
+ *  입력   : str (char*) - 파일 이름
+ *  반환   : int - 위치, 없으면 -1
+ *  콜스택 : 부트로더 → START → Main() → … → fl_fopen() → _open_file() → _check_file_open() → fatfs_compare_names() → FileString_GetExtension()
+ *           또는 사용자 프로그램(syscall) → SystemCallEntryPoint → ProcessSystemCall() → fl_fopen() → _open_file() → _check_file_open() → fatfs_compare_names() → FileString_GetExtension()
+ *  호출하는 곳 : fatfs_compare_names(), fatfs_get_extension(), main()
+ */
 static int FileString_GetExtension(char *str)
 {
     int dotPos = -1;
@@ -232,6 +295,16 @@ static int FileString_GetExtension(char *str)
 // FileString_TrimLength: Get length of string excluding trailing spaces
 // Returns -1 if not found or index otherwise
 //-----------------------------------------------------------------------------
+/**
+ *  뒤쪽 공백을 뺀 길이
+ *
+ *  입력   : str (char*) - 문자열
+ *           strLen (int) - 길이
+ *  반환   : int - 공백을 뺀 길이
+ *  콜스택 : 부트로더 → START → Main() → … → fl_fopen() → _open_file() → _check_file_open() → fatfs_compare_names() → FileString_TrimLength()
+ *           또는 사용자 프로그램(syscall) → SystemCallEntryPoint → ProcessSystemCall() → fl_fopen() → _open_file() → _check_file_open() → fatfs_compare_names() → FileString_TrimLength()
+ *  호출하는 곳 : fatfs_compare_names(), main()
+ */
 static int FileString_TrimLength(char *str, int strLen)
 {
     int length = strLen;
@@ -255,6 +328,17 @@ static int FileString_TrimLength(char *str, int strLen)
 // fatfs_compare_names: Compare two filenames (without copying or changing origonals)
 // Returns 1 if match, 0 if not
 //-----------------------------------------------------------------------------
+/**
+ *  파일 이름 두 개가 같은가 (대소문자, 뒤쪽 공백 무시)
+ *
+ *  입력   : strA (char*) - 첫 번째 이름
+ *           strB (char*) - 두 번째 이름
+ *  반환   : int - 같으면 1, 다르면 0
+ *  콜스택 : 부트로더 → START → Main() → … → DrawBackgroundImage() → fl_fopen() → _open_file() → _check_file_open() → fatfs_compare_names()
+ *           또는 사용자 프로그램(syscall) → SystemCallEntryPoint → ProcessSystemCall() → fl_fopen() → _open_file() → _check_file_open() → fatfs_compare_names()
+ *  호출하는 곳 : main(), fatfs_get_file_entry(), _check_file_open()
+ *  호출하는 함수 : FileString_GetExtension(), strlen(), FileString_StrCmpNoCase(), FileString_TrimLength()
+ */
 int fatfs_compare_names(char* strA, char* strB)
 {
     char *ext1 = NULL;
@@ -318,6 +402,14 @@ int fatfs_compare_names(char* strA, char* strB)
 //-----------------------------------------------------------------------------
 // fatfs_string_ends_with_slash: Does the string end with a slash (\ or /)
 //-----------------------------------------------------------------------------
+/**
+ *  경로가 / 나 \ 로 끝나는가
+ *
+ *  입력   : path (char*) - 경로
+ *  반환   : int - 맞으면 1
+ *  콜스택 : 상위 호출이 없는 함수에서만 쓰인다 (지금은 실행되지 않는다)
+ *  호출하는 곳 : main()
+ */
 int fatfs_string_ends_with_slash(char *path)
 {
     if (path)
@@ -340,6 +432,16 @@ int fatfs_string_ends_with_slash(char *path)
 //-----------------------------------------------------------------------------
 // fatfs_get_sfn_display_name: Get display name for SFN entry
 //-----------------------------------------------------------------------------
+/**
+ *  짧은 이름을 보여 줄 모양으로 (소문자, 공백 제거)
+ *
+ *  입력   : in (char*) - 짧은 이름
+ *  출력   : out (char*) - 문자열
+ *  반환   : int - 1
+ *  콜스택 : 사용자 프로그램(syscall) → SystemCallEntryPoint → ProcessSystemCall() → fl_listdirectory() → fl_readdir() → fatfs_list_directory_next() → fatfs_get_sfn_display_name()
+ *           또는 부트로더 → START → Main() → … → ProcessSystemCall() → fl_listdirectory() → fl_readdir() → fatfs_list_directory_next() → fatfs_get_sfn_display_name()
+ *  호출하는 곳 : fatfs_list_directory_next()
+ */
 int fatfs_get_sfn_display_name(char* out, char* in)
 {
     int len = 0;
@@ -365,6 +467,17 @@ int fatfs_get_sfn_display_name(char* out, char* in)
 // Returned extension is always lower case.
 // Returns: 1 if ok, 0 if not.
 //-----------------------------------------------------------------------------
+/**
+ *  확장자 얻기 (소문자로)
+ *
+ *  입력   : filename (char*) - 파일 이름
+ *           maxlen (int) - out의 크기
+ *  출력   : out (char*) - 확장자
+ *  반환   : int - 있으면 1, 없으면 0
+ *  콜스택 : 상위 호출이 없는 함수에서만 쓰인다 (지금은 실행되지 않는다)
+ *  호출하는 곳 : main()
+ *  호출하는 함수 : FileString_GetExtension()
+ */
 int fatfs_get_extension(char* filename, char* out, int maxlen)
 {
     int len = 0;
@@ -398,6 +511,17 @@ int fatfs_get_extension(char* filename, char* out, int maxlen)
 // fatfs_create_path_string: Append path & filename to create file path string.
 // Returns: 1 if ok, 0 if not.
 //-----------------------------------------------------------------------------
+/**
+ *  폴더와 이름을 이어 경로 만들기
+ *
+ *  입력   : path (char*) - 경로
+ *           filename (char*) - 파일 이름
+ *           maxlen (int) - out의 크기
+ *  출력   : out (char*) - 경로
+ *  반환   : int - 성공하면 1
+ *  콜스택 : 상위 호출이 없는 함수에서만 쓰인다 (지금은 실행되지 않는다)
+ *  호출하는 곳 : main()
+ */
 int fatfs_create_path_string(char* path, char *filename, char* out, int maxlen)
 {
     int len = 0;
@@ -436,6 +560,14 @@ int fatfs_create_path_string(char* path, char *filename, char* out, int maxlen)
 // Test Bench
 //-----------------------------------------------------------------------------
 #ifdef FAT_STRING_TESTBENCH
+/**
+ *  이 파일의 함수 시험 (FAT_STRING_TESTBENCH로 빌드할 때만)
+ *
+ *  입력   : 없음
+ *  반환   : 없음
+ *  콜스택 : 지금은 커널 안에서 호출하는 곳이 없다
+ *  호출하는 함수 : fatfs_total_path_levels(), fatfs_get_substring(), strcmp(), fatfs_split_path(), FileString_GetExtension(), strlen(), FileString_TrimLength(), fatfs_compare_names(), fatfs_string_ends_with_slash(), fatfs_get_extension(), fatfs_create_path_string()
+ */
 void main(void)
 {
     char output[255];

@@ -1,3 +1,8 @@
+/**
+ *  파일 : FAT32/fat_filelib.h
+ *
+ *  전체 기능 : FAT 파일 라이브러리의 바깥 함수와 열린 파일 구조체
+ */
 #ifndef __FAT_FILELIB_H__
 #define __FAT_FILELIB_H__
 
@@ -61,11 +66,17 @@ typedef struct sFL_FILE
 
     // File fopen flags
     uint8                   flags;
+// [비트] 비트 0: 읽기
 #define FILE_READ           (1 << 0)
+// [비트] 비트 1: 쓰기
 #define FILE_WRITE          (1 << 1)
+// [비트] 비트 2: 항상 끝에 쓰기
 #define FILE_APPEND         (1 << 2)
+// [비트] 비트 3: 이진 파일
 #define FILE_BINARY         (1 << 3)
+// [비트] 비트 4: 열 때 내용 지우기
 #define FILE_ERASE          (1 << 4)
+// [비트] 비트 5: 없으면 만들기
 #define FILE_CREATE         (1 << 5)
 
     struct fat_node         list_node;

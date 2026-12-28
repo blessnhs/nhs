@@ -1,3 +1,8 @@
+/**
+ *  파일 : FAT32/fat_string.h
+ *
+ *  전체 기능 : FAT 라이브러리의 문자열 함수 선언
+ */
 #ifndef __FILESTRING_H__
 #define __FILESTRING_H__
 

@@ -1,3 +1,8 @@
+/**
+ *  파일 : FAT32/fat_table.h
+ *
+ *  전체 기능 : FAT 라이브러리의 FAT 읽기/쓰기 함수 선언
+ */
 #ifndef __FAT_TABLE_H__
 #define __FAT_TABLE_H__
 

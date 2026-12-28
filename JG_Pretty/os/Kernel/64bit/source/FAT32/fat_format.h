@@ -1,3 +1,8 @@
+/**
+ *  파일 : FAT32/fat_format.h
+ *
+ *  전체 기능 : FAT 라이브러리의 포맷 함수 선언
+ */
 #ifndef __FAT_FORMAT_H__
 #define __FAT_FORMAT_H__
 

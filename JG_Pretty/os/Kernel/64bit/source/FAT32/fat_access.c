@@ -1,3 +1,11 @@
+/**
+ *  파일 : FAT32/fat_access.c
+ *
+ *  전체 기능 : FAT 라이브러리: 부트 섹터 읽기, 클러스터와 폴더 항목 다루기
+ *    디스크에 접근하는 네 함수(usb_diskio_*, ahci_diskio_*)는 이 커널에서 만든 것이다
+ *
+ *  이 파일을 쓰는 곳 : FAT32/fat_filelib.c, FAT32/fat_write.c, USB/usb.c, FAT32/fat_format.c
+ */
 //-----------------------------------------------------------------------------
 //-----------------------------------------------------------------------------
 //                            FAT16/32 File IO Library
@@ -40,6 +48,18 @@
 #include "../STORAGE/ahci.h"
 #include "../FS/blockdev.h"
 
+/**
+ *  첫 번째 디스크(USB)에서 섹터 읽기
+ *
+ *  입력   : sector (uint32) - 섹터 번호
+ *           sector_count (uint32) - 섹터 수
+ *  출력   : buffer (uint8*) - 읽은 데이터
+ *  반환   : int - 성공하면 1, 실패하면 0, 디스크가 없으면 -1
+ *  콜스택 : 부트로더 → START → Main() → BootDevices() → (태스크) deviceManager_checkDrives() → usb_hubWatchdog() → hc_setupHubChildDevice() → usb_setupDevice() → (콜백) usb_diskio_read()
+ *           또는 드라이버(.sys) → [gs_jgExports] dk_JgUsbBulk() → [USB_UHCI] uhci_pollDisk() → uhci_portCheck() → hc_setupUSBDevice() → usb_setupDevice() → (콜백) usb_diskio_read()
+ *  호출하는 곳 : usb_setupDevice()(주소를 넘김)
+ *  호출하는 함수 : GetDisk(), usb_readSectors()
+ */
 int usb_diskio_read (uint32 sector, uint8 *buffer, uint32 sector_count)
 {
    disk_t *disk = GetDisk(0);
@@ -56,6 +76,18 @@ int usb_diskio_read (uint32 sector, uint8 *buffer, uint32 sector_count)
    	return 0;
 }
 
+/**
+ *  첫 번째 디스크(USB)에 섹터 쓰기
+ *
+ *  입력   : sector (uint32) - 섹터 번호
+ *           buffer (uint8*) - 쓸 데이터
+ *           sector_count (uint32) - 섹터 수
+ *  반환   : int - 성공하면 1, 실패하면 0, 디스크가 없으면 -1
+ *  콜스택 : 부트로더 → START → Main() → BootDevices() → (태스크) deviceManager_checkDrives() → usb_hubWatchdog() → hc_setupHubChildDevice() → usb_setupDevice() → (콜백) usb_diskio_write()
+ *           또는 드라이버(.sys) → [gs_jgExports] dk_JgUsbBulk() → [USB_UHCI] uhci_pollDisk() → uhci_portCheck() → hc_setupUSBDevice() → usb_setupDevice() → (콜백) usb_diskio_write()
+ *  호출하는 곳 : usb_setupDevice()(주소를 넘김)
+ *  호출하는 함수 : GetDisk(), usb_writeSectors(), BlockDev_DropCache()
+ */
 int usb_diskio_write(uint32 sector, uint8 *buffer, uint32 sector_count)
 {
    disk_t *disk = GetDisk(0);
@@ -72,6 +104,16 @@ int usb_diskio_write(uint32 sector, uint8 *buffer, uint32 sector_count)
    return 0;
 }
 
+/**
+ *  SATA 0번 포트에서 섹터 읽기
+ *
+ *  입력   : sector (uint32) - 섹터 번호
+ *           sector_count (uint32) - 섹터 수
+ *  출력   : buffer (uint8*) - 읽은 데이터
+ *  반환   : int - 성공하면 1, 디스크가 없으면 -1
+ *  콜스택 : 지금은 커널 안에서 호출하는 곳이 없다
+ *  호출하는 함수 : GetDisk(), printf(), ahci_read()
+ */
 int ahci_diskio_read (uint32 sector, uint8 *buffer, uint32 sector_count)
 {
    disk_t *disk = GetDisk(0);
@@ -84,6 +126,16 @@ int ahci_diskio_read (uint32 sector, uint8 *buffer, uint32 sector_count)
    return ahci_read(&gabar->ports[0],sector,sector_count,buffer);
 }
 
+/**
+ *  SATA 0번 포트에 섹터 쓰기
+ *
+ *  입력   : sector (uint32) - 섹터 번호
+ *           buffer (uint8*) - 쓸 데이터
+ *           sector_count (uint32) - 섹터 수
+ *  반환   : int - 성공하면 1, 디스크가 없으면 -1
+ *  콜스택 : 지금은 커널 안에서 호출하는 곳이 없다
+ *  호출하는 함수 : GetDisk(), printf(), ahci_write()
+ */
 int ahci_diskio_write(uint32 sector, uint8 *buffer, uint32 sector_count)
 {
    disk_t *disk = GetDisk(0);
@@ -100,6 +152,18 @@ int ahci_diskio_write(uint32 sector, uint8 *buffer, uint32 sector_count)
 //-----------------------------------------------------------------------------
 // fatfs_init: Load FAT Parameters
 //-----------------------------------------------------------------------------
+/**
+ *  부트 섹터를 읽어 볼륨 정보 채우기
+ *
+ *  기능   : 파티션 표가 있으면 첫 파티션을, 없으면 디스크 처음을 쓴다
+ *  입력   : fs (struct fatfs*) - 볼륨 정보. 디스크 읽기 함수는 미리 넣어 두어야 한다
+ *  출력   : fs (struct fatfs*) - 볼륨 정보. 디스크 읽기 함수는 미리 넣어 두어야 한다
+ *  반환   : int - FAT_INIT_OK(0)면 성공, 아니면 오류 번호
+ *  콜스택 : 부트로더 → START → Main() → … → usb_hubWatchdog() → hc_setupHubChildDevice() → usb_setupDevice() → fl_attach_media() → fatfs_init()
+ *           또는 드라이버(.sys) → [gs_jgExports] dk_JgUsbBulk() → [USB_UHCI] uhci_pollDisk() → uhci_portCheck() → hc_setupUSBDevice() → usb_setupDevice() → fl_attach_media() → fatfs_init()
+ *  호출하는 곳 : fl_attach_media()
+ *  호출하는 함수 : fatfs_fat_init()
+ */
 int fatfs_init(struct fatfs *fs)
 {
     uint8 num_of_fats;
@@ -252,6 +316,16 @@ int fatfs_init(struct fatfs *fs)
 // fatfs_lba_of_cluster: This function converts a cluster number into a sector /
 // LBA number.
 //-----------------------------------------------------------------------------
+/**
+ *  클러스터의 첫 섹터 번호
+ *
+ *  입력   : fs (struct fatfs*) - 볼륨 정보
+ *           Cluster_Number (uint32) - 클러스터 번호
+ *  반환   : uint32 - 디스크의 섹터 번호
+ *  콜스택 : 부트로더 → START → Main() → StartWindowManager() → InitializeGUISystem() → DrawBackgroundImage() → fl_fread() → _read_sectors() → fatfs_lba_of_cluster()
+ *           또는 사용자 프로그램(syscall) → SystemCallEntryPoint → ProcessSystemCall() → fl_fread() → _read_sectors() → fatfs_lba_of_cluster()
+ *  호출하는 곳 : fatfs_sector_reader(), fatfs_read_sector(), fatfs_write_sector(), _read_sectors(), _write_sectors(), fatfs_format_fat32()
+ */
 uint32 fatfs_lba_of_cluster(struct fatfs *fs, uint32 Cluster_Number)
 {
     if (fs->fat_type == FAT_TYPE_16)
@@ -262,6 +336,18 @@ uint32 fatfs_lba_of_cluster(struct fatfs *fs, uint32 Cluster_Number)
 //-----------------------------------------------------------------------------
 // fatfs_sector_read:
 //-----------------------------------------------------------------------------
+/**
+ *  섹터 읽기
+ *
+ *  입력   : fs (struct fatfs*) - 볼륨 정보
+ *           lba (uint32) - 디스크의 섹터 번호
+ *           count (uint32) - 섹터 수
+ *  출력   : target (uint8*) - 읽은 데이터
+ *  반환   : int - 성공하면 1
+ *  콜스택 : 부트로더 → START → Main() → StartWindowManager() → InitializeGUISystem() → DrawBackgroundImage() → fl_fread() → _read_sectors() → fatfs_sector_read()
+ *           또는 사용자 프로그램(syscall) → SystemCallEntryPoint → ProcessSystemCall() → fl_fread() → _read_sectors() → fatfs_sector_read()
+ *  호출하는 곳 : _read_sectors()
+ */
 int fatfs_sector_read(struct fatfs *fs, uint32 lba, uint8 *target, uint32 count)
 {
     return fs->disk_io.read_media(lba, target, count);
@@ -269,6 +355,18 @@ int fatfs_sector_read(struct fatfs *fs, uint32 lba, uint8 *target, uint32 count)
 //-----------------------------------------------------------------------------
 // fatfs_sector_write:
 //-----------------------------------------------------------------------------
+/**
+ *  섹터 쓰기
+ *
+ *  입력   : fs (struct fatfs*) - 볼륨 정보
+ *           lba (uint32) - 디스크의 섹터 번호
+ *           target (uint8*) - 쓸 데이터
+ *           count (uint32) - 섹터 수
+ *  반환   : int - 성공하면 1
+ *  콜스택 : 사용자 프로그램(syscall) → SystemCallEntryPoint → ProcessSystemCall() → fl_fwrite() → _write_sectors() → fatfs_sector_write()
+ *           또는 부트로더 → START → Main() → InitializeSystemCall() → (콜백) SystemCallEntryPoint → ProcessSystemCall() → fl_fwrite() → _write_sectors() → fatfs_sector_write()
+ *  호출하는 곳 : _write_sectors()
+ */
 int fatfs_sector_write(struct fatfs *fs, uint32 lba, uint8 *target, uint32 count)
 {
     return fs->disk_io.write_media(lba, target, count);
@@ -277,6 +375,19 @@ int fatfs_sector_write(struct fatfs *fs, uint32 lba, uint8 *target, uint32 count
 // fatfs_sector_reader: From the provided startcluster and sector offset
 // Returns True if success, returns False if not (including if read out of range)
 //-----------------------------------------------------------------------------
+/**
+ *  클러스터 사슬을 따라가 몇 번째 섹터 읽기
+ *
+ *  입력   : fs (struct fatfs*) - 볼륨 정보
+ *           start_cluster (uint32) - 사슬의 첫 클러스터
+ *           offset (uint32) - 섹터 순번
+ *  출력   : target (uint8*) - 읽은 데이터. 0이면 볼륨의 공용 버퍼에 읽는다
+ *  반환   : int - 성공하면 1, 사슬이 끝났으면 0
+ *  콜스택 : 부트로더 → START → Main() → StartWindowManager() → InitializeGUISystem() → DrawBackgroundImage() → fl_fclose() → fatfs_update_file_length() → fatfs_sector_reader()
+ *           또는 사용자 프로그램(syscall) → SystemCallEntryPoint → ProcessSystemCall() → fl_fclose() → fatfs_update_file_length() → fatfs_sector_reader()
+ *  호출하는 곳 : fatfs_get_file_entry(), fatfs_sfn_exists(), fatfs_update_file_length(), fatfs_mark_file_deleted(), fatfs_list_directory_next(), fatfs_find_free_dir_offset(), fatfs_add_file_entry()
+ *  호출하는 함수 : fatfs_find_next_cluster(), fatfs_lba_of_cluster()
+ */
 int fatfs_sector_reader(struct fatfs *fs, uint32 start_cluster, uint32 offset, uint8 *target)
 {
     uint32 sector_to_read = 0;
@@ -331,6 +442,17 @@ int fatfs_sector_reader(struct fatfs *fs, uint32 start_cluster, uint32 offset, u
 // fatfs_read_sector: Read from the provided cluster and sector offset
 // Returns True if success, returns False if not
 //-----------------------------------------------------------------------------
+/**
+ *  클러스터 안의 섹터 하나 읽기
+ *
+ *  입력   : fs (struct fatfs*) - 볼륨 정보
+ *           cluster (uint32) - 클러스터 번호
+ *           sector (uint32) - 클러스터 안의 섹터 순번
+ *  출력   : target (uint8*) - 읽은 데이터. 0이면 볼륨의 공용 버퍼에 읽는다
+ *  반환   : int - 성공하면 1
+ *  콜스택 : 지금은 커널 안에서 호출하는 곳이 없다
+ *  호출하는 함수 : fatfs_lba_of_cluster()
+ */
 int fatfs_read_sector(struct fatfs *fs, uint32 cluster, uint32 sector, uint8 *target)
 {
     // FAT16 Root directory
@@ -386,6 +508,19 @@ int fatfs_read_sector(struct fatfs *fs, uint32 cluster, uint32 sector, uint8 *ta
 // Returns True if success, returns False if not
 //-----------------------------------------------------------------------------
 #if FATFS_INC_WRITE_SUPPORT
+/**
+ *  클러스터 안의 섹터 하나 쓰기
+ *
+ *  입력   : fs (struct fatfs*) - 볼륨 정보
+ *           cluster (uint32) - 클러스터 번호
+ *           sector (uint32) - 클러스터 안의 섹터 순번
+ *           target (uint8*) - 쓸 데이터. 0이면 볼륨의 공용 버퍼를 쓴다
+ *  반환   : int - 성공하면 1
+ *  콜스택 : 부트로더 → START → Main() → StartConsoleShell() → ExecuteCommand() → [gs_vstCommandTable] CreateDirectory() → fl_createdirectory() → _create_directory() → fatfs_write_sector()
+ *           또는 사용자 프로그램(syscall) → SystemCallEntryPoint → ProcessSystemCall() → fl_fopen() → _create_file() → fatfs_add_file_entry() → fatfs_find_free_dir_offset() → fatfs_write_sector()
+ *  호출하는 곳 : _create_directory(), fatfs_find_free_dir_offset()
+ *  호출하는 함수 : fatfs_lba_of_cluster()
+ */
 int fatfs_write_sector(struct fatfs *fs, uint32 cluster, uint32 sector, uint8 *target)
 {
     // No write access?
@@ -444,6 +579,13 @@ int fatfs_write_sector(struct fatfs *fs, uint32 cluster, uint32 sector, uint8 *t
 //-----------------------------------------------------------------------------
 // fatfs_show_details: Show the details about the filesystem
 //-----------------------------------------------------------------------------
+/**
+ *  볼륨 정보 출력
+ *
+ *  입력   : fs (struct fatfs*) - 볼륨 정보
+ *  반환   : 없음
+ *  콜스택 : 지금은 커널 안에서 호출하는 곳이 없다
+ */
 void fatfs_show_details(struct fatfs *fs)
 {
     FAT_PRINTF(("FAT details:\r\n"));
@@ -456,6 +598,15 @@ void fatfs_show_details(struct fatfs *fs)
 //-----------------------------------------------------------------------------
 // fatfs_get_root_cluster: Get the root dir cluster
 //-----------------------------------------------------------------------------
+/**
+ *  뿌리 폴더의 첫 클러스터
+ *
+ *  입력   : fs (struct fatfs*) - 볼륨 정보
+ *  반환   : uint32 - 클러스터 번호
+ *  콜스택 : 부트로더 → START → Main() → StartWindowManager() → InitializeGUISystem() → DrawBackgroundImage() → fl_fopen() → _open_file() → fatfs_get_root_cluster()
+ *           또는 사용자 프로그램(syscall) → SystemCallEntryPoint → ProcessSystemCall() → fl_fopen() → _open_file() → fatfs_get_root_cluster()
+ *  호출하는 곳 : _open_directory(), _create_directory(), _open_file(), _create_file(), fl_opendir()
+ */
 uint32 fatfs_get_root_cluster(struct fatfs *fs)
 {
     // NOTE: On FAT16 this will be 0 which has a special meaning...
@@ -464,6 +615,19 @@ uint32 fatfs_get_root_cluster(struct fatfs *fs)
 //-------------------------------------------------------------
 // fatfs_get_file_entry: Find the file entry for a filename
 //-------------------------------------------------------------
+/**
+ *  폴더에서 이름 찾기 (긴 이름, 짧은 이름 모두)
+ *
+ *  입력   : fs (struct fatfs*) - 볼륨 정보
+ *           Cluster (uint32) - 폴더의 첫 클러스터
+ *           name_to_find (char*) - 찾을 이름
+ *  출력   : sfEntry (struct fat_dir_entry*) - 폴더 항목
+ *  반환   : uint32 - 있으면 1, 없으면 0
+ *  콜스택 : 부트로더 → START → Main() → StartWindowManager() → InitializeGUISystem() → DrawBackgroundImage() → fl_fopen() → _open_file() → fatfs_get_file_entry()
+ *           또는 사용자 프로그램(syscall) → SystemCallEntryPoint → ProcessSystemCall() → fl_fopen() → _open_file() → fatfs_get_file_entry()
+ *  호출하는 곳 : _open_directory(), _create_directory(), _open_file(), _create_file()
+ *  호출하는 함수 : fatfs_lfn_cache_init(), fatfs_sector_reader(), fatfs_entry_lfn_text(), fatfs_lfn_cache_entry(), fatfs_entry_lfn_invalid(), fatfs_entry_lfn_exists(), fatfs_lfn_cache_get(), fatfs_compare_names(), memcpy(), fatfs_entry_sfn_only(), memset()
+ */
 uint32 fatfs_get_file_entry(struct fatfs *fs, uint32 Cluster, char *name_to_find, struct fat_dir_entry *sfEntry)
 {
     uint8 item=0;
@@ -570,6 +734,18 @@ uint32 fatfs_get_file_entry(struct fatfs *fs, uint32 Cluster, char *name_to_find
 // NOTE: shortname is XXXXXXXXYYY not XXXXXXXX.YYY
 //-------------------------------------------------------------
 #if FATFS_INC_WRITE_SUPPORT
+/**
+ *  짧은 이름이 이미 있는가
+ *
+ *  입력   : fs (struct fatfs*) - 볼륨 정보
+ *           Cluster (uint32) - 폴더의 첫 클러스터
+ *           shortname (char*) - 짧은 이름 (이름 8글자 + 확장자 3글자, 점 없음)
+ *  반환   : int - 있으면 1, 없으면 0
+ *  콜스택 : 부트로더 → START → Main() → StartWindowManager() → InitializeGUISystem() → DrawBackgroundImage() → fl_fopen() → _create_file() → fatfs_sfn_exists()
+ *           또는 사용자 프로그램(syscall) → SystemCallEntryPoint → ProcessSystemCall() → fl_fopen() → _create_file() → fatfs_sfn_exists()
+ *  호출하는 곳 : _create_directory(), _create_file()
+ *  호출하는 함수 : fatfs_sector_reader(), fatfs_entry_lfn_text(), fatfs_entry_lfn_invalid(), fatfs_entry_sfn_only(), strcmp()
+ */
 int fatfs_sfn_exists(struct fatfs *fs, uint32 Cluster, char *shortname)
 {
     uint8 item=0;
@@ -621,6 +797,20 @@ int fatfs_sfn_exists(struct fatfs *fs, uint32 Cluster, char *shortname)
 // fatfs_update_timestamps: Update date/time details
 //-------------------------------------------------------------
 #if FATFS_INC_TIME_DATE_SUPPORT
+/**
+ *  폴더 항목의 날짜를 지금 시각으로 바꾸기
+ *
+ *  입력   : directoryEntry (struct fat_dir_entry*) - 폴더 항목
+ *           create (int) - 1이면 만든 날짜
+ *           modify (int) - 1이면 바뀐 날짜
+ *           access (int) - 1이면 읽은 날짜
+ *  출력   : directoryEntry (struct fat_dir_entry*) - 폴더 항목
+ *  반환   : int - 1
+ *  콜스택 : 부트로더 → START → Main() → StartWindowManager() → InitializeGUISystem() → DrawBackgroundImage() → fl_fclose() → fatfs_update_file_length() → fatfs_update_timestamps()
+ *           또는 사용자 프로그램(syscall) → SystemCallEntryPoint → ProcessSystemCall() → fl_fclose() → fatfs_update_file_length() → fatfs_update_timestamps()
+ *  호출하는 곳 : fatfs_update_file_length(), fatfs_mark_file_deleted(), fatfs_add_file_entry()
+ *  호출하는 함수 : fatfs_convert_to_fat_time(), fatfs_convert_to_fat_date()
+ */
 int fatfs_update_timestamps(struct fat_dir_entry *directoryEntry, int create, int modify, int access)
 {
     time_t time_now;
@@ -643,25 +833,37 @@ int fatfs_update_timestamps(struct fat_dir_entry *directoryEntry, int create, in
     // Update requested fields
     if (create)
     {
+        // [비트] 위 바이트
         directoryEntry->CrtTime[1] = fat_time >> 8;
+        // [비트] 아래 바이트
         directoryEntry->CrtTime[0] = fat_time >> 0;
+        // [비트] 위 바이트
         directoryEntry->CrtDate[1] = fat_date >> 8;
+        // [비트] 아래 바이트
         directoryEntry->CrtDate[0] = fat_date >> 0;
     }
 
     if (modify)
     {
+        // [비트] 위 바이트
         directoryEntry->WrtTime[1] = fat_time >> 8;
+        // [비트] 아래 바이트
         directoryEntry->WrtTime[0] = fat_time >> 0;
+        // [비트] 위 바이트
         directoryEntry->WrtDate[1] = fat_date >> 8;
+        // [비트] 아래 바이트
         directoryEntry->WrtDate[0] = fat_date >> 0;
     }
 
     if (access)
     {
+        // [비트] 위 바이트
         directoryEntry->LstAccDate[1] = fat_time >> 8;
+        // [비트] 아래 바이트
         directoryEntry->LstAccDate[0] = fat_time >> 0;
+        // [비트] 위 바이트
         directoryEntry->LstAccDate[1] = fat_date >> 8;
+        // [비트] 아래 바이트
         directoryEntry->LstAccDate[0] = fat_date >> 0;
     }
 
@@ -673,6 +875,19 @@ int fatfs_update_timestamps(struct fat_dir_entry *directoryEntry, int create, in
 // NOTE: shortname is XXXXXXXXYYY not XXXXXXXX.YYY
 //-------------------------------------------------------------
 #if FATFS_INC_WRITE_SUPPORT
+/**
+ *  폴더 항목의 파일 크기 바꾸기
+ *
+ *  입력   : fs (struct fatfs*) - 볼륨 정보
+ *           Cluster (uint32) - 폴더의 첫 클러스터
+ *           shortname (char*) - 짧은 이름 (이름 8글자 + 확장자 3글자, 점 없음)
+ *           fileLength (uint32) - 새 크기
+ *  반환   : int - 성공하면 1, 없으면 0
+ *  콜스택 : 부트로더 → START → Main() → StartWindowManager() → InitializeGUISystem() → DrawBackgroundImage() → fl_fclose() → fatfs_update_file_length()
+ *           또는 사용자 프로그램(syscall) → SystemCallEntryPoint → ProcessSystemCall() → fl_fclose() → fatfs_update_file_length()
+ *  호출하는 곳 : fl_fclose()
+ *  호출하는 함수 : fatfs_sector_reader(), fatfs_entry_lfn_text(), fatfs_entry_lfn_invalid(), fatfs_entry_sfn_only(), strncmp(), fatfs_update_timestamps(), memcpy()
+ */
 int fatfs_update_file_length(struct fatfs *fs, uint32 Cluster, char *shortname, uint32 fileLength)
 {
     uint8 item=0;
@@ -743,6 +958,18 @@ int fatfs_update_file_length(struct fatfs *fs, uint32 Cluster, char *shortname, 
 // NOTE: shortname is XXXXXXXXYYY not XXXXXXXX.YYY
 //-------------------------------------------------------------
 #if FATFS_INC_WRITE_SUPPORT
+/**
+ *  폴더 항목을 지운 것으로 표시
+ *
+ *  입력   : fs (struct fatfs*) - 볼륨 정보
+ *           Cluster (uint32) - 폴더의 첫 클러스터
+ *           shortname (char*) - 짧은 이름 (이름 8글자 + 확장자 3글자, 점 없음)
+ *  반환   : int - 성공하면 1, 없으면 0
+ *  콜스택 : 사용자 프로그램(syscall) → SystemCallEntryPoint → ProcessSystemCall() → fl_remove() → fatfs_mark_file_deleted()
+ *           또는 부트로더 → START → Main() → InitializeSystemCall() → (콜백) SystemCallEntryPoint → ProcessSystemCall() → fl_remove() → fatfs_mark_file_deleted()
+ *  호출하는 곳 : fl_remove()
+ *  호출하는 함수 : fatfs_sector_reader(), fatfs_entry_lfn_text(), fatfs_entry_lfn_invalid(), fatfs_entry_sfn_only(), strncmp(), fatfs_update_timestamps(), memcpy()
+ */
 int fatfs_mark_file_deleted(struct fatfs *fs, uint32 Cluster, char *shortname)
 {
     uint8 item=0;
@@ -813,6 +1040,17 @@ int fatfs_mark_file_deleted(struct fatfs *fs, uint32 Cluster, char *shortname)
 // fatfs_list_directory_start: Initialise a directory listing procedure
 //-----------------------------------------------------------------------------
 #if FATFS_DIR_LIST_SUPPORT
+/**
+ *  폴더 목록을 볼 준비
+ *
+ *  입력   : fs (struct fatfs*) - 볼륨 정보
+ *           StartCluster (uint32) - 폴더의 첫 클러스터
+ *  출력   : dirls (struct fs_dir_list_status*) - 지금 위치
+ *  반환   : 없음
+ *  콜스택 : 사용자 프로그램(syscall) → SystemCallEntryPoint → ProcessSystemCall() → fl_listdirectory() → fl_opendir() → fatfs_list_directory_start()
+ *           또는 부트로더 → START → Main() → InitializeSystemCall() → (콜백) SystemCallEntryPoint → ProcessSystemCall() → fl_listdirectory() → fl_opendir() → fatfs_list_directory_start()
+ *  호출하는 곳 : fl_opendir()
+ */
 void fatfs_list_directory_start(struct fatfs *fs, struct fs_dir_list_status *dirls, uint32 StartCluster)
 {
     dirls->cluster = StartCluster;
@@ -825,6 +1063,19 @@ void fatfs_list_directory_start(struct fatfs *fs, struct fs_dir_list_status *dir
 // Returns: 1 = found, 0 = end of listing
 //-----------------------------------------------------------------------------
 #if FATFS_DIR_LIST_SUPPORT
+/**
+ *  폴더의 다음 항목 얻기
+ *
+ *  입력   : fs (struct fatfs*) - 볼륨 정보
+ *           dirls (struct fs_dir_list_status*) - 지금 위치
+ *  출력   : dirls (struct fs_dir_list_status*) - 지금 위치
+ *           entry (struct fs_dir_ent*) - 파일 정보
+ *  반환   : int - 있으면 1, 끝이면 0
+ *  콜스택 : 사용자 프로그램(syscall) → SystemCallEntryPoint → ProcessSystemCall() → fl_listdirectory() → fl_readdir() → fatfs_list_directory_next()
+ *           또는 부트로더 → START → Main() → InitializeSystemCall() → (콜백) SystemCallEntryPoint → ProcessSystemCall() → fl_listdirectory() → fl_readdir() → fatfs_list_directory_next()
+ *  호출하는 곳 : fl_readdir()
+ *  호출하는 함수 : fatfs_lfn_cache_init(), fatfs_sector_reader(), fatfs_entry_lfn_text(), fatfs_lfn_cache_entry(), fatfs_entry_lfn_invalid(), fatfs_entry_lfn_exists(), fatfs_lfn_cache_get(), strcpy(), fatfs_entry_is_dir(), fatfs_entry_sfn_only() 외 2개
+ */
 int fatfs_list_directory_next(struct fatfs *fs, struct fs_dir_list_status *dirls, struct fs_dir_ent *entry)
 {
     uint8 i,item;
@@ -876,14 +1127,20 @@ int fatfs_list_directory_next(struct fatfs *fs, struct fs_dir_list_status *dirls
 
 #if FATFS_INC_TIME_DATE_SUPPORT
                     // Get time / dates
+                    // [비트] 두 바이트를 합쳐 16비트 값으로 만든다
                     entry->create_time = ((uint16)directoryEntry->CrtTime[1] << 8) | directoryEntry->CrtTime[0];
+                    // [비트] 두 바이트를 합쳐 16비트 값으로 만든다
                     entry->create_date = ((uint16)directoryEntry->CrtDate[1] << 8) | directoryEntry->CrtDate[0];
+                    // [비트] 두 바이트를 합쳐 16비트 값으로 만든다
                     entry->access_date = ((uint16)directoryEntry->LstAccDate[1] << 8) | directoryEntry->LstAccDate[0];
+                    // [비트] 두 바이트를 합쳐 16비트 값으로 만든다
                     entry->write_time  = ((uint16)directoryEntry->WrtTime[1] << 8) | directoryEntry->WrtTime[0];
+                    // [비트] 두 바이트를 합쳐 16비트 값으로 만든다
                     entry->write_date  = ((uint16)directoryEntry->WrtDate[1] << 8) | directoryEntry->WrtDate[0];
 #endif
 
                     entry->size = FAT_HTONL(directoryEntry->FileSize);
+                    // [비트] 위 16비트와 아래 16비트를 합쳐 첫 클러스터 번호를 만든다
                     entry->cluster = (FAT_HTONS(directoryEntry->FstClusHI)<<16) | FAT_HTONS(directoryEntry->FstClusLO);
 
                     // Next starting position
@@ -934,14 +1191,20 @@ int fatfs_list_directory_next(struct fatfs *fs, struct fs_dir_list_status *dirls
 
 #if FATFS_INC_TIME_DATE_SUPPORT
                     // Get time / dates
+                    // [비트] 두 바이트를 합쳐 16비트 값으로 만든다
                     entry->create_time = ((uint16)directoryEntry->CrtTime[1] << 8) | directoryEntry->CrtTime[0];
+                    // [비트] 두 바이트를 합쳐 16비트 값으로 만든다
                     entry->create_date = ((uint16)directoryEntry->CrtDate[1] << 8) | directoryEntry->CrtDate[0];
+                    // [비트] 두 바이트를 합쳐 16비트 값으로 만든다
                     entry->access_date = ((uint16)directoryEntry->LstAccDate[1] << 8) | directoryEntry->LstAccDate[0];
+                    // [비트] 두 바이트를 합쳐 16비트 값으로 만든다
                     entry->write_time  = ((uint16)directoryEntry->WrtTime[1] << 8) | directoryEntry->WrtTime[0];
+                    // [비트] 두 바이트를 합쳐 16비트 값으로 만든다
                     entry->write_date  = ((uint16)directoryEntry->WrtDate[1] << 8) | directoryEntry->WrtDate[0];
 #endif
 
                     entry->size = FAT_HTONL(directoryEntry->FileSize);
+                    // [비트] 위 16비트와 아래 16비트를 합쳐 첫 클러스터 번호를 만든다
                     entry->cluster = (FAT_HTONS(directoryEntry->FstClusHI)<<16) | FAT_HTONS(directoryEntry->FstClusLO);
 
                     // Next starting position

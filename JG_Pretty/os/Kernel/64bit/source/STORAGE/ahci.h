@@ -1,3 +1,8 @@
+/**
+ *  파일 : STORAGE/ahci.h
+ *
+ *  전체 기능 : AHCI의 레지스터와 메모리 구조체(FIS, 명령 목록, 명령 테이블), 상수, 함수 선언
+ */
 #ifndef AHCI_H
 #define AHCI_H
 
@@ -302,10 +307,15 @@ typedef struct tagHBA_CMD_TBL
 #define ATA_DEV_ERR  0x01
 #define ATA_DEV_BUSY 0x80
 #define ATA_DEV_DRQ  0x08
+// [비트] 비트 27: 연결(SATA 링크) 오류
 #define HBA_PxIS_IFS    (1U << 27)      /* IFS  - Interface Fatal Error Status */
+// [비트] 비트 28: 메모리에서 데이터를 읽다가 오류
 #define HBA_PxIS_HBDS   (1U << 28)      /* HBDS - Host Bus Data Error Status */
+// [비트] 비트 29: 버스의 심각한 오류
 #define HBA_PxIS_HBFS   (1U << 29)      /* HBFS - Host Bus Fatal Error Status */
+// [비트] 비트 30: 디스크가 오류를 알림
 #define HBA_PxIS_TFES   (1U << 30)      /* TFES - Task File Error Status */
+// [비트] 위의 네 오류를 한 번에 확인하는 마스크
 #define HBA_PxIS_ERR_MASK (HBA_PxIS_TFES | HBA_PxIS_HBFS | HBA_PxIS_HBDS | HBA_PxIS_IFS)
 #define ATA_CMD_READ_DMA_EX     0x25
 #define ATA_CMD_WRITE_DMA_EX     0x35

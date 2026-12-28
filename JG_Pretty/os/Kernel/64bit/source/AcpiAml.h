@@ -1,3 +1,8 @@
+/**
+ *  파일 : AcpiAml.h
+ *
+ *  전체 기능 : AML 해석기의 값과 노드 종류, 함수 선언
+ */
 #ifndef __ACPIAML_H__
 #define __ACPIAML_H__
 

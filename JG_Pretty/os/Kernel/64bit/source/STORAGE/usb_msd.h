@@ -1,3 +1,8 @@
+/**
+ *  파일 : STORAGE/usb_msd.h
+ *
+ *  전체 기능 : USB 저장장치의 구조체(명령 CBW, 장치 상태)와 함수 선언
+ */
 #ifndef USB_MSD_H
 #define USB_MSD_H
 

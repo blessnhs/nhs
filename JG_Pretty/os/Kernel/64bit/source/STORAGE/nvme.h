@@ -1,3 +1,8 @@
+/**
+ *  파일 : STORAGE/nvme.h
+ *
+ *  전체 기능 : NVMe 드라이버의 함수 선언
+ */
 #ifndef __STORAGE_NVME_H__
 #define __STORAGE_NVME_H__
 

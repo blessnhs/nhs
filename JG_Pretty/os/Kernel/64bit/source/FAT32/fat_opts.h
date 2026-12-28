@@ -1,3 +1,8 @@
+/**
+ *  파일 : FAT32/fat_opts.h
+ *
+ *  전체 기능 : FAT 라이브러리의 설정: 열 수 있는 파일 수, 버퍼 크기, 넣을 기능
+ */
 #ifndef __FAT_OPTS_H__
 #define __FAT_OPTS_H__
 

@@ -1,3 +1,10 @@
+/**
+ *  파일 : FAT32/fat_format.c
+ *
+ *  전체 기능 : FAT 라이브러리: 디스크를 FAT16이나 FAT32로 포맷
+ *
+ *  이 파일을 쓰는 곳 : FAT32/fat_filelib.c
+ */
 //-----------------------------------------------------------------------------
 //-----------------------------------------------------------------------------
 //                            FAT16/32 File IO Library
@@ -73,6 +80,15 @@ struct sec_per_clus_table _cluster_size_table32[] =
 //-----------------------------------------------------------------------------
 // fatfs_calc_cluster_size: Calculate what cluster size should be used
 //-----------------------------------------------------------------------------
+/**
+ *  디스크 크기에 맞는 클러스터 크기 정하기
+ *
+ *  입력   : sectors (uint32) - 전체 섹터 수
+ *           is_fat32 (int) - 1이면 FAT32
+ *  반환   : uint8 - 클러스터의 섹터 수, 너무 크면 0
+ *  콜스택 : 부트로더 → START → Main() → … → fl_format() → fatfs_format() → fatfs_format_fat16() → fatfs_create_boot_sector() → fatfs_calc_cluster_size()
+ *  호출하는 곳 : fatfs_create_boot_sector()
+ */
 static uint8 fatfs_calc_cluster_size(uint32 sectors, int is_fat32)
 {
     int i;
@@ -95,6 +111,17 @@ static uint8 fatfs_calc_cluster_size(uint32 sectors, int is_fat32)
 //-----------------------------------------------------------------------------
 // fatfs_erase_sectors: Erase a number of sectors
 //-----------------------------------------------------------------------------
+/**
+ *  섹터를 0으로 지우기
+ *
+ *  입력   : fs (struct fatfs*) - 볼륨 정보
+ *           lba (uint32) - 시작 섹터
+ *           count (int) - 섹터 수
+ *  반환   : int - 성공하면 1
+ *  콜스택 : 부트로더 → START → Main() → … → [gs_vstCommandTable] FormatHDD() → fl_format() → fatfs_format() → fatfs_format_fat16() → fatfs_erase_sectors()
+ *  호출하는 곳 : fatfs_format_fat16(), fatfs_format_fat32()
+ *  호출하는 함수 : memset()
+ */
 static int fatfs_erase_sectors(struct fatfs *fs, uint32 lba, int count)
 {
     int i;
@@ -111,6 +138,19 @@ static int fatfs_erase_sectors(struct fatfs *fs, uint32 lba, int count)
 //-----------------------------------------------------------------------------
 // fatfs_create_boot_sector: Create the boot sector
 //-----------------------------------------------------------------------------
+/**
+ *  부트 섹터 만들어 쓰기
+ *
+ *  입력   : fs (struct fatfs*) - 볼륨 정보
+ *           boot_sector_lba (uint32) - 부트 섹터의 위치
+ *           vol_sectors (uint32) - 전체 섹터 수
+ *           name (const char*) - 볼륨 이름
+ *           is_fat32 (int) - 1이면 FAT32
+ *  반환   : int - 성공하면 1
+ *  콜스택 : 부트로더 → START → Main() → … → [gs_vstCommandTable] FormatHDD() → fl_format() → fatfs_format() → fatfs_format_fat16() → fatfs_create_boot_sector()
+ *  호출하는 곳 : fatfs_format_fat16(), fatfs_format_fat32()
+ *  호출하는 함수 : memset(), fatfs_calc_cluster_size(), strlen()
+ */
 static int fatfs_create_boot_sector(struct fatfs *fs, uint32 boot_sector_lba, uint32 vol_sectors, const char *name, int is_fat32)
 {
     uint32 total_clusters;
@@ -133,7 +173,9 @@ static int fatfs_create_boot_sector(struct fatfs *fs, uint32 boot_sector_lba, ui
     fs->currentsector.sector[10] = 0x30;
 
     // Bytes per sector
+    // [비트] 섹터 크기의 아래 바이트
     fs->currentsector.sector[11] = (FAT_SECTOR_SIZE >> 0) & 0xFF;
+    // [비트] 섹터 크기의 위 바이트
     fs->currentsector.sector[12] = (FAT_SECTOR_SIZE >> 8) & 0xFF;
 
     // Get sectors per cluster size for the disk
@@ -149,7 +191,9 @@ static int fatfs_create_boot_sector(struct fatfs *fs, uint32 boot_sector_lba, ui
         fs->reserved_sectors = 8;
     else
         fs->reserved_sectors = 32;
+    // [비트] 예약된 섹터 수의 아래 바이트
     fs->currentsector.sector[14] = (fs->reserved_sectors >> 0) & 0xFF;
+    // [비트] 예약된 섹터 수의 위 바이트
     fs->currentsector.sector[15] = (fs->reserved_sectors >> 8) & 0xFF;
 
     // Number of FATS
@@ -160,7 +204,9 @@ static int fatfs_create_boot_sector(struct fatfs *fs, uint32 boot_sector_lba, ui
     if (!is_fat32)
     {
         fs->root_entry_count = 512;
+        // [비트] 뿌리 폴더 칸 수의 아래 바이트
         fs->currentsector.sector[17] = (fs->root_entry_count >> 0) & 0xFF;
+        // [비트] 뿌리 폴더 칸 수의 위 바이트
         fs->currentsector.sector[18] = (fs->root_entry_count >> 8) & 0xFF;
     }
     else
@@ -184,7 +230,9 @@ static int fatfs_create_boot_sector(struct fatfs *fs, uint32 boot_sector_lba, ui
         // Count of sectors used by the FAT table (FAT16 only)
         total_clusters = (vol_sectors / fs->sectors_per_cluster) + 1;
         fs->fat_sectors = (total_clusters/(FAT_SECTOR_SIZE/2)) + 1;
+        // [비트] FAT 섹터 수의 아래 바이트
         fs->currentsector.sector[22] = (uint8)((fs->fat_sectors >> 0) & 0xFF);
+        // [비트] FAT 섹터 수의 위 바이트
         fs->currentsector.sector[23] = (uint8)((fs->fat_sectors >> 8) & 0xFF);
 
         // Sectors per track
@@ -202,6 +250,7 @@ static int fatfs_create_boot_sector(struct fatfs *fs, uint32 boot_sector_lba, ui
         fs->currentsector.sector[31] = 0x00;
 
         // Total sectors for this volume
+        // [비트] 전체 섹터 수를 낮은 바이트부터 4바이트로 적는다
         fs->currentsector.sector[32] = (uint8)((vol_sectors>>0)&0xFF);
         fs->currentsector.sector[33] = (uint8)((vol_sectors>>8)&0xFF);
         fs->currentsector.sector[34] = (uint8)((vol_sectors>>16)&0xFF);
@@ -267,6 +316,7 @@ static int fatfs_create_boot_sector(struct fatfs *fs, uint32 boot_sector_lba, ui
         fs->currentsector.sector[31] = 0x00;
 
         // Total sectors for this volume
+        // [비트] 전체 섹터 수를 낮은 바이트부터 4바이트로 적는다
         fs->currentsector.sector[32] = (uint8)((vol_sectors>>0)&0xFF);
         fs->currentsector.sector[33] = (uint8)((vol_sectors>>8)&0xFF);
         fs->currentsector.sector[34] = (uint8)((vol_sectors>>16)&0xFF);
@@ -276,6 +326,7 @@ static int fatfs_create_boot_sector(struct fatfs *fs, uint32 boot_sector_lba, ui
         fs->fat_sectors = (total_clusters/(FAT_SECTOR_SIZE/4)) + 1;
 
         // BPB_FATSz32
+        // [비트] FAT 섹터 수를 낮은 바이트부터 4바이트로 적는다
         fs->currentsector.sector[36] = (uint8)((fs->fat_sectors>>0)&0xFF);
         fs->currentsector.sector[37] = (uint8)((fs->fat_sectors>>8)&0xFF);
         fs->currentsector.sector[38] = (uint8)((fs->fat_sectors>>16)&0xFF);
@@ -290,12 +341,14 @@ static int fatfs_create_boot_sector(struct fatfs *fs, uint32 boot_sector_lba, ui
         fs->currentsector.sector[43] = 0;
 
         // BPB_RootClus
+        // [비트] 뿌리 폴더의 첫 클러스터를 낮은 바이트부터 4바이트로 적는다
         fs->currentsector.sector[44] = (uint8)((fs->rootdir_first_cluster>>0)&0xFF);
         fs->currentsector.sector[45] = (uint8)((fs->rootdir_first_cluster>>8)&0xFF);
         fs->currentsector.sector[46] = (uint8)((fs->rootdir_first_cluster>>16)&0xFF);
         fs->currentsector.sector[47] = (uint8)((fs->rootdir_first_cluster>>24)&0xFF);
 
         // BPB_FSInfo
+        // [비트] FSINFO 섹터 번호를 낮은 바이트부터 적는다
         fs->currentsector.sector[48] = (uint8)((fs->fs_info_sector>>0)&0xFF);
         fs->currentsector.sector[49] = (uint8)((fs->fs_info_sector>>8)&0xFF);
 
@@ -347,6 +400,16 @@ static int fatfs_create_boot_sector(struct fatfs *fs, uint32 boot_sector_lba, ui
 //-----------------------------------------------------------------------------
 // fatfs_create_fsinfo_sector: Create the FSInfo sector (FAT32)
 //-----------------------------------------------------------------------------
+/**
+ *  FSINFO 섹터 만들어 쓰기 (FAT32)
+ *
+ *  입력   : fs (struct fatfs*) - 볼륨 정보
+ *           sector_lba (uint32) - FSINFO의 위치
+ *  반환   : int - 성공하면 1
+ *  콜스택 : 부트로더 → START → Main() → … → [gs_vstCommandTable] FormatHDD() → fl_format() → fatfs_format() → fatfs_format_fat32() → fatfs_create_fsinfo_sector()
+ *  호출하는 곳 : fatfs_format_fat32()
+ *  호출하는 함수 : memset()
+ */
 static int fatfs_create_fsinfo_sector(struct fatfs *fs, uint32 sector_lba)
 {
     // Zero sector initially
@@ -388,6 +451,16 @@ static int fatfs_create_fsinfo_sector(struct fatfs *fs, uint32 sector_lba)
 //-----------------------------------------------------------------------------
 // fatfs_erase_fat: Erase FAT table using fs details in fs struct
 //-----------------------------------------------------------------------------
+/**
+ *  FAT를 비우고 앞의 예약 칸 채우기
+ *
+ *  입력   : fs (struct fatfs*) - 볼륨 정보
+ *           is_fat32 (int) - 1이면 FAT32
+ *  반환   : int - 성공하면 1
+ *  콜스택 : 부트로더 → START → Main() → … → [gs_vstCommandTable] FormatHDD() → fl_format() → fatfs_format() → fatfs_format_fat16() → fatfs_erase_fat()
+ *  호출하는 곳 : fatfs_format_fat16(), fatfs_format_fat32()
+ *  호출하는 함수 : memset()
+ */
 static int fatfs_erase_fat(struct fatfs *fs, int is_fat32)
 {
     uint32 i;
@@ -422,6 +495,17 @@ static int fatfs_erase_fat(struct fatfs *fs, int is_fat32)
 //-----------------------------------------------------------------------------
 // fatfs_format_fat16: Format a FAT16 partition
 //-----------------------------------------------------------------------------
+/**
+ *  FAT16으로 포맷
+ *
+ *  입력   : fs (struct fatfs*) - 볼륨 정보
+ *           volume_sectors (uint32) - 전체 섹터 수
+ *           name (const char*) - 볼륨 이름
+ *  반환   : int - 성공하면 1
+ *  콜스택 : 부트로더 → START → Main() → StartConsoleShell() → ExecuteCommand() → [gs_vstCommandTable] FormatHDD() → fl_format() → fatfs_format() → fatfs_format_fat16()
+ *  호출하는 곳 : fatfs_format()
+ *  호출하는 함수 : fatfs_fat_init(), fatfs_create_boot_sector(), fatfs_erase_fat(), fatfs_erase_sectors()
+ */
 int fatfs_format_fat16(struct fatfs *fs, uint32 volume_sectors, const char *name)
 {
     fs->currentsector.address = FAT32_INVALID_CLUSTER;
@@ -471,6 +555,17 @@ int fatfs_format_fat16(struct fatfs *fs, uint32 volume_sectors, const char *name
 //-----------------------------------------------------------------------------
 // fatfs_format_fat32: Format a FAT32 partition
 //-----------------------------------------------------------------------------
+/**
+ *  FAT32로 포맷
+ *
+ *  입력   : fs (struct fatfs*) - 볼륨 정보
+ *           volume_sectors (uint32) - 전체 섹터 수
+ *           name (const char*) - 볼륨 이름
+ *  반환   : int - 성공하면 1
+ *  콜스택 : 부트로더 → START → Main() → StartConsoleShell() → ExecuteCommand() → [gs_vstCommandTable] FormatHDD() → fl_format() → fatfs_format() → fatfs_format_fat32()
+ *  호출하는 곳 : fatfs_format()
+ *  호출하는 함수 : fatfs_fat_init(), fatfs_create_boot_sector(), fatfs_create_fsinfo_sector(), fatfs_erase_fat(), fatfs_erase_sectors(), fatfs_lba_of_cluster()
+ */
 int fatfs_format_fat32(struct fatfs *fs, uint32 volume_sectors, const char *name)
 {
     fs->currentsector.address = FAT32_INVALID_CLUSTER;
@@ -520,6 +615,17 @@ int fatfs_format_fat32(struct fatfs *fs, uint32 volume_sectors, const char *name
 //-----------------------------------------------------------------------------
 // fatfs_format: Format a partition with either FAT16 or FAT32 based on size
 //-----------------------------------------------------------------------------
+/**
+ *  크기에 따라 FAT16(2GB까지)이나 FAT32로 포맷
+ *
+ *  입력   : fs (struct fatfs*) - 볼륨 정보
+ *           volume_sectors (uint32) - 전체 섹터 수
+ *           name (const char*) - 볼륨 이름
+ *  반환   : int - 성공하면 1
+ *  콜스택 : 부트로더 → START → Main() → StartConsoleShell() → ExecuteCommand() → [gs_vstCommandTable] FormatHDD() → fl_format() → fatfs_format()
+ *  호출하는 곳 : fl_format()
+ *  호출하는 함수 : fatfs_format_fat16(), fatfs_format_fat32()
+ */
 int fatfs_format(struct fatfs *fs, uint32 volume_sectors, const char *name)
 {
     // 2GB - 32K limit for safe behaviour for FAT16

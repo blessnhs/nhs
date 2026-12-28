@@ -1,3 +1,11 @@
+/**
+ *  파일 : FAT32/fat_table.c
+ *
+ *  전체 기능 : FAT 라이브러리: FAT(파일 할당 표) 읽기와 쓰기
+ *    FAT 섹터를 버퍼에 두고, 고친 것(dirty)은 버퍼를 바꿀 때나 끝낼 때 디스크에 쓴다
+ *
+ *  이 파일을 쓰는 곳 : FAT32/fat_filelib.c, FAT32/fat_write.c, FAT32/fat_access.c, FAT32/fat_format.c
+ */
 //-----------------------------------------------------------------------------
 //-----------------------------------------------------------------------------
 //                            FAT16/32 File IO Library
@@ -57,6 +65,16 @@
 //-----------------------------------------------------------------------------
 // fatfs_fat_init:
 //-----------------------------------------------------------------------------
+/**
+ *  FAT 버퍼 비우기
+ *
+ *  입력   : fs (struct fatfs*) - 볼륨 정보
+ *  반환   : 없음
+ *  콜스택 : 부트로더 → START → Main() → … → [gs_vstCommandTable] FormatHDD() → fl_format() → fatfs_format() → fatfs_format_fat16() → fatfs_fat_init()
+ *           또는 드라이버(.sys) → [gs_jgExports] dk_JgUsbBulk() → [USB_UHCI] uhci_pollDisk() → uhci_portCheck() → hc_setupUSBDevice() → usb_setupDevice() → fl_attach_media() → fatfs_init() → fatfs_fat_init()
+ *  호출하는 곳 : fatfs_init(), fatfs_format_fat16(), fatfs_format_fat32()
+ *  호출하는 함수 : memset()
+ */
 void fatfs_fat_init(struct fatfs *fs)
 {
     int i;
@@ -80,6 +98,16 @@ void fatfs_fat_init(struct fatfs *fs)
 //-----------------------------------------------------------------------------
 // fatfs_fat_writeback: Writeback 'dirty' FAT sectors to disk
 //-----------------------------------------------------------------------------
+/**
+ *  고친 버퍼를 디스크에 쓰기
+ *
+ *  입력   : fs (struct fatfs*) - 볼륨 정보
+ *           pcur (struct fat_buffer*) - 버퍼
+ *  반환   : int - 성공하면 1
+ *  콜스택 : 부트로더 → START → Main() → StartWindowManager() → InitializeGUISystem() → DrawBackgroundImage() → fl_fclose() → fatfs_fat_purge() → fatfs_fat_writeback()
+ *           또는 사용자 프로그램(syscall) → SystemCallEntryPoint → ProcessSystemCall() → fl_fclose() → fatfs_fat_purge() → fatfs_fat_writeback()
+ *  호출하는 곳 : fatfs_fat_read_sector(), fatfs_fat_purge()
+ */
 static int fatfs_fat_writeback(struct fatfs *fs, struct fat_buffer *pcur)
 {
     if (pcur)
@@ -113,6 +141,17 @@ static int fatfs_fat_writeback(struct fatfs *fs, struct fat_buffer *pcur)
 //-----------------------------------------------------------------------------
 // fatfs_fat_read_sector: Read a FAT sector
 //-----------------------------------------------------------------------------
+/**
+ *  FAT 섹터 읽기 (버퍼에 있으면 그것을 쓴다)
+ *
+ *  입력   : fs (struct fatfs*) - 볼륨 정보
+ *           sector (uint32) - 디스크의 섹터 번호
+ *  반환   : struct fat_buffer* - 버퍼, 실패하면 NULL
+ *  콜스택 : 부트로더 → START → Main() → … → DrawBackgroundImage() → fl_fread() → _read_sectors() → fatfs_find_next_cluster() → fatfs_fat_read_sector()
+ *           또는 사용자 프로그램(syscall) → SystemCallEntryPoint → ProcessSystemCall() → fl_fread() → _read_sectors() → fatfs_find_next_cluster() → fatfs_fat_read_sector()
+ *  호출하는 곳 : fatfs_find_next_cluster(), fatfs_set_fs_info_next_free_cluster(), fatfs_find_blank_cluster(), fatfs_fat_set_cluster(), fatfs_count_free_clusters()
+ *  호출하는 함수 : fatfs_fat_writeback()
+ */
 static struct fat_buffer *fatfs_fat_read_sector(struct fatfs *fs, uint32 sector)
 {
     struct fat_buffer *last = NULL;
@@ -176,6 +215,16 @@ static struct fat_buffer *fatfs_fat_read_sector(struct fatfs *fs, uint32 sector)
 //-----------------------------------------------------------------------------
 // fatfs_fat_purge: Purge 'dirty' FAT sectors to disk
 //-----------------------------------------------------------------------------
+/**
+ *  고친 버퍼를 모두 디스크에 쓰기
+ *
+ *  입력   : fs (struct fatfs*) - 볼륨 정보
+ *  반환   : int - 성공하면 1
+ *  콜스택 : 부트로더 → START → Main() → StartWindowManager() → InitializeGUISystem() → DrawBackgroundImage() → fl_fclose() → fatfs_fat_purge()
+ *           또는 사용자 프로그램(syscall) → SystemCallEntryPoint → ProcessSystemCall() → fl_fclose() → fatfs_fat_purge()
+ *  호출하는 곳 : _create_directory(), _open_file(), _create_file(), fl_shutdown(), fl_fclose()
+ *  호출하는 함수 : fatfs_fat_writeback()
+ */
 int fatfs_fat_purge(struct fatfs *fs)
 {
     struct fat_buffer *pcur = fs->fat_buffer_head;
@@ -202,6 +251,17 @@ int fatfs_fat_purge(struct fatfs *fs)
 // fatfs_find_next_cluster: Return cluster number of next cluster in chain by
 // reading FAT table and traversing it. Return 0xffffffff for end of chain.
 //-----------------------------------------------------------------------------
+/**
+ *  다음 클러스터 찾기
+ *
+ *  입력   : fs (struct fatfs*) - 볼륨 정보
+ *           current_cluster (uint32) - 지금 클러스터
+ *  반환   : uint32 - 다음 클러스터, 끝이면 0xFFFFFFFF
+ *  콜스택 : 부트로더 → START → Main() → StartWindowManager() → InitializeGUISystem() → DrawBackgroundImage() → fl_fread() → _read_sectors() → fatfs_find_next_cluster()
+ *           또는 사용자 프로그램(syscall) → SystemCallEntryPoint → ProcessSystemCall() → fl_fread() → _read_sectors() → fatfs_find_next_cluster()
+ *  호출하는 곳 : fatfs_free_cluster_chain(), fatfs_fat_add_cluster_to_chain(), fatfs_sector_reader(), _read_sectors(), _write_sectors()
+ *  호출하는 함수 : fatfs_fat_read_sector()
+ */
 uint32 fatfs_find_next_cluster(struct fatfs *fs, uint32 current_cluster)
 {
     uint32 fat_sector_offset, position;
@@ -244,6 +304,7 @@ uint32 fatfs_find_next_cluster(struct fatfs *fs, uint32 current_cluster)
         nextcluster = FAT32_GET_32BIT_WORD(pbuf, (uint16)position);
 
         // Mask out MS 4 bits (its 28bit addressing)
+        // [비트] FAT32는 아래 28비트만 클러스터 번호다
         nextcluster = nextcluster & 0x0FFFFFFF;
 
         // If end of chain found
@@ -257,6 +318,17 @@ uint32 fatfs_find_next_cluster(struct fatfs *fs, uint32 current_cluster)
 //-----------------------------------------------------------------------------
 // fatfs_set_fs_info_next_free_cluster: Write the next free cluster to the FSINFO table
 //-----------------------------------------------------------------------------
+/**
+ *  FSINFO에 다음 빈 클러스터 적기
+ *
+ *  입력   : fs (struct fatfs*) - 볼륨 정보
+ *           newValue (uint32) - 클러스터 번호
+ *  반환   : 없음
+ *  콜스택 : 부트로더 → START → Main() → … → DrawBackgroundImage() → fl_fopen() → _create_file() → fatfs_allocate_free_space() → fatfs_set_fs_info_next_free_cluster()
+ *           또는 사용자 프로그램(syscall) → SystemCallEntryPoint → ProcessSystemCall() → fl_fopen() → _create_file() → fatfs_allocate_free_space() → fatfs_set_fs_info_next_free_cluster()
+ *  호출하는 곳 : fatfs_add_free_space(), fatfs_allocate_free_space()
+ *  호출하는 함수 : fatfs_fat_read_sector()
+ */
 void fatfs_set_fs_info_next_free_cluster(struct fatfs *fs, uint32 newValue)
 {
     if (fs->fat_type == FAT_TYPE_16)
@@ -285,6 +357,18 @@ void fatfs_set_fs_info_next_free_cluster(struct fatfs *fs, uint32 newValue)
 // fatfs_find_blank_cluster: Find a free cluster entry by reading the FAT
 //-----------------------------------------------------------------------------
 #if FATFS_INC_WRITE_SUPPORT
+/**
+ *  빈 클러스터 찾기
+ *
+ *  입력   : fs (struct fatfs*) - 볼륨 정보
+ *           start_cluster (uint32) - 찾기 시작할 클러스터
+ *  출력   : free_cluster (uint32*) - 빈 클러스터
+ *  반환   : int - 있으면 1, 없으면 0
+ *  콜스택 : 부트로더 → START → Main() → … → DrawBackgroundImage() → fl_fopen() → _create_file() → fatfs_allocate_free_space() → fatfs_find_blank_cluster()
+ *           또는 사용자 프로그램(syscall) → SystemCallEntryPoint → ProcessSystemCall() → fl_fopen() → _create_file() → fatfs_allocate_free_space() → fatfs_find_blank_cluster()
+ *  호출하는 곳 : fatfs_add_free_space(), fatfs_allocate_free_space(), fatfs_find_free_dir_offset()
+ *  호출하는 함수 : fatfs_fat_read_sector()
+ */
 int fatfs_find_blank_cluster(struct fatfs *fs, uint32 start_cluster, uint32 *free_cluster)
 {
     uint32 fat_sector_offset, position;
@@ -324,6 +408,7 @@ int fatfs_find_blank_cluster(struct fatfs *fs, uint32 start_cluster, uint32 *fre
                 nextcluster = FAT32_GET_32BIT_WORD(pbuf, (uint16)position);
 
                 // Mask out MS 4 bits (its 28bit addressing)
+                // [비트] FAT32는 아래 28비트만 클러스터 번호다
                 nextcluster = nextcluster & 0x0FFFFFFF;
             }
 
@@ -346,6 +431,18 @@ int fatfs_find_blank_cluster(struct fatfs *fs, uint32 start_cluster, uint32 *fre
 // write (slow).
 //-----------------------------------------------------------------------------
 #if FATFS_INC_WRITE_SUPPORT
+/**
+ *  FAT에 다음 클러스터 적기
+ *
+ *  입력   : fs (struct fatfs*) - 볼륨 정보
+ *           cluster (uint32) - 바꿀 클러스터
+ *           next_cluster (uint32) - 다음 클러스터나 끝 표시, 0이면 비움
+ *  반환   : int - 성공하면 1
+ *  콜스택 : 사용자 프로그램(syscall) → SystemCallEntryPoint → ProcessSystemCall() → fl_remove() → fatfs_free_cluster_chain() → fatfs_fat_set_cluster()
+ *           또는 부트로더 → START → Main() → InitializeSystemCall() → (콜백) SystemCallEntryPoint → ProcessSystemCall() → fl_remove() → fatfs_free_cluster_chain() → fatfs_fat_set_cluster()
+ *  호출하는 곳 : fatfs_free_cluster_chain(), fatfs_fat_add_cluster_to_chain(), fatfs_add_free_space(), fatfs_allocate_free_space()
+ *  호출하는 함수 : fatfs_fat_read_sector()
+ */
 int fatfs_fat_set_cluster(struct fatfs *fs, uint32 cluster, uint32 next_cluster)
 {
     struct fat_buffer *pbuf;
@@ -386,6 +483,17 @@ int fatfs_fat_set_cluster(struct fatfs *fs, uint32 cluster, uint32 next_cluster)
 // fatfs_free_cluster_chain: Follow a chain marking each element as free
 //-----------------------------------------------------------------------------
 #if FATFS_INC_WRITE_SUPPORT
+/**
+ *  사슬의 클러스터를 모두 비우기
+ *
+ *  입력   : fs (struct fatfs*) - 볼륨 정보
+ *           start_cluster (uint32) - 사슬의 첫 클러스터
+ *  반환   : int - 1
+ *  콜스택 : 사용자 프로그램(syscall) → SystemCallEntryPoint → ProcessSystemCall() → fl_remove() → fatfs_free_cluster_chain()
+ *           또는 부트로더 → START → Main() → InitializeSystemCall() → (콜백) SystemCallEntryPoint → ProcessSystemCall() → fl_remove() → fatfs_free_cluster_chain()
+ *  호출하는 곳 : _create_directory(), _create_file(), fl_remove()
+ *  호출하는 함수 : fatfs_find_next_cluster(), fatfs_fat_set_cluster()
+ */
 int fatfs_free_cluster_chain(struct fatfs *fs, uint32 start_cluster)
 {
     uint32 last_cluster;
@@ -411,6 +519,18 @@ int fatfs_free_cluster_chain(struct fatfs *fs, uint32 start_cluster)
 // to the current tail.
 //-----------------------------------------------------------------------------
 #if FATFS_INC_WRITE_SUPPORT
+/**
+ *  사슬 끝에 클러스터 붙이기
+ *
+ *  입력   : fs (struct fatfs*) - 볼륨 정보
+ *           start_cluster (uint32) - 사슬의 첫 클러스터
+ *           newEntry (uint32) - 붙일 클러스터
+ *  반환   : int - 성공하면 1
+ *  콜스택 : 부트로더 → START → Main() → … → fl_fopen() → _create_file() → fatfs_add_file_entry() → fatfs_find_free_dir_offset() → fatfs_fat_add_cluster_to_chain()
+ *           또는 사용자 프로그램(syscall) → SystemCallEntryPoint → ProcessSystemCall() → fl_fopen() → _create_file() → fatfs_add_file_entry() → fatfs_find_free_dir_offset() → fatfs_fat_add_cluster_to_chain()
+ *  호출하는 곳 : fatfs_find_free_dir_offset()
+ *  호출하는 함수 : fatfs_find_next_cluster(), fatfs_fat_set_cluster()
+ */
 int fatfs_fat_add_cluster_to_chain(struct fatfs *fs, uint32 start_cluster, uint32 newEntry)
 {
     uint32 last_cluster = FAT32_LAST_CLUSTER;
@@ -442,6 +562,14 @@ int fatfs_fat_add_cluster_to_chain(struct fatfs *fs, uint32 start_cluster, uint3
 //-----------------------------------------------------------------------------
 // fatfs_count_free_clusters:
 //-----------------------------------------------------------------------------
+/**
+ *  빈 클러스터 세기
+ *
+ *  입력   : fs (struct fatfs*) - 볼륨 정보
+ *  반환   : uint32 - 빈 클러스터 수
+ *  콜스택 : 지금은 커널 안에서 호출하는 곳이 없다
+ *  호출하는 함수 : fatfs_fat_read_sector()
+ */
 uint32 fatfs_count_free_clusters(struct fatfs *fs)
 {
     uint32 i,j;

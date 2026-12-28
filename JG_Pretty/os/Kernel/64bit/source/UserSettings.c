@@ -1,3 +1,12 @@
+/**
+ *  파일 : UserSettings.c
+ *
+ *  전체 기능 : 설정 값(마우스 속도, 키 반복, 밝기, 소리 등)을 파일에 저장하고 읽는다
+ *    파일은 X:/WinApps/settings.cfg이고 "이름=값" 한 줄씩이다. 값의 이름과 범위는 gs_vstItems 표에 있다
+ *    설정이 바뀌면 1~2초 뒤에 따로 만든 태스크가 저장하므로 화면이 멈추지 않는다
+ *
+ *  이 파일을 쓰는 곳 : Panel.c, Power.c, SettingsApp.c, WindowManagerTask.c
+ */
 #include "UserSettings.h"
 #include "Utility.h"
 #include "Task.h"
@@ -42,12 +51,32 @@ static const SETTINGITEM gs_vstItems[] =
 };
 #define ITEMCOUNT ( ( int )( sizeof( gs_vstItems ) / sizeof( gs_vstItems[ 0 ] ) ) )
 
+/**
+ *  모든 설정을 처음 값으로 되돌리기
+ *
+ *  입력   : 없음
+ *  반환   : 없음
+ *  콜스택 : 부트로더 → START → Main() → StartWindowManager() → (태스크) ApplicationPanelGUITask() → ProcessApplicationPanelWindowEvent() → (태스크) SettingsAppTask() → Click() → UserSettings_Default()
+ *           또는 Win32 앱 → [gs_vWin32Exports] w32_JG_SetDisplayResolution() → SetDisplayResolution() → Panel_OnResolutionChanged() → Panel_RedrawDesktop() → InitializeDesktopLauncher() → [gs_vstPrograms] SettingsAppTask() → Click() → UserSettings_Default()
+ *  호출하는 곳 : Click()
+ */
 void UserSettings_Default( void )
 {
     USERSETTINGS stDefault = { 5, 0, 0, 1, 500, 1, 500, 25, 0, 1, 1, 0, 0, 1, 0, 1, 1, 0, 1 };
     g_stUserSettings = stDefault;
 }
 
+/**
+ *  지금 설정을 파일 내용으로 만들기
+ *
+ *  기능   : 테마, 소리 크기, 바탕화면 모양도 함께 적는다
+ *  입력   : 없음
+ *  출력   : pcOut (char*) - 만든 글 (512바이트 이상)
+ *  반환   : 없음
+ *  콜스택 : 부트로더 → START → Main() → StartWindowManager() → (태스크) ApplicationPanelGUITask() → UserSettings_AutoSave() → MakeText()
+ *  호출하는 곳 : UserSettings_Load(), UserSettings_AutoSave(), UserSettings_Flush()
+ *  호출하는 함수 : sprintf(), GetGUITheme(), HDA_GetVolume(), HDA_IsMuted(), GetDesktopWallpaperStyle()
+ */
 static void MakeText( char* pcOut )
 {
     int n = 0;
@@ -60,6 +89,17 @@ static void MakeText( char* pcOut )
         sprintf( pcOut + n, "style=%d\n", iStyle );
 }
 
+/**
+ *  설정 파일에서 값 찾기
+ *
+ *  입력   : pcText (const char*) - 설정 파일의 내용
+ *           pcName (const char*) - 설정 이름
+ *  출력   : piValue (int*) - 값
+ *  반환   : BOOL - 찾았으면 TRUE
+ *  콜스택 : 부트로더 → START → Main() → StartWindowManager() → (태스크) ApplicationPanelGUITask() → UserSettings_Load() → Apply() → FindValue()
+ *  호출하는 곳 : Apply()
+ *  호출하는 함수 : strlen(), strncmp()
+ */
 static BOOL FindValue( const char* pcText, const char* pcName, int* piValue )
 {
     int iLength = strlen( pcName );
@@ -78,6 +118,16 @@ static BOOL FindValue( const char* pcText, const char* pcName, int* piValue )
     return FALSE;
 }
 
+/**
+ *  읽은 설정을 적용하기
+ *
+ *  기능   : 범위를 벗어난 값은 무시한다
+ *  입력   : pcText (const char*) - 설정 파일의 내용
+ *  반환   : 없음
+ *  콜스택 : 부트로더 → START → Main() → StartWindowManager() → (태스크) ApplicationPanelGUITask() → UserSettings_Load() → Apply()
+ *  호출하는 곳 : UserSettings_Load()
+ *  호출하는 함수 : FindValue(), GetGUITheme(), SetGUITheme(), HDA_SelectOutput(), HDA_SetVolume(), HDA_SetMute(), GetDesktopWallpaperStyle(), SetDesktopWallpaperStyle()
+ */
 static void Apply( const char* pcText )
 {
     int v;
@@ -94,6 +144,18 @@ static void Apply( const char* pcText )
         SetDesktopWallpaperStyle( v );
 }
 
+/**
+ *  드라이브의 설정 파일 읽기
+ *
+ *  입력   : cDrive (char) - 드라이브 글자
+ *           pcFile (const char*) - 드라이브 안의 경로
+ *           iCapacity (int) - pcOut의 크기
+ *  출력   : pcOut (char*) - 파일의 내용
+ *  반환   : BOOL - 읽었으면 TRUE
+ *  콜스택 : 부트로더 → START → Main() → StartWindowManager() → (태스크) ApplicationPanelGUITask() → UserSettings_Load() → ReadConfig()
+ *  호출하는 곳 : UserSettings_Load()
+ *  호출하는 함수 : sprintf(), VFS_GetFileSize(), memset(), VFS_ReadFile()
+ */
 static BOOL ReadConfig( char cDrive, const char* pcFile, char* pcOut, int iCapacity )
 {
     char vcPath[ 64 ];
@@ -105,6 +167,16 @@ static BOOL ReadConfig( char cDrive, const char* pcFile, char* pcOut, int iCapac
     return VFS_ReadFile( vcPath, pcOut, qwSize, &qwRead ) && qwRead > 0;
 }
 
+/**
+ *  설정 파일을 찾아 적용하기 (부팅할 때 한 번)
+ *
+ *  기능   : USB를 먼저 보고, 없으면 예전 설정 파일과 다른 드라이브도 찾는다
+ *  입력   : 없음
+ *  반환   : 없음
+ *  콜스택 : 부트로더 → START → Main() → StartWindowManager() → (태스크) ApplicationPanelGUITask() → UserSettings_Load()
+ *  호출하는 곳 : ApplicationPanelGUITask()
+ *  호출하는 함수 : VFS_CopyVolumeSnapshot(), ReadConfig(), Apply(), sprintf(), VFS_IsDirectory(), MakeText()
+ */
 void UserSettings_Load( void )
 {
     static const char* const vpcFiles[] =
@@ -141,6 +213,15 @@ void UserSettings_Load( void )
     gs_bLoaded = TRUE;
 }
 
+/**
+ *  설정을 파일에 쓰기 (따로 만든 태스크)
+ *
+ *  입력   : 없음
+ *  반환   : 없음
+ *  콜스택 : 부트로더 → START → Main() → StartWindowManager() → (태스크) ApplicationPanelGUITask() → UserSettings_AutoSave() → (태스크) SaveTask()
+ *  호출하는 곳 : UserSettings_AutoSave()(주소를 넘김), UserSettings_Flush()
+ *  호출하는 함수 : sprintf(), VFS_WriteFile(), strlen(), DebugLog_Write()
+ */
 static void SaveTask( void )
 {
     char vcPath[ 64 ];
@@ -151,6 +232,16 @@ static void SaveTask( void )
     gs_bSaving = FALSE;
 }
 
+/**
+ *  설정이 바뀌었으면 저장하기 (계속 불러야 한다)
+ *
+ *  기능   : 1초마다 비교하고, 바뀐 뒤 1초 동안 그대로일 때 저장한다 (슬라이더를 움직이는 동안 계속 쓰지 않게)
+ *  입력   : 없음
+ *  반환   : 없음
+ *  콜스택 : 부트로더 → START → Main() → StartWindowManager() → (태스크) ApplicationPanelGUITask() → UserSettings_AutoSave()
+ *  호출하는 곳 : ApplicationPanelGUITask()
+ *  호출하는 함수 : GetTickCount(), MakeText(), strcmp(), memcpy(), CreateTask(), SaveTask()(주소를 넘김)
+ */
 void UserSettings_AutoSave( void )
 {
     static QWORD s_qwNextCheck = 0;
@@ -172,10 +263,20 @@ void UserSettings_AutoSave( void )
     memcpy( gs_vcSaved, vcNow, sizeof( gs_vcSaved ) );
     memcpy( gs_vcPending, vcNow, sizeof( gs_vcPending ) );
     gs_bSaving = TRUE;
+    // [비트] 우선순위가 낮은 스레드로 만든다
     if( CreateTask( TASK_FLAGS_LOW | TASK_FLAGS_THREAD, 0, 0, ( QWORD ) SaveTask, TASK_LOADBALANCINGID ) == NULL )
         gs_bSaving = FALSE;
 }
 
+/**
+ *  바뀐 설정을 바로 저장하기 (전원을 끄기 전)
+ *
+ *  입력   : 없음
+ *  반환   : 없음
+ *  콜스택 : 부트로더 → START → Main() → StartWindowManager() → (태스크) ApplicationPanelGUITask() → (태스크) Power_Task() → UserSettings_Flush()
+ *  호출하는 곳 : RunStartMenuItem(), GoToSleep(), Power_Task()
+ *  호출하는 함수 : Sleep(), MakeText(), strcmp(), memcpy(), SaveTask()
+ */
 void UserSettings_Flush( void )
 {
     if( gs_bLoaded == FALSE || gs_cDrive == 0 ) return;
@@ -186,7 +287,18 @@ void UserSettings_Flush( void )
     SaveTask();
 }
 
-// Movement of a relative mouse in pixels. The rest of the division is kept, so slow movements are not lost.
+/**
+ *  마우스 이동량에 속도 설정 적용하기
+ *
+ *  기능   : 속도(1~10)와 가속(빠르게 움직이면 더 멀리)을 적용한다. 나눗셈의 나머지를 모아 두어 천천히 움직여도 사라지지 않는다
+ *  입력   : piX (int*) - 가로 이동량
+ *           piY (int*) - 세로 이동량
+ *  출력   : piX (int*) - 가로 이동량
+ *           piY (int*) - 세로 이동량
+ *  반환   : 없음
+ *  콜스택 : 부트로더 → START → Main() → StartWindowManager() → ProcessMouseData() → UserSettings_ScaleMouse()
+ *  호출하는 곳 : ProcessMouseData()
+ */
 void UserSettings_ScaleMouse( int* piX, int* piY )
 {
     static const short vwPercent[ 11 ] = { 100, 25, 40, 60, 80, 100, 130, 170, 220, 280, 350 };

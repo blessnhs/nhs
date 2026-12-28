@@ -1,3 +1,8 @@
+/**
+ *  파일 : UserSettings.h
+ *
+ *  전체 기능 : 설정 값의 구조체와 범위, 함수 선언
+ */
 #ifndef __USERSETTINGS_H__
 #define __USERSETTINGS_H__
 

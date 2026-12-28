@@ -1,3 +1,8 @@
+/**
+ *  파일 : Power.h
+ *
+ *  전체 기능 : 배터리 상태 구조체와 전원 함수 선언
+ */
 #ifndef __POWER_H__
 #define __POWER_H__
 

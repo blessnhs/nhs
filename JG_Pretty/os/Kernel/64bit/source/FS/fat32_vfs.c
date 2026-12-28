@@ -1,3 +1,14 @@
+/**
+ *  파일 : FS/fat32_vfs.c
+ *
+ *  전체 기능 : FAT16, FAT32 파일 시스템 읽기/쓰기 (긴 이름 지원)
+ *    FAT(파일 할당 표)에는 클러스터마다 "다음 클러스터 번호"가 있어서, 파일은 클러스터의 사슬로 이어진다
+ *    폴더는 32바이트 칸의 목록이다. 8.3 짧은 이름 칸 앞에 13글자씩 담은 긴 이름(LFN) 칸이 거꾸로 놓인다
+ *    FAT16의 뿌리 폴더는 정해진 자리에 있고, FAT32의 뿌리 폴더는 보통 폴더처럼 클러스터 사슬이다
+ *    폴더 섹터와 FAT 섹터 하나를 메모리에 두어 빠르게 한다. 이 캐시는 VFS의 잠금이 보호한다
+ *
+ *  이 파일을 쓰는 곳 : FS/vfs.c
+ */
 #include "fat32_vfs.h"
 #include "../DynamicMemory.h"
 #include "../Utility.h"
@@ -76,12 +87,32 @@ typedef struct
 #define FAT_MAX_DIR_SECTORS 4096   // 65536 slots, the FAT limit for a directory
 #define FAT_MAX_LFN_SLOTS   20
 
+/**
+ *  영문 소문자를 대문자로
+ *
+ *  입력   : c (char) - 글자
+ *  반환   : char - 대문자
+ *  콜스택 : Win32 앱 → [gs_vWin32Exports] w32_DeleteFileA() → VFS_DeleteFile() → FATVFS_DeleteFile() → fat_scan_dir() → fat_stricmp() → fat_toupper()
+ *           또는 부트로더 → START → Main() → … → VFS_WriterClose() → FATVFS_WriteCommit() → fat_scan_dir() → fat_stricmp() → fat_toupper()
+ *  호출하는 곳 : fat_stricmp()
+ */
 static char fat_toupper(char c)
 {
     if (c >= 'a' && c <= 'z') return (char)(c - 'a' + 'A');
     return c;
 }
 
+/**
+ *  대소문자 구분 없이 문자열 비교
+ *
+ *  입력   : a (const char*) - 첫 번째 문자열
+ *           b (const char*) - 두 번째 문자열
+ *  반환   : int - 같으면 0, a가 앞이면 음수, 뒤면 양수
+ *  콜스택 : Win32 앱 → [gs_vWin32Exports] w32_DeleteFileA() → VFS_DeleteFile() → FATVFS_DeleteFile() → fat_scan_dir() → fat_stricmp()
+ *           또는 부트로더 → START → Main() → … → VFS_WriteFile() → VFS_WriterClose() → FATVFS_WriteCommit() → fat_scan_dir() → fat_stricmp()
+ *  호출하는 곳 : fat_scan_dir()
+ *  호출하는 함수 : fat_toupper()
+ */
 static int fat_stricmp(const char* a, const char* b)
 {
     while (*a && *b)
@@ -93,15 +124,36 @@ static int fat_stricmp(const char* a, const char* b)
     return (int)(BYTE)fat_toupper(*a) - (int)(BYTE)fat_toupper(*b);
 }
 
+/**
+ *  짧은 이름의 검사합
+ *
+ *  기능   : 긴 이름 칸마다 이 값을 적어, 어느 짧은 이름의 것인지 확인한다
+ *  입력   : shortName (const char[11]) - 11글자 짧은 이름
+ *  반환   : BYTE - 1바이트 검사합
+ *  콜스택 : Win32 앱 → [gs_vWin32Exports] w32_CreateDirectoryA() → VFS_CreateDir() → FATVFS_CreateDir() → fat_add_entry() → fat_lfn_checksum()
+ *           또는 부트로더 → START → Main() → … → VFS_WriteFile() → VFS_WriterClose() → FATVFS_WriteCommit() → fat_add_entry() → fat_lfn_checksum()
+ *  호출하는 곳 : fat_add_entry()
+ */
 static BYTE fat_lfn_checksum(const char shortName[11])
 {
     BYTE sum = 0;
     int i;
     for (i = 0; i < 11; i++)
+        // [비트] 합을 오른쪽으로 1비트 돌리고(아래 비트를 맨 위로) 다음 글자를 더한다
         sum = (BYTE)(((sum & 1) ? 0x80 : 0) + (sum >> 1) + (BYTE)shortName[i]);
     return sum;
 }
 
+/**
+ *  11글자 짧은 이름을 "이름.확장자"로 바꾸기
+ *
+ *  입력   : sfn (const char[11]) - 8.3 짧은 이름 (11글자, 빈자리는 공백)
+ *  출력   : out (char*) - 문자열
+ *  반환   : 없음
+ *  콜스택 : Win32 앱 → [gs_vWin32Exports] w32_DeleteFileA() → VFS_DeleteFile() → FATVFS_DeleteFile() → fat_scan_dir() → fat_sfn_to_str()
+ *           또는 부트로더 → START → Main() → … → VFS_WriteFile() → VFS_WriterClose() → FATVFS_WriteCommit() → fat_scan_dir() → fat_sfn_to_str()
+ *  호출하는 곳 : fat_scan_dir()
+ */
 static void fat_sfn_to_str(const char sfn[11], char* out)
 {
     int p = 0, i;
@@ -120,6 +172,18 @@ static void fat_sfn_to_str(const char sfn[11], char* out)
     out[p] = '\0';
 }
 
+/**
+ *  UTF-8 이름을 UTF-16으로 바꾸기
+ *
+ *  기능   : 이름에 쓸 수 없는 글자(? * : < > | ")는 _로 바꾼다
+ *  입력   : src (const char*) - UTF-8 문자열
+ *           maxChars (int) - dst의 칸 수
+ *  출력   : dst (WORD*) - UTF-16 글자들
+ *  반환   : int - 글자 수
+ *  콜스택 : Win32 앱 → [gs_vWin32Exports] w32_CreateDirectoryA() → VFS_CreateDir() → FATVFS_CreateDir() → fat_add_entry() → fat_utf8_to_utf16()
+ *           또는 부트로더 → START → Main() → … → VFS_WriteFile() → VFS_WriterClose() → FATVFS_WriteCommit() → fat_add_entry() → fat_utf8_to_utf16()
+ *  호출하는 곳 : fat_add_entry()
+ */
 static int fat_utf8_to_utf16(const char* src, WORD* dst, int maxChars)
 {
     int i = 0, out = 0;
@@ -135,13 +199,17 @@ static int fat_utf8_to_utf16(const char* src, WORD* dst, int maxChars)
                 dst[out++] = (WORD)c;
             i++;
         }
+        // [비트] 위 3비트가 110이면 2바이트 글자다
         else if ((c & 0xE0) == 0xC0 && src[i + 1])
         {
+            // [비트] 5비트와 6비트를 이어 붙여 한 글자로 만든다
             dst[out++] = (WORD)(((c & 0x1F) << 6) | ((BYTE)src[i + 1] & 0x3F));
             i += 2;
         }
+        // [비트] 위 4비트가 1110이면 3바이트 글자다
         else if ((c & 0xF0) == 0xE0 && src[i + 1] && src[i + 2])
         {
+            // [비트] 4비트, 6비트, 6비트를 이어 붙여 한 글자로 만든다
             dst[out++] = (WORD)(((c & 0x0F) << 12) | (((BYTE)src[i + 1] & 0x3F) << 6) | ((BYTE)src[i + 2] & 0x3F));
             i += 3;
         }
@@ -154,6 +222,18 @@ static int fat_utf8_to_utf16(const char* src, WORD* dst, int maxChars)
     return out;
 }
 
+/**
+ *  UTF-16 이름을 UTF-8로 바꾸기
+ *
+ *  입력   : src (const WORD*) - UTF-16 글자들
+ *           len (int) - 글자 수
+ *           dstMax (int) - dst의 크기
+ *  출력   : dst (char*) - UTF-8 문자열
+ *  반환   : 없음
+ *  콜스택 : Win32 앱 → [gs_vWin32Exports] w32_DeleteFileA() → VFS_DeleteFile() → FATVFS_DeleteFile() → fat_scan_dir() → fat_utf16_to_utf8()
+ *           또는 부트로더 → START → Main() → … → VFS_WriteFile() → VFS_WriterClose() → FATVFS_WriteCommit() → fat_scan_dir() → fat_utf16_to_utf8()
+ *  호출하는 곳 : fat_scan_dir()
+ */
 static void fat_utf16_to_utf8(const WORD* src, int len, char* dst, int dstMax)
 {
     int i, out = 0;
@@ -168,20 +248,34 @@ static void fat_utf16_to_utf8(const WORD* src, int len, char* dst, int dstMax)
         else if (ch < 0x800)
         {
             if (out + 2 >= dstMax) break;
+            // [비트] 2바이트 UTF-8의 첫 바이트: 110xxxxx에 위 5비트를 넣는다
             dst[out++] = (char)(0xC0 | (ch >> 6));
+            // [비트] 이어지는 바이트: 10xxxxxx에 아래 6비트를 넣는다
             dst[out++] = (char)(0x80 | (ch & 0x3F));
         }
         else
         {
             if (out + 3 >= dstMax) break;
+            // [비트] 3바이트 UTF-8의 첫 바이트: 1110xxxx에 위 4비트를 넣는다
             dst[out++] = (char)(0xE0 | (ch >> 12));
+            // [비트] 가운데 6비트
             dst[out++] = (char)(0x80 | ((ch >> 6) & 0x3F));
+            // [비트] 아래 6비트
             dst[out++] = (char)(0x80 | (ch & 0x3F));
         }
     }
     dst[out] = '\0';
 }
 
+/**
+ *  짧은 이름에 쓸 수 있는 글자인가
+ *
+ *  입력   : c (BYTE) - 글자
+ *  반환   : BOOL - 쓸 수 있으면 TRUE
+ *  콜스택 : Win32 앱 → [gs_vWin32Exports] w32_CreateDirectoryA() → VFS_CreateDir() → FATVFS_CreateDir() → fat_add_entry() → fat_make_sfn() → fat_is_valid_sfn_char()
+ *           또는 부트로더 → START → Main() → … → VFS_WriterClose() → FATVFS_WriteCommit() → fat_add_entry() → fat_make_sfn() → fat_is_valid_sfn_char()
+ *  호출하는 곳 : fat_make_sfn()
+ */
 static BOOL fat_is_valid_sfn_char(BYTE c)
 {
     if (c >= 'A' && c <= 'Z') return TRUE;
@@ -191,6 +285,19 @@ static BOOL fat_is_valid_sfn_char(BYTE c)
     return FALSE;
 }
 
+/**
+ *  이름에서 8.3 짧은 이름 만들기
+ *
+ *  기능   : 그대로 쓸 수 없으면 뒤에 "~"와 이름의 해시 두 글자를 붙인다
+ *  입력   : name (const char*) - 이름
+ *  출력   : outSfn (char[11]) - 11글자 짧은 이름
+ *           outNeedsLFN (BOOL*) - 긴 이름 칸이 필요하면 TRUE
+ *  반환   : 없음
+ *  콜스택 : Win32 앱 → [gs_vWin32Exports] w32_CreateDirectoryA() → VFS_CreateDir() → FATVFS_CreateDir() → fat_add_entry() → fat_make_sfn()
+ *           또는 부트로더 → START → Main() → … → VFS_WriteFile() → VFS_WriterClose() → FATVFS_WriteCommit() → fat_add_entry() → fat_make_sfn()
+ *  호출하는 곳 : fat_add_entry()
+ *  호출하는 함수 : memset(), strlen(), fat_is_valid_sfn_char()
+ */
 static void fat_make_sfn(const char* name, char outSfn[11], BOOL* outNeedsLFN)
 {
     static const char hex[] = "0123456789ABCDEF";
@@ -202,6 +309,7 @@ static void fat_make_sfn(const char* name, char outSfn[11], BOOL* outNeedsLFN)
     int dot = -1, i;
     for (i = 0; i < len; i++)
     {
+        // [비트] 이름 전체로 1바이트 해시를 만든다
         hash = (BYTE)((hash * 33U) ^ (BYTE)name[i]);
         if (name[i] == '.') dot = i;
     }
@@ -231,7 +339,9 @@ static void fat_make_sfn(const char* name, char outSfn[11], BOOL* outNeedsLFN)
     {
         int p = (bi > 5) ? 5 : bi;
         outSfn[p]     = '~';
+        // [비트] 해시의 위 4비트를 16진수 한 글자로
         outSfn[p + 1] = hex[(hash >> 4) & 0x0F];
+        // [비트] 해시의 아래 4비트를 16진수 한 글자로
         outSfn[p + 2] = hex[hash & 0x0F];
     }
 
@@ -257,6 +367,19 @@ static BLOCKDEV* g_fatEntDev;           // NULL = empty
 static QWORD g_fatEntLBA;
 static BYTE  g_fatEntBuf[512];
 
+/**
+ *  디스크에 쓰고 겹치는 캐시 버리기
+ *
+ *  입력   : vol (const FAT_VOLUME*) - FAT 볼륨
+ *           lba (QWORD) - 디스크의 섹터 번호
+ *           count (DWORD) - 섹터 수
+ *           buf (const void*) - 쓸 데이터
+ *  반환   : BOOL - 성공하면 TRUE
+ *  콜스택 : Win32 앱 → [gs_vWin32Exports] w32_CreateDirectoryA() → VFS_CreateDir() → FATVFS_CreateDir() → fat_dev_write()
+ *           또는 부트로더 → START → Main() → BootDevices() → DebugLog_Init() → VFS_WriteFile() → VFS_WriterWrite() → FATVFS_WriteChunk() → fat_dev_write()
+ *  호출하는 곳 : fat_invalidate_fsinfo(), fat_set_entry(), fat_flush_window(), fat_remove_entry(), fat_move_dir_end(), fat_add_entry(), FATVFS_WriteChunk(), FATVFS_WriteCommit() 외 2곳
+ *  호출하는 함수 : BlockDev_Write()
+ */
 static BOOL fat_dev_write(const FAT_VOLUME* vol, QWORD lba, DWORD count, const void* buf)
 {
     if (g_fatDirDev == vol->dev && lba < g_fatDirLBA + g_fatDirCount && g_fatDirLBA < lba + count) g_fatDirCount = 0;
@@ -264,7 +387,18 @@ static BOOL fat_dev_write(const FAT_VOLUME* vol, QWORD lba, DWORD count, const v
     return BlockDev_Write(vol->dev, lba, count, buf);
 }
 
-// Read a directory sector together with the rest of its cluster
+/**
+ *  폴더 섹터 하나 읽기 (같은 클러스터의 나머지까지 캐시에 둔다)
+ *
+ *  입력   : vol (const FAT_VOLUME*) - FAT 볼륨
+ *           lba (QWORD) - 디스크의 섹터 번호
+ *  출력   : sec (BYTE*) - 읽은 섹터
+ *  반환   : BOOL - 성공하면 TRUE
+ *  콜스택 : Win32 앱 → [gs_vWin32Exports] w32_DeleteFileA() → VFS_DeleteFile() → FATVFS_DeleteFile() → fat_scan_dir() → fat_read_dir_sector()
+ *           또는 부트로더 → START → Main() → … → VFS_WriteFile() → VFS_WriterClose() → FATVFS_WriteCommit() → fat_scan_dir() → fat_read_dir_sector()
+ *  호출하는 곳 : fat_scan_dir(), fat_unique_sfn(), fat_add_entry()
+ *  호출하는 함수 : BlockDev_Read(), memcpy()
+ */
 static BOOL fat_read_dir_sector(const FAT_VOLUME* vol, QWORD lba, BYTE* sec)
 {
     if (g_fatDirDev != vol->dev || lba < g_fatDirLBA || lba >= g_fatDirLBA + g_fatDirCount)
@@ -285,11 +419,32 @@ static BOOL fat_read_dir_sector(const FAT_VOLUME* vol, QWORD lba, BYTE* sec)
     return TRUE;
 }
 
+/**
+ *  클러스터의 첫 섹터 번호
+ *
+ *  입력   : vol (const FAT_VOLUME*) - FAT 볼륨
+ *           cluster (DWORD) - 클러스터 번호 (2부터)
+ *  반환   : QWORD - 디스크의 섹터 번호
+ *  콜스택 : 부트로더 → START → Main() → BootDevices() → DebugLog_Init() → VFS_GetFileSectorMap() → FATVFS_GetFileSectorMap() → fat_cluster_lba()
+ *           또는 Win32 앱 → [gs_vWin32Exports] w32_CreateFileA() → VFS_ReadFileAt() → FATVFS_ReadFileAt() → fat_cluster_lba()
+ *  호출하는 곳 : fat_scan_dir(), FATVFS_ReadFileAt(), fat_dir_next(), fat_add_entry(), FATVFS_WriteChunk(), FATVFS_CreateDir(), FATVFS_GetFileSectorMap(), FATVFS_Rename()
+ */
 static QWORD fat_cluster_lba(const FAT_VOLUME* vol, DWORD cluster)
 {
     return vol->partStartLBA + vol->dataStartLBA + (QWORD)(cluster - 2) * vol->sectorsPerCluster;
 }
 
+/**
+ *  FAT에서 다음 클러스터 읽기
+ *
+ *  입력   : vol (const FAT_VOLUME*) - FAT 볼륨
+ *           cluster (DWORD) - 클러스터 번호 (2부터)
+ *  반환   : DWORD - 다음 클러스터 번호, 잘못된 번호거나 읽지 못하면 끝 표시(0x0FFFFFFF)
+ *  콜스택 : 부트로더 → START → Main() → BootDevices() → DebugLog_Init() → VFS_GetFileSectorMap() → FATVFS_GetFileSectorMap() → fat_get_entry()
+ *           또는 Win32 앱 → [gs_vWin32Exports] w32_DeleteFileA() → VFS_DeleteFile() → FATVFS_DeleteFile() → fat_scan_dir() → fat_get_entry()
+ *  호출하는 곳 : fat_scan_dir(), fat_dir_next(), FATVFS_GetFileSectorMap()
+ *  호출하는 함수 : BlockDev_Read()
+ */
 static DWORD fat_get_entry(const FAT_VOLUME* vol, DWORD cluster)
 {
     if (cluster < 2 || cluster >= vol->totalClusters + 2)
@@ -310,10 +465,21 @@ static DWORD fat_get_entry(const FAT_VOLUME* vol, DWORD cluster)
         g_fatEntDev = vol->dev;
         g_fatEntLBA = lba;
     }
+    // [비트] FAT32는 32비트 가운데 아래 28비트만 클러스터 번호다
     return vol->isFAT32 ? ((*(DWORD*)(g_fatEntBuf + inSec)) & 0x0FFFFFFFU) : (DWORD)(*(WORD*)(g_fatEntBuf + inSec));
 }
 
-// Windows trusts the free cluster count in FSINFO. Mark it as unknown once, because it is not kept up to date.
+/**
+ *  FSINFO의 남은 클러스터 수를 "모름"으로 바꾸기
+ *
+ *  기능   : Windows는 이 값을 믿는데 우리는 고치지 않으므로 처음 쓸 때 한 번 지운다
+ *  입력   : vol (FAT_VOLUME*) - FAT 볼륨
+ *  반환   : 없음
+ *  콜스택 : Win32 앱 → [gs_vWin32Exports] w32_DeleteFileA() → VFS_DeleteFile() → FATVFS_DeleteFile() → fat_free_chain() → fat_flush_window() → fat_invalidate_fsinfo()
+ *           또는 부트로더 → START → Main() → … → VFS_WriterOpen() → FATVFS_WriteBegin() → fat_alloc_chain() → fat_flush_window() → fat_invalidate_fsinfo()
+ *  호출하는 곳 : fat_flush_window()
+ *  호출하는 함수 : AllocateMemory(), BlockDev_Read(), fat_dev_write(), FreeMemory()
+ */
 static void fat_invalidate_fsinfo(FAT_VOLUME* vol)
 {
     if (!vol->isFAT32 || vol->fsInfoSector == 0 || vol->fsInfoSector >= vol->reservedSectors)
@@ -332,6 +498,18 @@ static void fat_invalidate_fsinfo(FAT_VOLUME* vol)
     vol->fsInfoSector = 0;
 }
 
+/**
+ *  FAT에 값 쓰기 (FAT의 모든 복사본에)
+ *
+ *  입력   : vol (FAT_VOLUME*) - FAT 볼륨
+ *           cluster (DWORD) - 클러스터 번호 (2부터)
+ *           val (DWORD) - 다음 클러스터 번호, 끝 표시, 또는 0(비어 있음)
+ *  반환   : BOOL - 성공하면 TRUE
+ *  콜스택 : Win32 앱 → [gs_vWin32Exports] w32_CreateDirectoryA() → VFS_CreateDir() → FATVFS_CreateDir() → fat_add_entry() → fat_set_entry()
+ *           또는 부트로더 → START → Main() → … → VFS_WriteFile() → VFS_WriterClose() → FATVFS_WriteCommit() → fat_add_entry() → fat_set_entry()
+ *  호출하는 곳 : fat_add_entry()
+ *  호출하는 함수 : AllocateMemory(), BlockDev_Read(), fat_dev_write(), FreeMemory()
+ */
 static BOOL fat_set_entry(FAT_VOLUME* vol, DWORD cluster, DWORD val)
 {
     vol->freeKnown = FALSE;
@@ -356,10 +534,12 @@ static BOOL fat_set_entry(FAT_VOLUME* vol, DWORD cluster, DWORD val)
         if (vol->isFAT32)
         {
             DWORD old = *(DWORD*)(sec + inSec);
+            // [비트] 위 4비트는 예약된 비트라 그대로 두고 아래 28비트만 바꾼다
             *(DWORD*)(sec + inSec) = (old & 0xF0000000U) | (val & 0x0FFFFFFFU);
         }
         else
         {
+            // [비트] FAT16은 16비트를 모두 쓴다
             *(WORD*)(sec + inSec) = (WORD)(val & 0xFFFFU);
         }
         if (!fat_dev_write(vol, lba, 1, sec))
@@ -373,17 +553,49 @@ static BOOL fat_set_entry(FAT_VOLUME* vol, DWORD cluster, DWORD val)
     return ok;
 }
 
+/**
+ *  사슬의 끝 표시인가
+ *
+ *  입력   : vol (const FAT_VOLUME*) - FAT 볼륨
+ *           val (DWORD) - FAT에 적힌 값
+ *  반환   : BOOL - 끝이면 TRUE
+ *  콜스택 : 부트로더 → START → Main() → BootDevices() → DebugLog_Init() → VFS_GetFileSectorMap() → FATVFS_GetFileSectorMap() → fat_is_eoc()
+ *           또는 Win32 앱 → [gs_vWin32Exports] w32_CreateFileA() → VFS_ReadFileAt() → FATVFS_ReadFileAt() → fat_is_eoc()
+ *  호출하는 곳 : fat_free_chain(), fat_scan_dir(), FATVFS_ReadFileAt(), fat_dir_next(), FATVFS_UpdateBegin(), FATVFS_GetFileSectorMap()
+ */
 static BOOL fat_is_eoc(const FAT_VOLUME* vol, DWORD val)
 {
     if (vol->isFAT32) return (val >= 0x0FFFFFF8U);
     return (val >= 0xFFF8U);
 }
 
+/**
+ *  사슬의 끝 표시 값
+ *
+ *  입력   : vol (const FAT_VOLUME*) - FAT 볼륨
+ *  반환   : DWORD - FAT32는 0x0FFFFFFF, FAT16은 0xFFFF
+ *  콜스택 : 부트로더 → START → Main() → … → VFS_WriteFile() → VFS_WriterOpen() → FATVFS_WriteBegin() → fat_alloc_chain() → fat_eoc_val()
+ *           또는 Win32 앱 → [gs_vWin32Exports] w32_CloseHandle() → VFS_WriteFile() → VFS_WriterOpen() → FATVFS_WriteBegin() → fat_alloc_chain() → fat_eoc_val()
+ *  호출하는 곳 : fat_alloc_chain()
+ */
 static DWORD fat_eoc_val(const FAT_VOLUME* vol)
 {
     return vol->isFAT32 ? 0x0FFFFFFFU : 0xFFFFU;
 }
 
+/**
+ *  고친 FAT 섹터들을 모든 복사본에 쓰기
+ *
+ *  입력   : vol (FAT_VOLUME*) - FAT 볼륨
+ *           winSec (DWORD) - FAT 안의 시작 섹터
+ *           winCount (DWORD) - 섹터 수
+ *           winBuf (const BYTE*) - 고친 내용
+ *  반환   : BOOL - 성공하면 TRUE
+ *  콜스택 : Win32 앱 → [gs_vWin32Exports] w32_DeleteFileA() → VFS_DeleteFile() → FATVFS_DeleteFile() → fat_free_chain() → fat_flush_window()
+ *           또는 부트로더 → START → Main() → … → VFS_WriteFile() → VFS_WriterOpen() → FATVFS_WriteBegin() → fat_alloc_chain() → fat_flush_window()
+ *  호출하는 곳 : fat_alloc_chain(), fat_free_chain()
+ *  호출하는 함수 : fat_invalidate_fsinfo(), fat_dev_write()
+ */
 static BOOL fat_flush_window(FAT_VOLUME* vol, DWORD winSec, DWORD winCount, const BYTE* winBuf)
 {
     vol->freeKnown = FALSE;
@@ -399,7 +611,16 @@ static BOOL fat_flush_window(FAT_VOLUME* vol, DWORD winSec, DWORD winCount, cons
     return TRUE;
 }
 
-// ~0 if the FAT cannot be read
+/**
+ *  남은 공간
+ *
+ *  기능   : FAT를 처음부터 끝까지 읽어 빈 클러스터를 세고, FAT가 바뀌기 전까지 그 값을 쓴다
+ *  입력   : vol (FAT_VOLUME*) - FAT 볼륨
+ *  반환   : QWORD - 바이트 수, 읽지 못하면 ~0
+ *  콜스택 : Win32 앱 → [gs_vWin32Exports] w32_GetDiskFreeSpaceA() → VFS_GetSpace() → FATVFS_GetFreeBytes()
+ *  호출하는 곳 : VFS_GetSpace()
+ *  호출하는 함수 : AllocateMemory(), BlockDev_Read(), FreeMemory()
+ */
 QWORD FATVFS_GetFreeBytes(FAT_VOLUME* vol)
 {
     if (!vol->freeKnown)
@@ -407,6 +628,7 @@ QWORD FATVFS_GetFreeBytes(FAT_VOLUME* vol)
         DWORD perSec = vol->bytesPerSector / (vol->isFAT32 ? 4 : 2);
         DWORD winSecs = 65536 / vol->bytesPerSector, end = vol->totalClusters + 2, cl = 0, count = 0;
         BYTE* buf = (BYTE*)AllocateMemory(65536);
+        // [비트] 모든 비트가 1인 값 = 알 수 없음
         if (!buf) return ~0ULL;
         while (cl < end)
         {
@@ -416,10 +638,12 @@ QWORD FATVFS_GetFreeBytes(FAT_VOLUME* vol)
                 !BlockDev_Read(vol->dev, vol->partStartLBA + vol->fatStartLBA + sec, secs, buf))
             {
                 FreeMemory(buf);
+                // [비트] 모든 비트가 1인 값 = 알 수 없음
                 return ~0ULL;
             }
             for (i = 0; i < secs * perSec && cl < end; i++, cl++)
             {
+                // [비트] FAT32는 아래 28비트만 본다
                 DWORD val = vol->isFAT32 ? (((const DWORD*)buf)[i] & 0x0FFFFFFFU) : ((const WORD*)buf)[i];
                 if (cl >= 2 && val == 0) count++;
             }
@@ -431,6 +655,20 @@ QWORD FATVFS_GetFreeBytes(FAT_VOLUME* vol)
     return (QWORD)vol->freeClusters * vol->clusterSize;
 }
 
+/**
+ *  빈 클러스터를 찾아 사슬로 잇기
+ *
+ *  기능   : 1) FAT를 32섹터(16KB)씩 읽어 지난번에 멈춘 곳부터 필요한 만큼 모두 찾는다. 모자라면 아무것도 바꾸지 않는다.
+ *           2) 찾은 클러스터마다 다음 번호를 적고 마지막에는 끝 표시를 적는다. 역시 32섹터씩 모아 쓴다
+ *  입력   : vol (FAT_VOLUME*) - FAT 볼륨
+ *           count (DWORD) - 클러스터 수
+ *  출력   : outClusters (DWORD*) - 찾은 클러스터 번호들
+ *  반환   : BOOL - 성공하면 TRUE
+ *  콜스택 : 부트로더 → START → Main() → BootDevices() → DebugLog_Init() → VFS_WriteFile() → VFS_WriterOpen() → FATVFS_WriteBegin() → fat_alloc_chain()
+ *           또는 Win32 앱 → [gs_vWin32Exports] w32_CloseHandle() → VFS_WriteFile() → VFS_WriterOpen() → FATVFS_WriteBegin() → fat_alloc_chain()
+ *  호출하는 곳 : fat_alloc_cluster(), FATVFS_WriteBegin()
+ *  호출하는 함수 : AllocateMemory(), BlockDev_Read(), FreeMemory(), fat_eoc_val(), fat_flush_window()
+ */
 static BOOL fat_alloc_chain(FAT_VOLUME* vol, DWORD count, DWORD* outClusters)
 {
     if (!vol || count == 0 || !outClusters)
@@ -478,6 +716,7 @@ static BOOL fat_alloc_chain(FAT_VOLUME* vol, DWORD count, DWORD* outClusters)
                     if (cl < 2) continue;
                     if (pass == 0 && cl < hint) continue;
                     if (cl >= vol->totalClusters + 2) break;
+                    // [비트] FAT32는 아래 28비트만 본다
                     DWORD val = vol->isFAT32 ? ((*(const DWORD*)(secPtr + i * 4)) & 0x0FFFFFFFU)
                                              : (*(const WORD*)(secPtr + i * 2));
                     if (val == 0)
@@ -534,10 +773,12 @@ static BOOL fat_alloc_chain(FAT_VOLUME* vol, DWORD count, DWORD* outClusters)
         if (vol->isFAT32)
         {
             DWORD old = *(DWORD*)(secPtr + inSecIdx * 4);
+            // [비트] 위 4비트는 그대로 두고 아래 28비트만 바꾼다
             *(DWORD*)(secPtr + inSecIdx * 4) = (old & 0xF0000000U) | (nextVal & 0x0FFFFFFFU);
         }
         else
         {
+            // [비트] FAT16은 16비트를 모두 쓴다
             *(WORD*)(secPtr + inSecIdx * 2) = (WORD)(nextVal & 0xFFFFU);
         }
         dirty = TRUE;
@@ -560,6 +801,16 @@ static BOOL fat_alloc_chain(FAT_VOLUME* vol, DWORD count, DWORD* outClusters)
     return TRUE;
 }
 
+/**
+ *  빈 클러스터 하나 얻기
+ *
+ *  입력   : vol (FAT_VOLUME*) - FAT 볼륨
+ *  반환   : DWORD - 클러스터 번호, 없으면 0
+ *  콜스택 : Win32 앱 → [gs_vWin32Exports] w32_CreateDirectoryA() → VFS_CreateDir() → FATVFS_CreateDir() → fat_alloc_cluster()
+ *           또는 32비트 앱 → [gs_vWoW64WideSigs] h32_SHGetFolderPathA() → user_folder() → VFS_CreateDir() → FATVFS_CreateDir() → fat_alloc_cluster()
+ *  호출하는 곳 : fat_add_entry(), FATVFS_CreateDir()
+ *  호출하는 함수 : fat_alloc_chain()
+ */
 static DWORD fat_alloc_cluster(FAT_VOLUME* vol)
 {
     DWORD cl = 0;
@@ -568,6 +819,17 @@ static DWORD fat_alloc_cluster(FAT_VOLUME* vol)
     return 0;
 }
 
+/**
+ *  클러스터 사슬 돌려주기
+ *
+ *  입력   : vol (FAT_VOLUME*) - FAT 볼륨
+ *           firstCluster (DWORD) - 사슬의 첫 클러스터
+ *  반환   : 없음
+ *  콜스택 : Win32 앱 → [gs_vWin32Exports] w32_DeleteFileA() → VFS_DeleteFile() → FATVFS_DeleteFile() → fat_free_chain()
+ *           또는 부트로더 → START → Main() → BootDevices() → DebugLog_Init() → VFS_WriteFile() → VFS_WriterAbort() → FATVFS_WriteAbort() → fat_free_chain()
+ *  호출하는 곳 : FATVFS_DeleteFile(), fat_add_entry(), FATVFS_WriteAbort(), FATVFS_WriteCommit(), FATVFS_CreateDir(), FATVFS_DeleteDir()
+ *  호출하는 함수 : AllocateMemory(), fat_is_eoc(), fat_flush_window(), BlockDev_Read(), FreeMemory()
+ */
 static void fat_free_chain(FAT_VOLUME* vol, DWORD firstCluster)
 {
     vol->freeSeq++;
@@ -607,7 +869,9 @@ static void fat_free_chain(FAT_VOLUME* vol, DWORD firstCluster)
         if (vol->isFAT32)
         {
             DWORD old = *(DWORD*)(sec + inSecIdx * 4);
+            // [비트] 아래 28비트가 다음 클러스터 번호다
             nxt = old & 0x0FFFFFFFU;
+            // [비트] 위 4비트만 남기고 0(비어 있음)으로 만든다
             *(DWORD*)(sec + inSecIdx * 4) = (old & 0xF0000000U);
         }
         else
@@ -629,6 +893,18 @@ static void fat_free_chain(FAT_VOLUME* vol, DWORD firstCluster)
 // =============================================================================
 // Probe & Mount
 // =============================================================================
+/**
+ *  FAT 파티션인지 확인
+ *
+ *  입력   : dev (BLOCKDEV*) - 디스크
+ *           partStartLBA (QWORD) - 파티션의 첫 섹터
+ *  출력   : outIsFAT32 (BOOL*) - FAT32면 TRUE
+ *  반환   : BOOL - FAT16이나 FAT32면 TRUE
+ *  콜스택 : 부트로더 → START → Main() → BootDevices() → VFS_Initialize() → VFS_RescanAll() → FATVFS_Probe()
+ *           또는 Win32 앱 → [gs_vWin32Exports] w32_JG_GetVolumes() → VFS_RescanAll() → FATVFS_Probe()
+ *  호출하는 곳 : VFS_RescanAll()
+ *  호출하는 함수 : AllocateMemory(), BlockDev_Read(), memcmp(), FreeMemory()
+ */
 BOOL FATVFS_Probe(BLOCKDEV* dev, QWORD partStartLBA, BOOL* outIsFAT32)
 {
     BYTE* sec = (BYTE*)AllocateMemory(512);
@@ -661,6 +937,20 @@ BOOL FATVFS_Probe(BLOCKDEV* dev, QWORD partStartLBA, BOOL* outIsFAT32)
     return ok;
 }
 
+/**
+ *  FAT 볼륨 열기
+ *
+ *  기능   : 부트 섹터의 값으로 FAT, 뿌리 폴더, 데이터의 위치를 계산한다. 클러스터 수가 65525개 이상이면 FAT32다
+ *  입력   : dev (BLOCKDEV*) - 디스크
+ *           partStartLBA (QWORD) - 파티션의 첫 섹터
+ *           sectorCount (QWORD) - 파티션의 섹터 수
+ *  출력   : vol (FAT_VOLUME*) - 볼륨
+ *  반환   : BOOL - 성공하면 TRUE. FAT12(클러스터 4085개 미만)는 FALSE
+ *  콜스택 : 부트로더 → START → Main() → BootDevices() → VFS_Initialize() → VFS_RescanAll() → FATVFS_Mount()
+ *           또는 Win32 앱 → [gs_vWin32Exports] w32_JG_GetVolumes() → VFS_RescanAll() → FATVFS_Mount()
+ *  호출하는 곳 : VFS_RescanAll()
+ *  호출하는 함수 : memset(), AllocateMemory(), BlockDev_Read(), FreeMemory(), sprintf()
+ */
 BOOL FATVFS_Mount(FAT_VOLUME* vol, BLOCKDEV* dev, QWORD partStartLBA, QWORD sectorCount)
 {
     memset(vol, 0, sizeof(FAT_VOLUME));
@@ -730,8 +1020,21 @@ typedef struct
     DWORD lfnSlotIdx[FAT_MAX_LFN_SLOTS];
 } FAT_ITEM;
 
+/**
+ *  긴 이름 칸 하나의 13글자를 제자리에 넣기
+ *
+ *  입력   : lfn (const FAT_LFN_ENT*) - 긴 이름 칸
+ *           lfnWBuf (WORD*) - 모으는 중인 긴 이름
+ *           maxW (int) - lfnWBuf의 칸 수
+ *  출력   : lfnWBuf (WORD*) - 모으는 중인 긴 이름
+ *  반환   : 없음
+ *  콜스택 : Win32 앱 → [gs_vWin32Exports] w32_DeleteFileA() → VFS_DeleteFile() → FATVFS_DeleteFile() → fat_scan_dir() → fat_extract_lfn_part()
+ *           또는 부트로더 → START → Main() → … → VFS_WriteFile() → VFS_WriterClose() → FATVFS_WriteCommit() → fat_scan_dir() → fat_extract_lfn_part()
+ *  호출하는 곳 : fat_scan_dir()
+ */
 static void fat_extract_lfn_part(const FAT_LFN_ENT* lfn, WORD* lfnWBuf, int maxW)
 {
+    // [비트] 아래 6비트가 몇 번째 조각인지 나타낸다 (1부터)
     int seq = (lfn->ord & 0x3F) - 1;
     if (seq < 0 || seq * 13 >= maxW - 1)
         return;
@@ -753,6 +1056,21 @@ static void fat_extract_lfn_part(const FAT_LFN_ENT* lfn, WORD* lfnWBuf, int maxW
     }
 }
 
+/**
+ *  폴더의 항목을 차례로 보기 (이름 찾기나 목록 만들기)
+ *
+ *  입력   : vol (FAT_VOLUME*) - FAT 볼륨
+ *           dirCluster (DWORD) - 폴더의 첫 클러스터 (0 = FAT16의 뿌리 폴더)
+ *           findName (const char*) - 찾을 이름. NULL이면 목록을 만든다
+ *           maxEntries (int) - outEntries의 칸 수
+ *  출력   : foundItem (FAT_ITEM*) - 찾은 항목
+ *           outEntries (VFS_DIRENTRY*) - 파일 목록
+ *  반환   : int - 찾기: 있으면 1, 없으면 0. 목록: 파일 수. 실패하면 -1
+ *  콜스택 : Win32 앱 → [gs_vWin32Exports] w32_DeleteFileA() → VFS_DeleteFile() → FATVFS_DeleteFile() → fat_scan_dir()
+ *           또는 부트로더 → START → Main() → BootDevices() → DebugLog_Init() → VFS_WriteFile() → VFS_WriterClose() → FATVFS_WriteCommit() → fat_scan_dir()
+ *  호출하는 곳 : fat_resolve_path(), FATVFS_ListDir(), FATVFS_DeleteFile(), FATVFS_WriteCommit(), FATVFS_DeleteDir(), FATVFS_Rename()
+ *  호출하는 함수 : AllocateMemory(), memset(), fat_is_eoc(), fat_cluster_lba(), fat_get_entry(), fat_read_dir_sector(), DebugLog_Write(), FreeMemory(), fat_extract_lfn_part(), fat_utf16_to_utf8() 외 5개
+ */
 static int fat_scan_dir(FAT_VOLUME* vol, DWORD dirCluster,
                         const char* findName, FAT_ITEM* foundItem,
                         VFS_DIRENTRY* outEntries, int maxEntries)
@@ -833,6 +1151,7 @@ static int fat_scan_dir(FAT_VOLUME* vol, DWORD dirCluster,
             if (ent->attr == FAT_ATTR_LFN)
             {
                 const FAT_LFN_ENT* lfn = (const FAT_LFN_ENT*)ent;
+                // [비트] 비트 6이 1이면 긴 이름의 마지막 조각이고, 디스크에는 이 칸이 맨 먼저 나온다
                 if (lfn->ord & 0x40)
                 {
                     memset(lfnWBuf, 0, sizeof(lfnWBuf));
@@ -848,6 +1167,7 @@ static int fat_scan_dir(FAT_VOLUME* vol, DWORD dirCluster,
                 }
                 continue;
             }
+            // [비트] 볼륨 이름 칸은 파일이 아니므로 건너뛴다
             if (ent->attr & FAT_ATTR_VOLUME_ID)
             {
                 hasLFN = FALSE;
@@ -864,6 +1184,7 @@ static int fat_scan_dir(FAT_VOLUME* vol, DWORD dirCluster,
                 char sfn[11];
                 int k;
                 for (k = 0; k < 11; k++)
+                    // [비트] Windows는 이름(비트 3)이나 확장자(비트 4)가 모두 소문자였으면 이 비트에 적어 둔다
                     sfn[k] = (ent->name[k] >= 'A' && ent->name[k] <= 'Z' && (ent->ntRes & (k < 8 ? 0x08 : 0x10)))
                              ? (char)(ent->name[k] + 32) : ent->name[k];
                 fat_sfn_to_str(sfn, nm);
@@ -877,7 +1198,9 @@ static int fat_scan_dir(FAT_VOLUME* vol, DWORD dirCluster,
             if ((nm[0] == '.' && nm[1] == '\0') || (nm[0] == '.' && nm[1] == '.' && nm[2] == '\0'))
                 continue;
 
+            // [비트] 첫 클러스터 번호는 위 16비트와 아래 16비트로 나뉘어 있다
             DWORD fClus = ((DWORD)ent->fstClusHI << 16) | ent->fstClusLO;
+            // [비트] 폴더 표시 비트
             BOOL isDir = ((ent->attr & FAT_ATTR_DIRECTORY) != 0);
 
             if (findName)
@@ -891,6 +1214,7 @@ static int fat_scan_dir(FAT_VOLUME* vol, DWORD dirCluster,
                         foundItem->isDir = isDir;
                         foundItem->firstCluster = fClus;
                         foundItem->fileSize = ent->fileSize;
+                        // [비트] 위 16비트 = 날짜, 아래 16비트 = 시각
                         foundItem->writeTime = (DWORD)ent->wrtDate << 16 | ent->wrtTime;
                         foundItem->sfnSectorLBA = lba;
                         foundItem->sfnSlotIdx = s;
@@ -908,6 +1232,7 @@ static int fat_scan_dir(FAT_VOLUME* vol, DWORD dirCluster,
                 memcpy(outEntries[count].name, nm, strlen(nm) + 1);
                 outEntries[count].isDir = isDir;
                 outEntries[count].size = isDir ? 0 : ent->fileSize;
+                // [비트] 위 16비트 = 날짜, 아래 16비트 = 시각
                 outEntries[count].mtime = VFS_FromDosTime((DWORD)ent->wrtDate << 16 | ent->wrtTime);
                 count++;
                 if (count >= maxEntries)
@@ -928,6 +1253,18 @@ static int fat_scan_dir(FAT_VOLUME* vol, DWORD dirCluster,
     return count;
 }
 
+/**
+ *  경로의 파일이나 폴더 찾기
+ *
+ *  입력   : vol (FAT_VOLUME*) - FAT 볼륨
+ *           relPath (const char*) - 드라이브 글자를 뺀 경로
+ *  출력   : outItem (FAT_ITEM*) - 찾은 항목
+ *  반환   : BOOL - 있으면 TRUE
+ *  콜스택 : 부트로더 → START → Main() → BootDevices() → DebugLog_Init() → VFS_GetFileSectorMap() → FATVFS_GetFileSectorMap() → fat_resolve_path()
+ *           또는 Win32 앱 → [gs_vWin32Exports] w32_CreateFileA() → VFS_ReadFileAt() → FATVFS_ReadFileAt() → fat_resolve_path()
+ *  호출하는 곳 : fat_split_parent(), FATVFS_ListDir(), FATVFS_ReadFileAt(), FATVFS_UpdateBegin(), FATVFS_CreateDir(), FATVFS_Stat(), FATVFS_GetFileSectorMap()
+ *  호출하는 함수 : memset(), fat_scan_dir()
+ */
 static BOOL fat_resolve_path(FAT_VOLUME* vol, const char* relPath, FAT_ITEM* outItem)
 {
     memset(outItem, 0, sizeof(*outItem));
@@ -960,6 +1297,19 @@ static BOOL fat_resolve_path(FAT_VOLUME* vol, const char* relPath, FAT_ITEM* out
     return TRUE;
 }
 
+/**
+ *  경로를 위 폴더와 마지막 이름으로 나누기
+ *
+ *  입력   : vol (FAT_VOLUME*) - FAT 볼륨
+ *           relPath (const char*) - 드라이브 글자를 뺀 경로
+ *  출력   : outParentCluster (DWORD*) - 위 폴더의 첫 클러스터
+ *           outLeaf (char*) - 마지막 이름
+ *  반환   : BOOL - 위 폴더가 있으면 TRUE
+ *  콜스택 : Win32 앱 → [gs_vWin32Exports] w32_DeleteFileA() → VFS_DeleteFile() → FATVFS_DeleteFile() → fat_split_parent()
+ *           또는 부트로더 → START → Main() → BootDevices() → DebugLog_Init() → VFS_WriteFile() → VFS_WriterClose() → FATVFS_WriteCommit() → fat_split_parent()
+ *  호출하는 곳 : FATVFS_DeleteFile(), FATVFS_WriteCommit(), FATVFS_CreateDir(), FATVFS_DeleteDir(), FATVFS_Rename()
+ *  호출하는 함수 : memcpy(), fat_resolve_path()
+ */
 static BOOL fat_split_parent(FAT_VOLUME* vol, const char* relPath, DWORD* outParentCluster, char* outLeaf)
 {
     char clean[VFS_MAX_PATH];
@@ -996,6 +1346,19 @@ static BOOL fat_split_parent(FAT_VOLUME* vol, const char* relPath, DWORD* outPar
     return TRUE;
 }
 
+/**
+ *  폴더 안의 파일 목록 읽기
+ *
+ *  입력   : vol (FAT_VOLUME*) - FAT 볼륨
+ *           relPath (const char*) - 드라이브 글자를 뺀 경로
+ *           maxEntries (int) - entries의 칸 수
+ *  출력   : entries (VFS_DIRENTRY*) - 파일 목록
+ *  반환   : int - 파일 수, 실패하면 -1
+ *  콜스택 : Win32 앱 → [gs_vWin32Exports] w32_JG_ListDir() → VFS_ListDir() → FATVFS_ListDir()
+ *           또는 부트로더 → START → Main() → StartConsoleShell() → ExecuteCommand() → [gs_vstCommandTable] VfsListDirCmd() → VFS_ListDirAll() → VFS_ListDir() → FATVFS_ListDir()
+ *  호출하는 곳 : VFS_ListDir()
+ *  호출하는 함수 : fat_resolve_path(), fat_scan_dir()
+ */
 int FATVFS_ListDir(FAT_VOLUME* vol, const char* relPath, VFS_DIRENTRY* entries, int maxEntries)
 {
     FAT_ITEM dir;
@@ -1005,6 +1368,22 @@ int FATVFS_ListDir(FAT_VOLUME* vol, const char* relPath, VFS_DIRENTRY* entries, 
     return fat_scan_dir(vol, dir.firstCluster, NULL, NULL, entries, maxEntries);
 }
 
+/**
+ *  파일의 중간부터 읽기
+ *
+ *  기능   : 이어진 클러스터는 한 번에 읽는다. 지난번에 읽은 곳을 기억해 두어 이어 읽을 때 사슬을 처음부터 따라가지 않는다
+ *  입력   : vol (FAT_VOLUME*) - FAT 볼륨
+ *           relPath (const char*) - 드라이브 글자를 뺀 경로
+ *           offset (QWORD) - 시작 위치
+ *           maxLen (QWORD) - 읽을 바이트 수
+ *  출력   : buf (void*) - 읽은 데이터
+ *           outRead (QWORD*) - 실제로 읽은 바이트 수
+ *  반환   : BOOL - 성공하면 TRUE
+ *  콜스택 : Win32 앱 → [gs_vWin32Exports] w32_CreateFileA() → VFS_ReadFileAt() → FATVFS_ReadFileAt()
+ *           또는 32비트 앱 → [gs_vWoW64ApiSigs] h32_GetFileVersionInfoSizeA() → ver_load() → VFS_ReadFileAt() → FATVFS_ReadFileAt()
+ *  호출하는 곳 : FATVFS_ReadFile(), VFS_ReadFileAt(), VFS_UpdaterWriteAt()
+ *  호출하는 함수 : fat_resolve_path(), AllocateMemory(), FreeMemory(), fat_is_eoc(), BlockDev_Read(), fat_cluster_lba(), memcpy()
+ */
 BOOL FATVFS_ReadFileAt(FAT_VOLUME* vol, const char* relPath, QWORD offset, void* buf, QWORD maxLen, QWORD* outRead)
 {
     if (outRead) *outRead = 0;
@@ -1061,6 +1440,7 @@ BOOL FATVFS_ReadFileAt(FAT_VOLUME* vol, const char* relPath, QWORD offset, void*
             }
             cachedFatSec = secOff;
         }
+        // [비트] FAT32는 아래 28비트가 다음 클러스터 번호다
         cur = vol->isFAT32 ? ((*(const DWORD*)(fatSec + inSecIdx * 4)) & 0x0FFFFFFFU)
                            : (DWORD)(*(const WORD*)(fatSec + inSecIdx * 2));
         skipClusters--;
@@ -1099,6 +1479,7 @@ BOOL FATVFS_ReadFileAt(FAT_VOLUME* vol, const char* relPath, QWORD offset, void*
                 }
                 cachedFatSec = secOff;
             }
+            // [비트] FAT32는 아래 28비트가 다음 클러스터 번호다
             cur = vol->isFAT32 ? ((*(const DWORD*)(fatSec + inSecIdx * 4)) & 0x0FFFFFFFU)
                                : (DWORD)(*(const WORD*)(fatSec + inSecIdx * 2));
         }
@@ -1133,6 +1514,7 @@ BOOL FATVFS_ReadFileAt(FAT_VOLUME* vol, const char* relPath, QWORD offset, void*
                 }
                 cachedFatSec = secOff;
             }
+            // [비트] FAT32는 아래 28비트가 다음 클러스터 번호다
             cur = vol->isFAT32 ? ((*(const DWORD*)(fatSec + inSecIdx * 4)) & 0x0FFFFFFFU)
                                : (DWORD)(*(const WORD*)(fatSec + inSecIdx * 2));
         }
@@ -1162,12 +1544,35 @@ BOOL FATVFS_ReadFileAt(FAT_VOLUME* vol, const char* relPath, QWORD offset, void*
     return (remaining == 0);
 }
 
+/**
+ *  파일을 처음부터 읽기
+ *
+ *  입력   : vol (FAT_VOLUME*) - FAT 볼륨
+ *           relPath (const char*) - 드라이브 글자를 뺀 경로
+ *           maxLen (QWORD) - buf의 크기
+ *  출력   : buf (void*) - 읽은 데이터
+ *           outRead (QWORD*) - 실제로 읽은 바이트 수
+ *  반환   : BOOL - 성공하면 TRUE
+ *  콜스택 : 지금은 커널 안에서 호출하는 곳이 없다
+ *  호출하는 함수 : FATVFS_ReadFileAt()
+ */
 BOOL FATVFS_ReadFile(FAT_VOLUME* vol, const char* relPath, void* buf, QWORD maxLen, QWORD* outRead)
 {
     return FATVFS_ReadFileAt(vol, relPath, 0, buf, maxLen, outRead);
 }
 
-// Clear the slots of an entry (SFN and all of its LFN slots, which can lie in earlier sectors)
+/**
+ *  폴더에서 항목 지우기
+ *
+ *  기능   : 짧은 이름 칸과 딸린 긴 이름 칸의 첫 바이트를 모두 0xE5(지워짐)로 바꾼다
+ *  입력   : vol (FAT_VOLUME*) - FAT 볼륨
+ *           item (const FAT_ITEM*) - 폴더에서 찾은 항목
+ *  반환   : BOOL - 성공하면 TRUE
+ *  콜스택 : Win32 앱 → [gs_vWin32Exports] w32_DeleteFileA() → VFS_DeleteFile() → FATVFS_DeleteFile() → fat_remove_entry()
+ *           또는 32비트 앱 → [gs_vWoW64WideSigs] h32_JG_GpuOpen() → AMD_SI_App_Open() → app_start() → AMD_SI_3D_Flag() → VFS_DeleteFile() → FATVFS_DeleteFile() → fat_remove_entry()
+ *  호출하는 곳 : FATVFS_DeleteFile(), FATVFS_DeleteDir(), FATVFS_Rename()
+ *  호출하는 함수 : AllocateMemory(), fat_dev_write(), BlockDev_Read(), FreeMemory()
+ */
 static BOOL fat_remove_entry(FAT_VOLUME* vol, const FAT_ITEM* item)
 {
     BYTE* sec = (BYTE*)AllocateMemory(vol->bytesPerSector);
@@ -1194,6 +1599,17 @@ static BOOL fat_remove_entry(FAT_VOLUME* vol, const FAT_ITEM* item)
     return ok;
 }
 
+/**
+ *  파일 지우기
+ *
+ *  입력   : vol (FAT_VOLUME*) - FAT 볼륨
+ *           relPath (const char*) - 드라이브 글자를 뺀 경로
+ *  반환   : BOOL - 성공하면 TRUE
+ *  콜스택 : Win32 앱 → [gs_vWin32Exports] w32_DeleteFileA() → VFS_DeleteFile() → FATVFS_DeleteFile()
+ *           또는 32비트 앱 → [gs_vWoW64WideSigs] h32_JG_GpuOpen() → AMD_SI_App_Open() → app_start() → AMD_SI_3D_Flag() → VFS_DeleteFile() → FATVFS_DeleteFile()
+ *  호출하는 곳 : VFS_DeleteFile()
+ *  호출하는 함수 : fat_split_parent(), fat_scan_dir(), fat_remove_entry(), fat_free_chain()
+ */
 BOOL FATVFS_DeleteFile(FAT_VOLUME* vol, const char* relPath)
 {
     DWORD parentClus = 0;
@@ -1213,9 +1629,20 @@ BOOL FATVFS_DeleteFile(FAT_VOLUME* vol, const char* relPath)
     return TRUE;
 }
 
-// A free slot that starts with 0x00 ends the directory. If a new entry does not fit in front of the end of
-// this sector and goes to a later one, the rest of this sector has to become deleted slots (0xE5).
-// Otherwise the new entry lies behind the end and never shows up.
+/**
+ *  폴더의 끝 표시를 뒤로 옮기기
+ *
+ *  기능   : 첫 바이트가 0x00인 칸은 폴더의 끝을 뜻한다. 새 항목을 뒤 섹터에 넣으려면 이 섹터의 남은 칸을 0xE5(지워짐)로 바꾸어야 새 항목이 보인다
+ *  입력   : vol (FAT_VOLUME*) - FAT 볼륨
+ *           lba (QWORD) - 디스크의 섹터 번호
+ *           sec (BYTE*) - 섹터 내용
+ *  출력   : sec (BYTE*) - 섹터 내용
+ *  반환   : BOOL - 성공하면 TRUE
+ *  콜스택 : Win32 앱 → [gs_vWin32Exports] w32_CreateDirectoryA() → VFS_CreateDir() → FATVFS_CreateDir() → fat_add_entry() → fat_move_dir_end()
+ *           또는 부트로더 → START → Main() → … → VFS_WriteFile() → VFS_WriterClose() → FATVFS_WriteCommit() → fat_add_entry() → fat_move_dir_end()
+ *  호출하는 곳 : fat_add_entry()
+ *  호출하는 함수 : fat_dev_write()
+ */
 static BOOL fat_move_dir_end(FAT_VOLUME* vol, QWORD lba, BYTE* sec)
 {
     BOOL changed = FALSE;
@@ -1238,6 +1665,18 @@ typedef struct
     int   guard;
 } FAT_DIR_ITER;
 
+/**
+ *  폴더의 섹터를 차례로 볼 준비
+ *
+ *  입력   : vol (const FAT_VOLUME*) - FAT 볼륨
+ *           dirCluster (DWORD) - 폴더의 첫 클러스터 (0 = FAT16의 뿌리 폴더)
+ *  출력   : it (FAT_DIR_ITER*) - 지금 위치
+ *  반환   : 없음
+ *  콜스택 : Win32 앱 → [gs_vWin32Exports] w32_CreateDirectoryA() → VFS_CreateDir() → FATVFS_CreateDir() → fat_add_entry() → fat_dir_begin()
+ *           또는 부트로더 → START → Main() → … → VFS_WriteFile() → VFS_WriterClose() → FATVFS_WriteCommit() → fat_add_entry() → fat_dir_begin()
+ *  호출하는 곳 : fat_unique_sfn(), fat_add_entry()
+ *  호출하는 함수 : memset()
+ */
 static void fat_dir_begin(const FAT_VOLUME* vol, DWORD dirCluster, FAT_DIR_ITER* it)
 {
     memset(it, 0, sizeof(*it));
@@ -1245,7 +1684,18 @@ static void fat_dir_begin(const FAT_VOLUME* vol, DWORD dirCluster, FAT_DIR_ITER*
     it->cluster = it->lastCluster = dirCluster;
 }
 
-// LBA of the next directory sector, 0 at the end
+/**
+ *  폴더의 다음 섹터
+ *
+ *  입력   : vol (const FAT_VOLUME*) - FAT 볼륨
+ *           it (FAT_DIR_ITER*) - 지금 위치
+ *  출력   : it (FAT_DIR_ITER*) - 지금 위치
+ *  반환   : QWORD - 디스크의 섹터 번호, 끝이면 0
+ *  콜스택 : Win32 앱 → [gs_vWin32Exports] w32_CreateDirectoryA() → VFS_CreateDir() → FATVFS_CreateDir() → fat_add_entry() → fat_dir_next()
+ *           또는 부트로더 → START → Main() → … → VFS_WriteFile() → VFS_WriterClose() → FATVFS_WriteCommit() → fat_add_entry() → fat_dir_next()
+ *  호출하는 곳 : fat_unique_sfn(), fat_add_entry()
+ *  호출하는 함수 : fat_is_eoc(), fat_cluster_lba(), fat_get_entry()
+ */
 static QWORD fat_dir_next(const FAT_VOLUME* vol, FAT_DIR_ITER* it)
 {
     if (it->guard >= FAT_MAX_DIR_SECTORS) return 0;
@@ -1267,6 +1717,15 @@ static QWORD fat_dir_next(const FAT_VOLUME* vol, FAT_DIR_ITER* it)
     return lba;
 }
 
+/**
+ *  16진수 글자를 값으로
+ *
+ *  입력   : c (char) - 글자 (0~9, A~F)
+ *  반환   : int - 0~15, 아니면 -1
+ *  콜스택 : Win32 앱 → [gs_vWin32Exports] w32_CreateDirectoryA() → VFS_CreateDir() → FATVFS_CreateDir() → fat_add_entry() → fat_unique_sfn() → fat_hex_value()
+ *           또는 부트로더 → START → Main() → … → VFS_WriterClose() → FATVFS_WriteCommit() → fat_add_entry() → fat_unique_sfn() → fat_hex_value()
+ *  호출하는 곳 : fat_unique_sfn()
+ */
 static int fat_hex_value(char c)
 {
     if (c >= '0' && c <= '9') return c - '0';
@@ -1274,6 +1733,19 @@ static int fat_hex_value(char c)
     return -1;
 }
 
+/**
+ *  짧은 이름 뒤에 "~"와 16진수 붙이기
+ *
+ *  입력   : sfn (char[11]) - 짧은 이름
+ *           p (int) - "~"를 넣을 자리
+ *           value (DWORD) - 붙일 값
+ *           digits (int) - 16진수의 자릿수
+ *  출력   : sfn (char[11]) - 짧은 이름
+ *  반환   : 없음
+ *  콜스택 : Win32 앱 → [gs_vWin32Exports] w32_CreateDirectoryA() → VFS_CreateDir() → FATVFS_CreateDir() → fat_add_entry() → fat_unique_sfn() → fat_put_tail()
+ *           또는 부트로더 → START → Main() → … → VFS_WriterClose() → FATVFS_WriteCommit() → fat_add_entry() → fat_unique_sfn() → fat_put_tail()
+ *  호출하는 곳 : fat_unique_sfn()
+ */
 static void fat_put_tail(char sfn[11], int p, DWORD value, int digits)
 {
     static const char hex[] = "0123456789ABCDEF";
@@ -1281,10 +1753,26 @@ static void fat_put_tail(char sfn[11], int p, DWORD value, int digits)
     for (i = p; i < 8; i++) sfn[i] = ' ';
     sfn[p] = '~';
     for (i = 0; i < digits; i++)
+        // [비트] 맨 위 자리부터 4비트씩 꺼내 한 글자로 만든다
         sfn[p + 1 + i] = hex[(value >> ((digits - 1 - i) * 4)) & 0x0F];
 }
 
-// Two entries of a directory must not have the same 8.3 name, so pick a tail (~XX, then ~XXXX) that is free.
+/**
+ *  폴더 안에서 겹치지 않는 짧은 이름 정하기
+ *
+ *  기능   : 같은 짧은 이름이 두 개 있으면 안 되므로 "~XX", 모자라면 "~XXXX"에서 빈 번호를 고른다
+ *  입력   : vol (FAT_VOLUME*) - FAT 볼륨
+ *           parentClus (DWORD) - 위 폴더의 첫 클러스터 (0 = FAT16의 뿌리 폴더)
+ *           sfn (char[11]) - 짧은 이름
+ *           needsLFN (BOOL*) - 이름이 바뀌었으면 TRUE로 바뀐다
+ *  출력   : sfn (char[11]) - 짧은 이름
+ *           needsLFN (BOOL*) - 이름이 바뀌었으면 TRUE로 바뀐다
+ *  반환   : BOOL - 정했으면 TRUE
+ *  콜스택 : Win32 앱 → [gs_vWin32Exports] w32_CreateDirectoryA() → VFS_CreateDir() → FATVFS_CreateDir() → fat_add_entry() → fat_unique_sfn()
+ *           또는 부트로더 → START → Main() → … → VFS_WriteFile() → VFS_WriterClose() → FATVFS_WriteCommit() → fat_add_entry() → fat_unique_sfn()
+ *  호출하는 곳 : fat_add_entry()
+ *  호출하는 함수 : memcpy(), AllocateMemory(), memset(), fat_dir_begin(), fat_dir_next(), fat_read_dir_sector(), memcmp(), fat_hex_value(), fat_put_tail(), FreeMemory()
+ */
 static BOOL fat_unique_sfn(FAT_VOLUME* vol, DWORD parentClus, char sfn[11], BOOL* needsLFN)
 {
     int digits;
@@ -1334,9 +1822,11 @@ static BOOL fat_unique_sfn(FAT_VOLUME* vol, DWORD parentClus, char sfn[11], BOOL
                     {
                         int h = fat_hex_value(ent->name[p + 1 + i]);
                         if (h < 0) break;
+                        // [비트] 16진수 한 글자를 4비트로 이어 붙인다
                         v = (v << 4) | (DWORD)h;
                     }
                     if (i < digits || (p + 1 + digits < 8 && ent->name[p + 1 + digits] != ' ')) continue;
+                    // [비트] 쓰고 있는 번호의 비트를 1로 한다
                     used[v >> 3] |= (BYTE)(1U << (v & 7));
                 }
             }
@@ -1346,6 +1836,7 @@ static BOOL fat_unique_sfn(FAT_VOLUME* vol, DWORD parentClus, char sfn[11], BOOL
             DWORD limit = (digits == 2) ? 0x100 : 0x10000, v;
             for (v = 0; v < limit; v++)
             {
+                // [비트] 비트가 1이면 이미 쓰는 번호다
                 if (used[v >> 3] & (1U << (v & 7))) continue;
                 fat_put_tail(sfn, p, v, digits);
                 *needsLFN = TRUE;
@@ -1359,7 +1850,22 @@ static BOOL fat_unique_sfn(FAT_VOLUME* vol, DWORD parentClus, char sfn[11], BOOL
     return result;
 }
 
-// Add an entry (LFN slots and SFN) for `leaf` to a directory
+/**
+ *  폴더에 항목 넣기 (긴 이름 칸들과 짧은 이름 칸)
+ *
+ *  기능   : 이어진 빈 칸을 찾고, 없으면 폴더에 클러스터를 하나 더 붙인다
+ *  입력   : vol (FAT_VOLUME*) - FAT 볼륨
+ *           parentClus (DWORD) - 위 폴더의 첫 클러스터 (0 = FAT16의 뿌리 폴더)
+ *           leaf (const char*) - 마지막 이름
+ *           attr (BYTE) - 파일 속성
+ *           firstClus (DWORD) - 데이터의 첫 클러스터
+ *           fileSize (DWORD) - 파일 크기
+ *  반환   : BOOL - 성공하면 TRUE
+ *  콜스택 : Win32 앱 → [gs_vWin32Exports] w32_CreateDirectoryA() → VFS_CreateDir() → FATVFS_CreateDir() → fat_add_entry()
+ *           또는 부트로더 → START → Main() → BootDevices() → DebugLog_Init() → VFS_WriteFile() → VFS_WriterClose() → FATVFS_WriteCommit() → fat_add_entry()
+ *  호출하는 곳 : FATVFS_WriteCommit(), FATVFS_CreateDir(), FATVFS_Rename()
+ *  호출하는 함수 : fat_make_sfn(), fat_unique_sfn(), fat_utf8_to_utf16(), memset(), fat_lfn_checksum(), memcpy(), VFS_ToDosTime(), VFS_Now(), AllocateMemory(), fat_dir_begin() 외 9개
+ */
 static BOOL fat_add_entry(FAT_VOLUME* vol, DWORD parentClus, const char* leaf, BYTE attr,
                           DWORD firstClus, DWORD fileSize)
 {
@@ -1384,6 +1890,7 @@ static BOOL fat_add_entry(FAT_VOLUME* vol, DWORD parentClus, const char* leaf, B
     {
         int seq = lfnCount - i; // descending order: N|0x40, N-1, ..., 1
         FAT_LFN_ENT* lfn = (FAT_LFN_ENT*)(entBuf + i * 32);
+        // [비트] 조각 번호. 맨 처음 적는 칸(마지막 조각)에는 비트 6을 켠다
         lfn->ord = (BYTE)(seq | ((i == 0) ? 0x40 : 0));
         lfn->attr = FAT_ATTR_LFN;
         lfn->type = 0;
@@ -1408,10 +1915,13 @@ static BOOL fat_add_entry(FAT_VOLUME* vol, DWORD parentClus, const char* leaf, B
     FAT_DIR_ENT* de = (FAT_DIR_ENT*)(entBuf + lfnCount * 32);
     memcpy(de->name, sfn, 11);
     de->attr = attr;
+    // [비트] 첫 클러스터 번호의 위 16비트
     de->fstClusHI = (WORD)(firstClus >> 16);
+    // [비트] 첫 클러스터 번호의 아래 16비트
     de->fstClusLO = (WORD)(firstClus & 0xFFFF);
     de->fileSize = fileSize;
     DWORD now = VFS_ToDosTime(VFS_Now());
+    // [비트] 위 16비트가 날짜다
     de->crtDate = de->wrtDate = de->lstAccDate = (WORD)(now >> 16);
     de->crtTime = de->wrtTime = (WORD)now;
 
@@ -1487,6 +1997,19 @@ static BOOL fat_add_entry(FAT_VOLUME* vol, DWORD parentClus, const char* leaf, B
 // Writing: reserve clusters, write the data in pieces, then publish the file in its directory.
 // An existing file stays untouched until the new data is completely on the disk.
 // =============================================================================
+/**
+ *  파일을 나누어 쓰기 시작 (클러스터 예약)
+ *
+ *  기능   : FAT의 파일은 4GB보다 1바이트 작은 크기까지만 된다
+ *  입력   : vol (FAT_VOLUME*) - FAT 볼륨
+ *           len (QWORD) - 파일 크기
+ *           job (VFS_WRITE_JOB*) - 쓰는 중인 파일의 상태
+ *  반환   : BOOL - 성공하면 TRUE
+ *  콜스택 : 부트로더 → START → Main() → BootDevices() → DebugLog_Init() → VFS_WriteFile() → VFS_WriterOpen() → FATVFS_WriteBegin()
+ *           또는 Win32 앱 → [gs_vWin32Exports] w32_CloseHandle() → VFS_WriteFile() → VFS_WriterOpen() → FATVFS_WriteBegin()
+ *  호출하는 곳 : FATVFS_WriteFile(), VFS_WriterOpen()
+ *  호출하는 함수 : memset(), AllocateMemory(), fat_alloc_chain(), FreeMemory()
+ */
 BOOL FATVFS_WriteBegin(FAT_VOLUME* vol, QWORD len, VFS_WRITE_JOB* job)
 {
     memset(job, 0, sizeof(*job));
@@ -1511,7 +2034,18 @@ BOOL FATVFS_WriteBegin(FAT_VOLUME* vol, QWORD len, VFS_WRITE_JOB* job)
     return TRUE;
 }
 
-// Fill the job with the clusters of an existing file, to write into it. Kept from the last call if nothing changed.
+/**
+ *  이미 있는 파일의 중간에 쓸 준비
+ *
+ *  기능   : 클러스터 목록을 만들어 두고, 그 사이에 아무것도 지워지지 않았으면 다시 쓴다
+ *  입력   : vol (FAT_VOLUME*) - FAT 볼륨
+ *           relPath (const char*) - 드라이브 글자를 뺀 경로
+ *           job (VFS_WRITE_JOB*) - 쓰는 중인 파일의 상태
+ *  반환   : BOOL - 성공하면 TRUE
+ *  콜스택 : Win32 앱 → [gs_vWin32Exports] w32_WriteFile() → VFS_UpdaterWriteAt() → vfs_updater_begin() → FATVFS_UpdateBegin()
+ *  호출하는 곳 : vfs_updater_begin()
+ *  호출하는 함수 : fat_resolve_path(), FreeMemory(), memset(), AllocateMemory(), fat_is_eoc(), BlockDev_Read()
+ */
 BOOL FATVFS_UpdateBegin(FAT_VOLUME* vol, const char* relPath, VFS_WRITE_JOB* job)
 {
     FAT_ITEM item;
@@ -1544,6 +2078,7 @@ BOOL FATVFS_UpdateBegin(FAT_VOLUME* vol, const char* relPath, VFS_WRITE_JOB* job
             if (!BlockDev_Read(vol->dev, vol->partStartLBA + vol->fatStartLBA + sec, winCount, win)) { ok = FALSE; break; }
         }
         const BYTE* at = win + (QWORD)(sec - winFirst) * vol->bytesPerSector + (cur % perSec) * entSize;
+        // [비트] FAT32는 아래 28비트가 다음 클러스터 번호다
         cur = vol->isFAT32 ? (*(const DWORD*)at & 0x0FFFFFFFU) : (DWORD)*(const WORD*)at;
     }
     if (win) FreeMemory(win);
@@ -1559,6 +2094,20 @@ BOOL FATVFS_UpdateBegin(FAT_VOLUME* vol, const char* relPath, VFS_WRITE_JOB* job
     return TRUE;
 }
 
+/**
+ *  파일의 한 조각 쓰기
+ *
+ *  입력   : vol (FAT_VOLUME*) - FAT 볼륨
+ *           job (const VFS_WRITE_JOB*) - 쓰는 중인 파일의 상태
+ *           offset (QWORD) - 파일 안의 위치 (512의 배수)
+ *           buf (const void*) - 쓸 데이터
+ *           len (DWORD) - 바이트 수
+ *  반환   : BOOL - 성공하면 TRUE
+ *  콜스택 : 부트로더 → START → Main() → BootDevices() → DebugLog_Init() → VFS_WriteFile() → VFS_WriterWrite() → FATVFS_WriteChunk()
+ *           또는 Win32 앱 → [gs_vWin32Exports] w32_WriteFile() → VFS_UpdaterWriteAt() → vfs_updater_chunk() → FATVFS_WriteChunk()
+ *  호출하는 곳 : FATVFS_WriteFile(), VFS_WriterWrite(), vfs_updater_chunk()
+ *  호출하는 함수 : AllocateMemory(), memcpy(), memset(), fat_dev_write(), fat_cluster_lba(), FreeMemory()
+ */
 BOOL FATVFS_WriteChunk(FAT_VOLUME* vol, const VFS_WRITE_JOB* job, QWORD offset, const void* buf, DWORD len)
 {
     if (offset % vol->bytesPerSector || offset + len > job->len)
@@ -1595,6 +2144,17 @@ BOOL FATVFS_WriteChunk(FAT_VOLUME* vol, const VFS_WRITE_JOB* job, QWORD offset, 
     return ok;
 }
 
+/**
+ *  쓰기를 그만두고 예약한 클러스터 돌려주기
+ *
+ *  입력   : vol (FAT_VOLUME*) - FAT 볼륨
+ *           job (VFS_WRITE_JOB*) - 쓰는 중인 파일의 상태
+ *  반환   : 없음
+ *  콜스택 : 부트로더 → START → Main() → BootDevices() → DebugLog_Init() → VFS_WriteFile() → VFS_WriterAbort() → FATVFS_WriteAbort()
+ *           또는 Win32 앱 → [gs_vWin32Exports] w32_CloseHandle() → VFS_WriteFile() → VFS_WriterAbort() → FATVFS_WriteAbort()
+ *  호출하는 곳 : FATVFS_WriteFile(), VFS_WriterAbort()
+ *  호출하는 함수 : fat_free_chain(), FreeMemory()
+ */
 void FATVFS_WriteAbort(FAT_VOLUME* vol, VFS_WRITE_JOB* job)
 {
     if (job->map)
@@ -1606,6 +2166,19 @@ void FATVFS_WriteAbort(FAT_VOLUME* vol, VFS_WRITE_JOB* job)
     job->count = 0;
 }
 
+/**
+ *  다 쓴 파일을 폴더에 등록하기
+ *
+ *  기능   : 같은 이름의 파일이 있으면 그 칸의 첫 클러스터와 크기를 바꾸고 예전 사슬을 돌려준다
+ *  입력   : vol (FAT_VOLUME*) - FAT 볼륨
+ *           relPath (const char*) - 드라이브 글자를 뺀 경로
+ *           job (VFS_WRITE_JOB*) - 쓰는 중인 파일의 상태
+ *  반환   : BOOL - 성공하면 TRUE
+ *  콜스택 : 부트로더 → START → Main() → BootDevices() → DebugLog_Init() → VFS_WriteFile() → VFS_WriterClose() → FATVFS_WriteCommit()
+ *           또는 Win32 앱 → [gs_vWin32Exports] w32_CloseHandle() → VFS_WriteFile() → VFS_WriterClose() → FATVFS_WriteCommit()
+ *  호출하는 곳 : FATVFS_WriteFile(), VFS_WriterClose()
+ *  호출하는 함수 : fat_split_parent(), fat_scan_dir(), AllocateMemory(), BlockDev_Read(), VFS_ToDosTime(), VFS_Now(), fat_dev_write(), FreeMemory(), fat_free_chain(), fat_add_entry()
+ */
 BOOL FATVFS_WriteCommit(FAT_VOLUME* vol, const char* relPath, VFS_WRITE_JOB* job)
 {
     DWORD parentClus = 0;
@@ -1626,10 +2199,13 @@ BOOL FATVFS_WriteCommit(FAT_VOLUME* vol, const char* relPath, VFS_WRITE_JOB* job
         if (BlockDev_Read(vol->dev, existing.sfnSectorLBA, 1, sec))
         {
             FAT_DIR_ENT* de = (FAT_DIR_ENT*)(sec + existing.sfnSlotIdx * 32);
+            // [비트] 첫 클러스터 번호의 위 16비트
             de->fstClusHI = (WORD)(firstClus >> 16);
+            // [비트] 첫 클러스터 번호의 아래 16비트
             de->fstClusLO = (WORD)(firstClus & 0xFFFF);
             de->fileSize = (DWORD)job->len;
             DWORD now = VFS_ToDosTime(VFS_Now());
+            // [비트] 위 16비트가 날짜다
             de->wrtDate = de->lstAccDate = (WORD)(now >> 16);
             de->wrtTime = (WORD)now;
             ok = fat_dev_write(vol, existing.sfnSectorLBA, 1, sec);
@@ -1648,6 +2224,17 @@ BOOL FATVFS_WriteCommit(FAT_VOLUME* vol, const char* relPath, VFS_WRITE_JOB* job
     return TRUE;
 }
 
+/**
+ *  파일 전체를 한 번에 쓰기
+ *
+ *  입력   : vol (FAT_VOLUME*) - FAT 볼륨
+ *           relPath (const char*) - 드라이브 글자를 뺀 경로
+ *           buf (const void*) - 파일 내용
+ *           len (QWORD) - 바이트 수
+ *  반환   : BOOL - 성공하면 TRUE
+ *  콜스택 : 지금은 커널 안에서 호출하는 곳이 없다
+ *  호출하는 함수 : FATVFS_WriteBegin(), FATVFS_WriteChunk(), FATVFS_WriteCommit(), FATVFS_WriteAbort()
+ */
 BOOL FATVFS_WriteFile(FAT_VOLUME* vol, const char* relPath, const void* buf, QWORD len)
 {
     VFS_WRITE_JOB job;
@@ -1660,6 +2247,17 @@ BOOL FATVFS_WriteFile(FAT_VOLUME* vol, const char* relPath, const void* buf, QWO
     return FALSE;
 }
 
+/**
+ *  폴더 만들기 ("."과 ".." 칸 포함)
+ *
+ *  입력   : vol (FAT_VOLUME*) - FAT 볼륨
+ *           relPath (const char*) - 드라이브 글자를 뺀 경로
+ *  반환   : BOOL - 만들었거나 이미 있으면 TRUE
+ *  콜스택 : Win32 앱 → [gs_vWin32Exports] w32_CreateDirectoryA() → VFS_CreateDir() → FATVFS_CreateDir()
+ *           또는 32비트 앱 → [gs_vWoW64WideSigs] h32_SHGetFolderPathA() → user_folder() → VFS_CreateDir() → FATVFS_CreateDir()
+ *  호출하는 곳 : VFS_CreateDir()
+ *  호출하는 함수 : fat_resolve_path(), fat_split_parent(), fat_alloc_cluster(), AllocateMemory(), fat_free_chain(), memset(), VFS_ToDosTime(), VFS_Now(), fat_dev_write(), fat_cluster_lba() 외 2개
+ */
 BOOL FATVFS_CreateDir(FAT_VOLUME* vol, const char* relPath)
 {
     FAT_ITEM exist;
@@ -1694,9 +2292,12 @@ BOOL FATVFS_CreateDir(FAT_VOLUME* vol, const char* relPath)
         de->name[0] = '.';
         if (i) de->name[1] = '.';
         de->attr = FAT_ATTR_DIRECTORY;
+        // [비트] 첫 클러스터 번호의 위 16비트
         de->fstClusHI = (WORD)(cl >> 16);
+        // [비트] 첫 클러스터 번호의 아래 16비트
         de->fstClusLO = (WORD)(cl & 0xFFFF);
         DWORD now = VFS_ToDosTime(VFS_Now());
+        // [비트] 위 16비트가 날짜다
         de->crtDate = de->wrtDate = de->lstAccDate = (WORD)(now >> 16);
         de->crtTime = de->wrtTime = (WORD)now;
     }
@@ -1708,7 +2309,18 @@ BOOL FATVFS_CreateDir(FAT_VOLUME* vol, const char* relPath)
     return ok;
 }
 
-// Only an empty directory can be deleted. Otherwise its files would stay behind as lost clusters.
+/**
+ *  빈 폴더 지우기
+ *
+ *  기능   : 안에 파일이 있으면 지우지 않는다. 지우면 그 파일들의 클러스터가 주인 없이 남기 때문이다
+ *  입력   : vol (FAT_VOLUME*) - FAT 볼륨
+ *           relPath (const char*) - 드라이브 글자를 뺀 경로
+ *  반환   : BOOL - 성공하면 TRUE
+ *  콜스택 : Win32 앱 → [gs_vWin32Exports] w32_RemoveDirectoryA() → VFS_DeleteDir() → FATVFS_DeleteDir()
+ *           또는 부트로더 → START → Main() → … → [gs_vstCommandTable] VfsDeleteFileCmd() → VFS_DeleteRecursive() → vfs_delete_recursive_impl() → VFS_DeleteDir() → FATVFS_DeleteDir()
+ *  호출하는 곳 : VFS_DeleteDir()
+ *  호출하는 함수 : fat_split_parent(), fat_scan_dir(), fat_remove_entry(), fat_free_chain()
+ */
 BOOL FATVFS_DeleteDir(FAT_VOLUME* vol, const char* relPath)
 {
     DWORD parentClus = 0;
@@ -1735,6 +2347,18 @@ BOOL FATVFS_DeleteDir(FAT_VOLUME* vol, const char* relPath)
     return TRUE;
 }
 
+/**
+ *  파일이나 폴더 하나의 정보 얻기
+ *
+ *  입력   : vol (FAT_VOLUME*) - FAT 볼륨
+ *           relPath (const char*) - 드라이브 글자를 뺀 경로
+ *  출력   : out (VFS_DIRENTRY*) - 이름, 종류, 크기, 바뀐 시각
+ *  반환   : BOOL - 있으면 TRUE
+ *  콜스택 : 부트로더 → START → Main() → BootDevices() → DebugLog_Init() → VFS_GetFileSize() → VFS_Stat() → FATVFS_Stat()
+ *           또는 Win32 앱 → [gs_vWin32Exports] w32_CreateFileA() → VFS_GetFileSize() → VFS_Stat() → FATVFS_Stat()
+ *  호출하는 곳 : VFS_Stat()
+ *  호출하는 함수 : fat_resolve_path(), memset(), memcpy(), VFS_FromDosTime()
+ */
 BOOL FATVFS_Stat(FAT_VOLUME* vol, const char* relPath, VFS_DIRENTRY* out)
 {
     FAT_ITEM item;
@@ -1748,6 +2372,18 @@ BOOL FATVFS_Stat(FAT_VOLUME* vol, const char* relPath, VFS_DIRENTRY* out)
     return TRUE;
 }
 
+/**
+ *  파일이 놓인 디스크 섹터 번호 얻기
+ *
+ *  입력   : vol (FAT_VOLUME*) - FAT 볼륨
+ *           relPath (const char*) - 드라이브 글자를 뺀 경로
+ *           maxSectors (int) - outLBAs의 칸 수
+ *  출력   : outLBAs (QWORD*) - 섹터 번호들
+ *  반환   : int - 섹터 수
+ *  콜스택 : 부트로더 → START → Main() → BootDevices() → DebugLog_Init() → VFS_GetFileSectorMap() → FATVFS_GetFileSectorMap()
+ *  호출하는 곳 : VFS_GetFileSectorMap()
+ *  호출하는 함수 : fat_resolve_path(), fat_is_eoc(), fat_cluster_lba(), fat_get_entry()
+ */
 int FATVFS_GetFileSectorMap(FAT_VOLUME* vol, const char* relPath, QWORD* outLBAs, int maxSectors)
 {
     if (!vol || !relPath || !outLBAs || maxSectors <= 0)
@@ -1773,8 +2409,18 @@ int FATVFS_GetFileSectorMap(FAT_VOLUME* vol, const char* relPath, QWORD* outLBAs
     return count;
 }
 
-// Give a file or directory another name or another parent. The new entry comes first: a failure in between leaves
-// two names for the same data, never none.
+/**
+ *  이름을 바꾸거나 다른 폴더로 옮기기
+ *
+ *  기능   : 새 이름을 먼저 넣고 옛 이름을 뺀다. 도중에 멈추면 이름이 두 개 남을 수는 있어도 파일이 사라지지는 않는다
+ *  입력   : vol (FAT_VOLUME*) - FAT 볼륨
+ *           oldPath (const char*) - 지금 경로
+ *           newPath (const char*) - 새 경로
+ *  반환   : BOOL - 성공하면 TRUE
+ *  콜스택 : Win32 앱 → [gs_vWin32Exports] w32_JG_FileOp() → VFS_Rename() → FATVFS_Rename()
+ *  호출하는 곳 : VFS_Rename()
+ *  호출하는 함수 : fat_split_parent(), fat_scan_dir(), AllocateMemory(), BlockDev_Read(), fat_remove_entry(), fat_add_entry(), fat_dev_write(), fat_cluster_lba(), FreeMemory()
+ */
 BOOL FATVFS_Rename(FAT_VOLUME* vol, const char* oldPath, const char* newPath)
 {
     DWORD oldParent = 0, newParent = 0;
@@ -1816,7 +2462,9 @@ BOOL FATVFS_Rename(FAT_VOLUME* vol, const char* oldPath, const char* newPath)
         if (BlockDev_Read(vol->dev, lba, 1, sec) && de->name[0] == '.' && de->name[1] == '.')
         {
             DWORD cl = (vol->isFAT32 && newParent == vol->rootCluster) ? 0 : newParent;
+            // [비트] 첫 클러스터 번호의 위 16비트
             de->fstClusHI = (WORD)(cl >> 16);
+            // [비트] 첫 클러스터 번호의 아래 16비트
             de->fstClusLO = (WORD)(cl & 0xFFFF);
             fat_dev_write(vol, lba, 1, sec);
         }

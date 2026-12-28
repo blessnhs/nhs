@@ -1,3 +1,12 @@
+/**
+ *  파일 : Notify.c
+ *
+ *  전체 기능 : 알림. 시계 위에 잠시 나타나는 작은 창과 지난 알림 목록
+ *    알림은 어느 태스크에서나 보낼 수 있고(Notify_Post), 창을 그리는 일은 작업 표시줄 태스크가 Notify_Process()로 한다
+ *    Notify_Task()는 달력의 일정, 시계의 알람, USB 연결과 분리를 살펴 알림을 보낸다
+ *
+ *  이 파일을 쓰는 곳 : Panel.c, Bluetooth.c, Power.c, WIN32/Win32GUI.c
+ */
 #include "Notify.h"
 #include "Window.h"
 #include "Graphics.h"
@@ -53,6 +62,17 @@ static QWORD gs_qwList = WINDOW_INVALIDID;
 static QWORD gs_vqwListed[ NOTIFY_KEEP ];
 static int gs_iListed = 0;
 
+/**
+ *  글 복사하기 (줄바꿈과 탭은 빈칸으로)
+ *
+ *  입력   : pcIn (const char*) - 원본. NULL이면 빈 글
+ *           iCapacity (int) - pcOut의 크기
+ *  출력   : pcOut (char*) - 복사한 글
+ *  반환   : 없음
+ *  콜스택 : Win32 앱 → [gs_vGuiExports] w32_JG_Notify() → Notify_Post() → Post() → CopyText()
+ *           또는 부트로더 → START → Main() → StartWindowManager() → (태스크) ApplicationPanelGUITask() → (태스크) Notify_Task() → CheckCalendar() → Post() → CopyText()
+ *  호출하는 곳 : Post()
+ */
 static void CopyText( char* pcOut, const char* pcIn, int iCapacity )
 {
     int i = 0;
@@ -61,6 +81,19 @@ static void CopyText( char* pcOut, const char* pcIn, int iCapacity )
     pcOut[ i ] = '\0';
 }
 
+/**
+ *  알림을 목록에 넣기 (한글은 2바이트 완성형)
+ *
+ *  입력   : pcTitleKr (const char*) - 제목
+ *           pcTextKr (const char*) - 내용
+ *           pcExe (const char*) - 누르면 실행할 프로그램. NULL이면 없음
+ *           qwWindowID (QWORD) - 누르면 앞으로 가져올 창. 없으면 WINDOW_INVALIDID
+ *  반환   : 없음
+ *  콜스택 : Win32 앱 → [gs_vGuiExports] w32_JG_Notify() → Notify_Post() → Post()
+ *           또는 부트로더 → START → Main() → StartWindowManager() → (태스크) ApplicationPanelGUITask() → (태스크) Notify_Task() → CheckCalendar() → Post()
+ *  호출하는 곳 : Notify_Post(), CheckCalendar()
+ *  호출하는 함수 : memset(), CopyText(), ReadRTCTime(), LockForSpinLock(), UnlockForSpinLock()
+ */
 static void Post( const char* pcTitleKr, const char* pcTextKr, const char* pcExe, QWORD qwWindowID )
 {
     NOTIFYITEM stItem;
@@ -78,6 +111,19 @@ static void Post( const char* pcTitleKr, const char* pcTextKr, const char* pcExe
     UnlockForSpinLock( &gs_stLock );
 }
 
+/**
+ *  알림 보내기
+ *
+ *  입력   : pcTitle (const char*) - 제목 (UTF-8)
+ *           pcText (const char*) - 내용 (UTF-8)
+ *           pcExe (const char*) - 누르면 실행할 프로그램. NULL이면 없음
+ *           qwWindowID (QWORD) - 누르면 앞으로 가져올 창. 없으면 WINDOW_INVALIDID
+ *  반환   : 없음
+ *  콜스택 : Win32 앱 → [gs_vGuiExports] w32_JG_Notify() → Notify_Post()
+ *           또는 부트로더 → START → Main() → StartWindowManager() → (태스크) ApplicationPanelGUITask() → (태스크) Notify_Task() → CheckDrives() → Notify_Post()
+ *  호출하는 곳 : CheckAlarms(), CheckDrives(), OpNote(), BatteryMessages(), w32_JG_Notify()
+ *  호출하는 함수 : Post(), Win32_Utf8ToKr()
+ */
 void Notify_Post( const char* pcTitle, const char* pcText, const char* pcExe, QWORD qwWindowID )
 {
     char vcTitle[ 96 ], vcText[ 240 ];
@@ -85,6 +131,16 @@ void Notify_Post( const char* pcTitle, const char* pcText, const char* pcExe, QW
           Win32_Utf8ToKr( pcText ? pcText : "", vcText, sizeof( vcText ) ), pcExe, qwWindowID );
 }
 
+/**
+ *  번호로 알림 읽기
+ *
+ *  입력   : qwNumber (QWORD) - 알림 번호 (1부터 늘어난다)
+ *  출력   : pstOut (NOTIFYITEM*) - 알림
+ *  반환   : BOOL - 아직 목록에 있으면 TRUE
+ *  콜스택 : 부트로더 → START → Main() → StartWindowManager() → (태스크) ApplicationPanelGUITask() → Notify_Process() → GetItem()
+ *  호출하는 곳 : OpenList(), ProcessList(), Notify_Process()
+ *  호출하는 함수 : LockForSpinLock(), UnlockForSpinLock()
+ */
 static BOOL GetItem( QWORD qwNumber, NOTIFYITEM* pstOut )
 {
     LockForSpinLock( &gs_stLock );
@@ -93,7 +149,22 @@ static BOOL GetItem( QWORD qwNumber, NOTIFYITEM* pstOut )
     return pstOut->qwNumber == qwNumber;
 }
 
-// Draw up to iLines lines. A Korean character has two bytes and is never cut in the middle.
+/**
+ *  글을 여러 줄로 나누어 그리기
+ *
+ *  기능   : 한글(2바이트)은 가운데에서 자르지 않고, 되도록 빈칸에서 줄을 바꾼다
+ *  입력   : wid (QWORD) - 창 번호
+ *           x (int) - 왼쪽 위치
+ *           y (int) - 위쪽 위치
+ *           stColor (COLOR) - 글자 색
+ *           pc (const char*) - 글
+ *           iColumns (int) - 한 줄의 글자 수
+ *           iLines (int) - 최대 줄 수
+ *  반환   : 없음
+ *  콜스택 : 부트로더 → START → Main() → StartWindowManager() → (태스크) ApplicationPanelGUITask() → Notify_Process() → ShowToast() → DrawLines()
+ *  호출하는 곳 : ShowToast(), OpenList()
+ *  호출하는 함수 : strlen(), DrawText()
+ */
 static void DrawLines( QWORD wid, int x, int y, COLOR stColor, const char* pc, int iColumns, int iLines )
 {
     int iLength = strlen( pc );
@@ -116,6 +187,16 @@ static void DrawLines( QWORD wid, int x, int y, COLOR stColor, const char* pc, i
     }
 }
 
+/**
+ *  알림 소리 내기
+ *
+ *  기능   : HD 오디오, AC97, USB 사운드 가운데 쓸 수 있는 장치로 짧은 소리를 낸다
+ *  입력   : 없음
+ *  반환   : 없음
+ *  콜스택 : 부트로더 → START → Main() → StartWindowManager() → (태스크) ApplicationPanelGUITask() → Notify_Process() → PlayPing()
+ *  호출하는 곳 : Notify_Process()
+ *  호출하는 함수 : HDA_IsMuted(), HDA_IsAvailable(), HDA_PlayTone(), AC97_IsAvailable(), AC97_PlayTone(), USB_Audio_IsAvailable(), USB_Audio_PlayTone()
+ */
 static void PlayPing( void )
 {
     if( !g_stUserSettings.iNotifySound || HDA_IsMuted() ) return;
@@ -124,6 +205,15 @@ static void PlayPing( void )
     else if( USB_Audio_IsAvailable() ) USB_Audio_PlayTone( 988, 120 );
 }
 
+/**
+ *  알림을 눌렀을 때 창을 앞으로 가져오거나 프로그램 실행
+ *
+ *  입력   : pst (const NOTIFYITEM*) - 알림
+ *  반환   : 없음
+ *  콜스택 : 부트로더 → START → Main() → StartWindowManager() → (태스크) ApplicationPanelGUITask() → Notify_Process() → Activate()
+ *  호출하는 곳 : ProcessList(), Notify_Process()
+ *  호출하는 함수 : IsWindowExist(), RestoreWindow(), MoveWindowToTop(), Panel_LaunchWinApp()
+ */
 static void Activate( const NOTIFYITEM* pst )
 {
     if( pst->qwWindow != WINDOW_INVALIDID && IsWindowExist( pst->qwWindow ) )
@@ -134,7 +224,18 @@ static void Activate( const NOTIFYITEM* pst )
     else if( pst->vcExe[ 0 ] ) Panel_LaunchWinApp( pst->vcExe );
 }
 
-// Window of the pixel theme: frame and a small picture
+/**
+ *  도트 테마의 알림 바탕과 작은 그림 그리기
+ *
+ *  입력   : wid (QWORD) - 창 번호
+ *           iSprite (int) - 그림 번호, 없으면 -1
+ *           x (int) - 그림의 왼쪽
+ *           y (int) - 그림의 위쪽
+ *  반환   : 없음
+ *  콜스택 : 부트로더 → START → Main() → StartWindowManager() → (태스크) ApplicationPanelGUITask() → Notify_Process() → ShowToast() → PixelBack()
+ *  호출하는 곳 : ShowToast(), OpenList()
+ *  호출하는 함수 : GetWindowWithWindowLock(), GetRectangleWidth(), GetRectangleHeight(), Px_Fill(), Px_Frame(), Px_Sprite(), Unlock()
+ */
 static void PixelBack( QWORD wid, int iSprite, int x, int y )
 {
     WINDOW* pst = GetWindowWithWindowLock( wid );
@@ -146,6 +247,16 @@ static void PixelBack( QWORD wid, int iSprite, int x, int y )
     Unlock( &pst->stLock );
 }
 
+/**
+ *  알림 창 하나 띄우기
+ *
+ *  입력   : pstToast (TOAST*) - 알림 창
+ *           iSlot (int) - 아래에서 몇 번째 자리인지 (0~2)
+ *  반환   : 없음
+ *  콜스택 : 부트로더 → START → Main() → StartWindowManager() → (태스크) ApplicationPanelGUITask() → Notify_Process() → ShowToast()
+ *  호출하는 곳 : Notify_Process()
+ *  호출하는 함수 : GetGUIThemePalette(), GetGUITheme(), GetScreenArea(), GetRectangleWidth(), GetRectangleHeight(), CreateWindow(), GetTickCount(), Panel_IsPixel(), PixelBack(), DrawLines() 외 5개
+ */
 static void ShowToast( TOAST* pstToast, int iSlot )
 {
     RECT stScreen;
@@ -183,15 +294,51 @@ static void ShowToast( TOAST* pstToast, int iSlot )
     ShowWindow( wid, TRUE );
 }
 
+/**
+ *  알림 창 닫기
+ *
+ *  입력   : pstToast (TOAST*) - 알림 창
+ *  반환   : 없음
+ *  콜스택 : 부트로더 → START → Main() → StartWindowManager() → (태스크) ApplicationPanelGUITask() → Notify_Process() → CloseToast()
+ *  호출하는 곳 : Notify_Process()
+ *  호출하는 함수 : DeleteWindow()
+ */
 static void CloseToast( TOAST* pstToast )
 {
     DeleteWindow( pstToast->qwWindowID );
     pstToast->qwWindowID = WINDOW_INVALIDID;
 }
 
+/**
+ *  읽지 않은 알림이 있는가
+ *
+ *  입력   : 없음
+ *  반환   : BOOL - 있으면 TRUE
+ *  콜스택 : 부트로더 → START → Main() → StartWindowManager() → (태스크) ApplicationPanelGUITask() → ProcessApplicationPanelWindowEvent() → DrawTaskbarContents() → Notify_HasUnread()
+ *           또는 Win32 앱 → [gs_vWin32Exports] w32_JG_SetDisplayResolution() → SetDisplayResolution() → Panel_OnResolutionChanged() → DrawTaskbarContents() → Notify_HasUnread()
+ *  호출하는 곳 : DrawTaskbarContents()
+ */
 BOOL Notify_HasUnread( void ) { return gs_qwPosted > gs_qwRead; }
+/**
+ *  알림 목록이 열려 있는가
+ *
+ *  입력   : 없음
+ *  반환   : BOOL - 열려 있으면 TRUE
+ *  콜스택 : 부트로더 → START → Main() → StartWindowManager() → (태스크) ApplicationPanelGUITask() → ProcessApplicationPanelWindowEvent() → DrawTaskbarContents() → Notify_IsListOpen()
+ *           또는 Win32 앱 → [gs_vWin32Exports] w32_JG_SetDisplayResolution() → SetDisplayResolution() → Panel_OnResolutionChanged() → DrawTaskbarContents() → Notify_IsListOpen()
+ *  호출하는 곳 : DrawTaskbarContents()
+ */
 BOOL Notify_IsListOpen( void ) { return gs_qwList != WINDOW_INVALIDID; }
 
+/**
+ *  알림 목록 닫기
+ *
+ *  입력   : 없음
+ *  반환   : 없음
+ *  콜스택 : 부트로더 → START → Main() → StartWindowManager() → (태스크) ApplicationPanelGUITask() → ProcessApplicationPanelWindowEvent() → Notify_CloseList()
+ *  호출하는 곳 : Notify_ToggleList(), ProcessList(), ProcessApplicationPanelWindowEvent()
+ *  호출하는 함수 : DeleteWindow()
+ */
 void Notify_CloseList( void )
 {
     if( gs_qwList == WINDOW_INVALIDID ) return;
@@ -199,6 +346,15 @@ void Notify_CloseList( void )
     gs_qwList = WINDOW_INVALIDID;
 }
 
+/**
+ *  지난 알림 목록 열기 (최근 것부터 11개까지)
+ *
+ *  입력   : 없음
+ *  반환   : 없음
+ *  콜스택 : 부트로더 → START → Main() → StartWindowManager() → (태스크) ApplicationPanelGUITask() → ProcessApplicationPanelWindowEvent() → Notify_ToggleList() → OpenList()
+ *  호출하는 곳 : Notify_ToggleList()
+ *  호출하는 함수 : GetGUIThemePalette(), GetGUITheme(), GetItem(), GetScreenArea(), GetRectangleHeight(), CreateWindow(), GetRectangleWidth(), Panel_IsPixel(), PixelBack(), DrawRect() 외 8개
+ */
 static void OpenList( void )
 {
     RECT stScreen;
@@ -256,12 +412,31 @@ static void OpenList( void )
     MoveWindowToTop( gs_qwList );
 }
 
+/**
+ *  알림 목록 열고 닫기
+ *
+ *  입력   : 없음
+ *  반환   : 없음
+ *  콜스택 : 부트로더 → START → Main() → StartWindowManager() → (태스크) ApplicationPanelGUITask() → ProcessApplicationPanelWindowEvent() → Notify_ToggleList()
+ *  호출하는 곳 : ProcessApplicationPanelWindowEvent()
+ *  호출하는 함수 : Notify_CloseList(), OpenList()
+ */
 void Notify_ToggleList( void )
 {
     if( gs_qwList != WINDOW_INVALIDID ) Notify_CloseList();
     else OpenList();
 }
 
+/**
+ *  알림 목록 창의 클릭과 키 처리
+ *
+ *  기능   : 맨 윗줄 오른쪽을 누르면 모두 지우고, 알림을 누르면 그 프로그램을 연다. 다른 창을 누르면 닫힌다
+ *  입력   : 없음
+ *  반환   : BOOL - 처리한 것이 있으면 TRUE
+ *  콜스택 : 부트로더 → START → Main() → StartWindowManager() → (태스크) ApplicationPanelGUITask() → Notify_Process() → ProcessList()
+ *  호출하는 곳 : Notify_Process()
+ *  호출하는 함수 : ReceiveEventFromWindowQueue(), GetTopWindowID(), Notify_CloseList(), GetItem(), Activate()
+ */
 static BOOL ProcessList( void )
 {
     EVENT stEvent;
@@ -297,6 +472,15 @@ static BOOL ProcessList( void )
     return bDone;
 }
 
+/**
+ *  알림 창 띄우기, 닫기, 클릭 처리 (작업 표시줄이 계속 부른다)
+ *
+ *  입력   : 없음
+ *  반환   : BOOL - 한 일이 있으면 TRUE
+ *  콜스택 : 부트로더 → START → Main() → StartWindowManager() → (태스크) ApplicationPanelGUITask() → Notify_Process()
+ *  호출하는 곳 : ApplicationPanelGUITask()
+ *  호출하는 함수 : ProcessList(), GetTickCount(), ReceiveEventFromWindowQueue(), CloseToast(), Activate(), RaiseOverlayWindow(), GetItem(), ShowToast(), PlayPing()
+ */
 BOOL Notify_Process( void )
 {
     EVENT stEvent;
@@ -344,6 +528,15 @@ BOOL Notify_Process( void )
 // =============================================================================
 // Reminders
 // =============================================================================
+/**
+ *  두 자리 숫자 읽기
+ *
+ *  입력   : p (const char*) - 글의 위치
+ *  출력   : piOut (int*) - 숫자
+ *  반환   : BOOL - 숫자 두 개였으면 TRUE
+ *  콜스택 : 부트로더 → START → Main() → StartWindowManager() → (태스크) ApplicationPanelGUITask() → (태스크) Notify_Task() → CheckCalendar() → TwoDigits()
+ *  호출하는 곳 : CheckCalendar(), CheckAlarms()
+ */
 static BOOL TwoDigits( const char* p, int* piOut )
 {
     if( p[ 0 ] < '0' || p[ 0 ] > '9' || p[ 1 ] < '0' || p[ 1 ] > '9' ) return FALSE;
@@ -351,6 +544,15 @@ static BOOL TwoDigits( const char* p, int* piOut )
     return TRUE;
 }
 
+/**
+ *  작은 파일을 통째로 읽기 (512KB까지)
+ *
+ *  입력   : pcPath (const char*) - 경로
+ *  반환   : char* - 읽은 글 (FreeMemory로 풀어야 한다), 없으면 NULL
+ *  콜스택 : 부트로더 → START → Main() → StartWindowManager() → (태스크) ApplicationPanelGUITask() → (태스크) Notify_Task() → ReadSmallFile()
+ *  호출하는 곳 : Notify_Task()
+ *  호출하는 함수 : VFS_GetFileSize(), AllocateMemory(), memset(), VFS_ReadFile(), FreeMemory()
+ */
 static char* ReadSmallFile( const char* pcPath )
 {
     QWORD qwRead = 0, qwSize = VFS_GetFileSize( pcPath );
@@ -362,13 +564,32 @@ static char* ReadSmallFile( const char* pcPath )
     return pc;
 }
 
+/**
+ *  다음 줄의 시작
+ *
+ *  입력   : p (const char*) - 지금 위치
+ *  반환   : const char* - 다음 줄, 끝이면 끝 위치
+ *  콜스택 : 부트로더 → START → Main() → StartWindowManager() → (태스크) ApplicationPanelGUITask() → (태스크) Notify_Task() → CheckCalendar() → NextLine()
+ *  호출하는 곳 : CheckCalendar(), CheckAlarms()
+ */
 static const char* NextLine( const char* p )
 {
     while( *p && *p != '\n' ) p++;
     return *p ? p + 1 : p;
 }
 
-// calendar.txt: "2026-12-26 09:30 text". An entry without a time has no reminder.
+/**
+ *  달력의 일정 확인
+ *
+ *  기능   : 정한 시각과 10분 전에 알린다. 시각이 없는 일정은 알리지 않는다
+ *  입력   : pcText (const char*) - calendar.txt의 내용
+ *           pcDate (const char*) - 오늘 날짜 "2026-12-26"
+ *           iNow (int) - 지금 시각 (0시부터 센 분)
+ *  반환   : 없음
+ *  콜스택 : 부트로더 → START → Main() → StartWindowManager() → (태스크) ApplicationPanelGUITask() → (태스크) Notify_Task() → CheckCalendar()
+ *  호출하는 곳 : Notify_Task()
+ *  호출하는 함수 : NextLine(), strncmp(), TwoDigits(), sprintf(), Post(), Win32_Utf8ToKr()
+ */
 static void CheckCalendar( const char* pcText, const char* pcDate, int iNow )
 {
     for( const char* p = pcText ; *p ; p = NextLine( p ) )
@@ -388,7 +609,16 @@ static void CheckCalendar( const char* pcText, const char* pcDate, int iNow )
     }
 }
 
-// clock_alarms.txt: "07:30 1"
+/**
+ *  시계의 알람 확인
+ *
+ *  입력   : pcText (const char*) - clock_alarms.txt의 내용. 한 줄이 "07:30 1"(1 = 켜짐)
+ *           iNow (int) - 지금 시각 (0시부터 센 분)
+ *  반환   : 없음
+ *  콜스택 : 부트로더 → START → Main() → StartWindowManager() → (태스크) ApplicationPanelGUITask() → (태스크) Notify_Task() → CheckAlarms()
+ *  호출하는 곳 : Notify_Task()
+ *  호출하는 함수 : NextLine(), TwoDigits(), sprintf(), Notify_Post()
+ */
 static void CheckAlarms( const char* pcText, int iNow )
 {
     for( const char* p = pcText ; *p ; p = NextLine( p ) )
@@ -402,6 +632,19 @@ static void CheckAlarms( const char* pcText, int iNow )
     }
 }
 
+/**
+ *  USB 디스크의 연결과 분리 확인
+ *
+ *  입력   : pstOld (VFS_VOLUME_INFO*) - 지난번 드라이브 목록. 새 목록으로 바뀐다
+ *           piOld (int*) - 드라이브의 수
+ *           bTell (BOOL) - TRUE면 달라진 것을 알린다
+ *  출력   : pstOld (VFS_VOLUME_INFO*) - 지난번 드라이브 목록. 새 목록으로 바뀐다
+ *           piOld (int*) - 드라이브의 수
+ *  반환   : 없음
+ *  콜스택 : 부트로더 → START → Main() → StartWindowManager() → (태스크) ApplicationPanelGUITask() → (태스크) Notify_Task() → CheckDrives()
+ *  호출하는 곳 : Notify_Task()
+ *  호출하는 함수 : VFS_CopyVolumeSnapshot(), sprintf(), Notify_Post()
+ */
 static void CheckDrives( VFS_VOLUME_INFO* pstOld, int* piOld, BOOL bTell )
 {
     static VFS_VOLUME_INFO s_vstNow[ VFS_MAX_VOLUMES ];
@@ -428,6 +671,16 @@ static void CheckDrives( VFS_VOLUME_INFO* pstOld, int* piOld, BOOL bTell )
     *piOld = iNow;
 }
 
+/**
+ *  알림을 살피는 태스크의 본문
+ *
+ *  기능   : 1초마다 드라이브를, 1분마다 일정과 알람을 확인한다. 공유 폴더(SMB)의 연결 유지도 여기서 부른다. 끝나지 않는다
+ *  입력   : 없음
+ *  반환   : 없음
+ *  콜스택 : 부트로더 → START → Main() → StartWindowManager() → (태스크) ApplicationPanelGUITask() → (태스크) Notify_Task()
+ *  호출하는 곳 : ApplicationPanelGUITask()(주소를 넘김)
+ *  호출하는 함수 : IsBootDevicesReady(), Sleep(), CheckDrives(), VFS_GetGeneration(), SMB_Tick(), ReadRTCTime(), ReadRTCDate(), sprintf(), ReadSmallFile(), CheckCalendar() 외 2개
+ */
 void Notify_Task( void )
 {
     static VFS_VOLUME_INFO s_vstOld[ VFS_MAX_VOLUMES ];

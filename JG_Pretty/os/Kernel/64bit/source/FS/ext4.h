@@ -1,3 +1,8 @@
+/**
+ *  파일 : FS/ext4.h
+ *
+ *  전체 기능 : ext2/3/4 볼륨 구조체와 함수 선언 (읽기 전용)
+ */
 #ifndef __FS_EXT4_H__
 #define __FS_EXT4_H__
 

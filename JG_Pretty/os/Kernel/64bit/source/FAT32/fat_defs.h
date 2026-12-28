@@ -1,3 +1,8 @@
+/**
+ *  파일 : FAT32/fat_defs.h
+ *
+ *  전체 기능 : FAT 라이브러리의 상수: 부트 섹터와 폴더 항목 안의 위치, 파일 속성, FAT 종류
+ */
 #ifndef __FAT_DEFS_H__
 #define __FAT_DEFS_H__
 

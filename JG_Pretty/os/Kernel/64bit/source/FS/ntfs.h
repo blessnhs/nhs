@@ -1,3 +1,8 @@
+/**
+ *  파일 : FS/ntfs.h
+ *
+ *  전체 기능 : NTFS 볼륨 구조체와 함수 선언
+ */
 #ifndef __FS_NTFS_H__
 #define __FS_NTFS_H__
 

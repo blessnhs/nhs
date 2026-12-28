@@ -1,3 +1,10 @@
+/**
+ *  파일 : FAT32/fat_write.c
+ *
+ *  전체 기능 : FAT 라이브러리: 클러스터 붙이기와 폴더 항목 넣기
+ *
+ *  이 파일을 쓰는 곳 : FAT32/fat_filelib.c
+ */
 //-----------------------------------------------------------------------------
 //-----------------------------------------------------------------------------
 //                            FAT16/32 File IO Library
@@ -41,6 +48,19 @@
 // fatfs_add_free_space: Allocate another cluster of free space to the end
 // of a files cluster chain.
 //-----------------------------------------------------------------------------
+/**
+ *  사슬 끝에 빈 클러스터 여러 개 붙이기
+ *
+ *  입력   : fs (struct fatfs*) - 볼륨 정보
+ *           startCluster (uint32*) - 사슬의 마지막 클러스터. 붙인 마지막 클러스터로 바뀐다
+ *           clusters (uint32) - 붙일 수
+ *  출력   : startCluster (uint32*) - 사슬의 마지막 클러스터. 붙인 마지막 클러스터로 바뀐다
+ *  반환   : int - 성공하면 1
+ *  콜스택 : 사용자 프로그램(syscall) → SystemCallEntryPoint → ProcessSystemCall() → fl_fwrite() → _write_sectors() → fatfs_add_free_space()
+ *           또는 부트로더 → START → Main() → InitializeSystemCall() → (콜백) SystemCallEntryPoint → ProcessSystemCall() → fl_fwrite() → _write_sectors() → fatfs_add_free_space()
+ *  호출하는 곳 : fatfs_allocate_free_space(), _write_sectors()
+ *  호출하는 함수 : fatfs_set_fs_info_next_free_cluster(), fatfs_find_blank_cluster(), fatfs_fat_set_cluster()
+ */
 int fatfs_add_free_space(struct fatfs *fs, uint32 *startCluster, uint32 clusters)
 {
     uint32 i;
@@ -78,6 +98,20 @@ int fatfs_add_free_space(struct fatfs *fs, uint32 *startCluster, uint32 clusters
 // 'startCluster' if newFile = false, or allocating a new start to the chain if
 // newFile = true.
 //-----------------------------------------------------------------------------
+/**
+ *  파일에 필요한 크기만큼 클러스터 얻기
+ *
+ *  입력   : fs (struct fatfs*) - 볼륨 정보
+ *           newFile (int) - 1이면 새 사슬을 만든다
+ *           startCluster (uint32*) - 사슬의 첫 클러스터
+ *           size (uint32) - 바이트 수
+ *  출력   : startCluster (uint32*) - 사슬의 첫 클러스터
+ *  반환   : int - 성공하면 1
+ *  콜스택 : 부트로더 → START → Main() → StartWindowManager() → InitializeGUISystem() → DrawBackgroundImage() → fl_fopen() → _create_file() → fatfs_allocate_free_space()
+ *           또는 사용자 프로그램(syscall) → SystemCallEntryPoint → ProcessSystemCall() → fl_fopen() → _create_file() → fatfs_allocate_free_space()
+ *  호출하는 곳 : _create_directory(), _create_file()
+ *  호출하는 함수 : fatfs_set_fs_info_next_free_cluster(), fatfs_find_blank_cluster(), fatfs_fat_set_cluster(), fatfs_add_free_space()
+ */
 int fatfs_allocate_free_space(struct fatfs *fs, int newFile, uint32 *startCluster, uint32 size)
 {
     uint32 clusterSize;
@@ -126,6 +160,20 @@ int fatfs_allocate_free_space(struct fatfs *fs, int newFile, uint32 *startCluste
 // fatfs_find_free_dir_offset: Find a free space in the directory for a new entry
 // which takes up 'entryCount' blocks (or allocate some more)
 //-----------------------------------------------------------------------------
+/**
+ *  폴더에서 이어진 빈 칸 찾기 (없으면 폴더를 늘린다)
+ *
+ *  입력   : fs (struct fatfs*) - 볼륨 정보
+ *           dirCluster (uint32) - 폴더의 첫 클러스터
+ *           entryCount (int) - 필요한 칸 수
+ *  출력   : pSector (uint32*) - 빈 칸이 있는 섹터 순번
+ *           pOffset (uint8*) - 섹터 안의 칸 번호
+ *  반환   : int - 있으면 1, 없으면 0
+ *  콜스택 : 부트로더 → START → Main() → … → DrawBackgroundImage() → fl_fopen() → _create_file() → fatfs_add_file_entry() → fatfs_find_free_dir_offset()
+ *           또는 사용자 프로그램(syscall) → SystemCallEntryPoint → ProcessSystemCall() → fl_fopen() → _create_file() → fatfs_add_file_entry() → fatfs_find_free_dir_offset()
+ *  호출하는 곳 : fatfs_add_file_entry()
+ *  호출하는 함수 : fatfs_sector_reader(), fatfs_entry_lfn_text(), fatfs_find_blank_cluster(), fatfs_fat_add_cluster_to_chain(), memset(), fatfs_write_sector()
+ */
 static int fatfs_find_free_dir_offset(struct fatfs *fs, uint32 dirCluster, int entryCount, uint32 *pSector, uint8 *pOffset)
 {
     struct fat_dir_entry *directoryEntry;
@@ -262,6 +310,22 @@ static int fatfs_find_free_dir_offset(struct fatfs *fs, uint32 dirCluster, int e
 //-----------------------------------------------------------------------------
 // fatfs_add_file_entry: Add a directory entry to a location found by FindFreeOffset
 //-----------------------------------------------------------------------------
+/**
+ *  폴더에 파일 항목 넣기 (긴 이름 칸들과 짧은 이름 칸)
+ *
+ *  입력   : fs (struct fatfs*) - 볼륨 정보
+ *           dirCluster (uint32) - 폴더의 첫 클러스터
+ *           filename (char*) - 긴 이름
+ *           shortfilename (char*) - 짧은 이름 (11글자)
+ *           startCluster (uint32) - 데이터의 첫 클러스터
+ *           size (uint32) - 파일 크기
+ *           dir (int) - 1이면 폴더
+ *  반환   : int - 성공하면 1
+ *  콜스택 : 부트로더 → START → Main() → StartWindowManager() → InitializeGUISystem() → DrawBackgroundImage() → fl_fopen() → _create_file() → fatfs_add_file_entry()
+ *           또는 사용자 프로그램(syscall) → SystemCallEntryPoint → ProcessSystemCall() → fl_fopen() → _create_file() → fatfs_add_file_entry()
+ *  호출하는 곳 : _create_directory(), _create_file()
+ *  호출하는 함수 : fatfs_lfn_entries_required(), fatfs_find_free_dir_offset(), fatfs_sector_reader(), fatfs_sfn_create_entry(), fatfs_update_timestamps(), memcpy(), fatfs_filename_to_lfn()
+ */
 int fatfs_add_file_entry(struct fatfs *fs, uint32 dirCluster, char *filename, char *shortfilename, uint32 startCluster, uint32 size, int dir)
 {
     uint8 item=0;
@@ -301,6 +365,7 @@ int fatfs_add_file_entry(struct fatfs *fs, uint32 dirCluster, char *filename, ch
     // Generate checksum of short filename
     pSname = (uint8*)shortfilename;
     checksum = 0;
+    // [비트] 검사합: 오른쪽으로 1비트 돌리고 다음 글자를 더한다
     for (i=11; i!=0; i--) checksum = ((checksum & 1) ? 0x80 : 0) + (checksum >> 1) + *pSname++;
 
     // Start from current sector where space was found!

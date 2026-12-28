@@ -1,3 +1,13 @@
+/**
+ *  파일 : STORAGE/usb_msd.c
+ *
+ *  전체 기능 : USB 저장장치(USB 메모리, 외장 디스크) 드라이버
+ *    SCSI 명령을 USB로 감싸 보낸다: CBW(명령 31바이트) → 데이터 → CSW(결과 13바이트)
+ *    플로피처럼 오래된 장치는 UFI 방식(명령 12바이트를 제어 전송으로)을 쓴다
+ *    오류가 나면 "Reset Recovery"로 장치를 되돌리고 세 번까지 다시 시도한다
+ *
+ *  이 파일을 쓰는 곳 : ConsoleShell.c, USB/usb.c, FAT32/fat_access.c, DebugLog.c, FS/vfs.c
+ */
 #include "usb_msd.h"
 #include "../USB/usb_hc.h"
 #include "../DynamicMemory.h"
@@ -17,6 +27,17 @@ static void     usb_resetRecoveryMSD(usb_msd_t* msd);
 static bool     usb_sendSCSICommand(usb_msd_t* msd, uint8_t SCSIcommand, uint32_t LBA, uint16_t TransferLength, void* dataBuffer, void* statusBuffer);
 
 
+/**
+ *  USB 저장장치를 꽂았을 때 준비하기
+ *
+ *  기능   : 엔드포인트를 찾고, 크기를 읽고, 드라이브로 등록한다
+ *  입력   : interface (usb_interface_t*) - USB 인터페이스
+ *  반환   : 없음
+ *  콜스택 : 부트로더 → START → Main() → BootDevices() → (태스크) deviceManager_checkDrives() → usb_hubWatchdog() → hc_setupHubChildDevice() → usb_setupDevice() → usb_setupMSD()
+ *           또는 드라이버(.sys) → [gs_jgExports] dk_JgUsbBulk() → [USB_UHCI] uhci_pollDisk() → uhci_portCheck() → hc_setupUSBDevice() → usb_setupDevice() → usb_setupMSD()
+ *  호출하는 곳 : usb_setupDevice()
+ *  호출하는 함수 : printf(), AllocateMemory(), memset(), usb_getStringDescriptor(), usb_getUnicodeStringDescriptor(), usb_sendSCSICommand(), Sleep(), htonl(), DebugLog_Write(), VFS_AttachUSBDisk()
+ */
 void usb_setupMSD(usb_interface_t* interface)
 {
 	printf("usb_setupMSD called \n");
@@ -131,6 +152,14 @@ void usb_setupMSD(usb_interface_t* interface)
 }
 
 char buffer[515];
+/**
+ *  첫 번째 USB 디스크의 1번 섹터를 읽어 출력 (시험용)
+ *
+ *  입력   : index (int) - 쓰지 않음
+ *  반환   : 없음
+ *  콜스택 : 지금은 커널 안에서 호출하는 곳이 없다
+ *  호출하는 함수 : printf(), GetDisk(), usb_readSectors()
+ */
 void UsbReadSector2( int index )
 {
     // 맨 윗줄은 디버깅 용으로 사용하므로 화면을 지운 후, 라인 1로 커서 이동
@@ -153,6 +182,16 @@ void UsbReadSector2( int index )
     printf("buff %s\n",buffer);
 }
 
+/**
+ *  USB 저장장치가 빠졌을 때 정리하기
+ *
+ *  입력   : interface (usb_interface_t*) - USB 인터페이스
+ *  반환   : 없음
+ *  콜스택 : 부트로더 → START → Main() → BootDevices() → (태스크) deviceManager_checkDrives() → usb_hubWatchdog() → hc_detachHubChildDevice() → usb_destroyDevice() → usb_destroyMSD()
+ *           또는 드라이버(.sys) → [gs_jgExports] dk_JgUsbBulk() → [USB_UHCI] uhci_pollDisk() → hc_detachHubChildDevice() → usb_destroyDevice() → usb_destroyMSD()
+ *  호출하는 곳 : usb_destroyDevice()
+ *  호출하는 함수 : printf(), DebugLog_Write(), VFS_DetachUSBDisk(), FreeMemory()
+ */
 void usb_destroyMSD(usb_interface_t* interface)
 {
     printf("usb_destroyMSD called \n");
@@ -194,7 +233,16 @@ void usb_destroyMSD(usb_interface_t* interface)
     return maxLUN;
 }*/
 
-// Bulk-Only Mass Storage Reset
+/**
+ *  저장장치 초기화 요청 보내기 (Bulk-Only Mass Storage Reset)
+ *
+ *  입력   : msd (usb_msd_t*) - USB 저장장치
+ *  반환   : 없음
+ *  콜스택 : CPU 인터럽트 → ISRDivideError → CommonExceptionHandler() → DebugLog_EmergencyFlushFromException() → USB_MSD_Flush() → usb_sendSCSICommand() → checkSCSICommand() → usb_resetRecoveryMSD() → usb_bulkReset()
+ *           또는 부트로더 → START → Main() → … → testMSD() → usb_sendSCSICommand() → checkSCSICommand() → usb_resetRecoveryMSD() → usb_bulkReset()
+ *  호출하는 곳 : usb_resetRecoveryMSD()
+ *  호출하는 함수 : printf(), usb_controlSet()
+ */
 static void usb_bulkReset(usb_msd_t* msd)  // only for bulk-only
 {
   #ifdef _USB_FUNCTION_DIAGNOSIS_
@@ -208,6 +256,20 @@ static void usb_bulkReset(usb_msd_t* msd)  // only for bulk-only
     usb_controlSet(msd->interface->device, 0x21, 0xFF, 0, 0, msd->interface->descriptor.interfaceNumber);
 }
 
+/**
+ *  명령을 CBW 모양으로 만들기
+ *
+ *  입력   : SCSIcommand (uint8_t) - SCSI 명령 번호 (0x28 = 읽기, 0x2A = 쓰기, 0x25 = 크기, 0x00 = 준비 확인)
+ *           LBA (uint32_t) - 시작 섹터
+ *           TransferLength (uint16_t) - 데이터의 바이트 수
+ *           msd (usb_msd_t*) - USB 저장장치
+ *  출력   : cbw (struct usb_CommandBlockWrapper*) - 31바이트 명령
+ *  반환   : 없음
+ *  콜스택 : CPU 인터럽트 → ISRDivideError → CommonExceptionHandler() → DebugLog_EmergencyFlushFromException() → USB_MSD_Flush() → usb_sendSCSICommand() → formatSCSICommand()
+ *           또는 부트로더 → START → Main() → StartConsoleShell() → ExecuteCommand() → [gs_vstCommandTable] FormatHDD() → testMSD() → usb_sendSCSICommand() → formatSCSICommand()
+ *  호출하는 곳 : usb_sendSCSICommand(), usb_sendSCSICommand_out()
+ *  호출하는 함수 : printf(), memset()
+ */
 static void formatSCSICommand(uint8_t SCSIcommand, struct usb_CommandBlockWrapper* cbw, uint32_t LBA, uint16_t TransferLength, usb_msd_t* msd)
 {
   #ifdef _USB_FUNCTION_DIAGNOSIS_
@@ -270,6 +332,20 @@ static void formatSCSICommand(uint8_t SCSIcommand, struct usb_CommandBlockWrappe
     }
 }
 
+/**
+ *  명령을 UFI 모양으로 만들기
+ *
+ *  입력   : SCSIcommand (uint8_t) - SCSI 명령 번호 (0x28 = 읽기, 0x2A = 쓰기, 0x25 = 크기, 0x00 = 준비 확인)
+ *           LBA (uint32_t) - 시작 섹터
+ *           TransferLength (uint16_t) - 데이터의 바이트 수
+ *           msd (usb_msd_t*) - USB 저장장치
+ *  출력   : cbw (struct usb_CommandBlockWrapperUFI*) - 12바이트 명령
+ *  반환   : 없음
+ *  콜스택 : CPU 인터럽트 → ISRDivideError → CommonExceptionHandler() → DebugLog_EmergencyFlushFromException() → USB_MSD_Flush() → usb_sendSCSICommand() → formatSCSICommandUFI()
+ *           또는 부트로더 → START → Main() → StartConsoleShell() → ExecuteCommand() → [gs_vstCommandTable] FormatHDD() → testMSD() → usb_sendSCSICommand() → formatSCSICommandUFI()
+ *  호출하는 곳 : usb_sendSCSICommand(), usb_sendSCSICommand_out()
+ *  호출하는 함수 : printf(), memset()
+ */
 static void formatSCSICommandUFI(uint8_t SCSIcommand, struct usb_CommandBlockWrapperUFI* cbw, uint32_t LBA, uint16_t TransferLength, usb_msd_t* msd)
 {
   #ifdef _USB_FUNCTION_DIAGNOSIS_
@@ -313,6 +389,19 @@ static void formatSCSICommandUFI(uint8_t SCSIcommand, struct usb_CommandBlockWra
     }
 }
 
+/**
+ *  결과(CSW) 확인하기
+ *
+ *  입력   : MSDStatus (void*) - 13바이트 결과
+ *           msd (usb_msd_t*) - USB 저장장치
+ *           TransferLength (uint16_t) - 데이터의 바이트 수
+ *           SCSIOpcode (uint8_t) - 보냈던 명령 번호
+ *  반환   : int - 0이면 성공, 음수면 오류의 종류
+ *  콜스택 : CPU 인터럽트 → ISRDivideError → CommonExceptionHandler() → DebugLog_EmergencyFlushFromException() → USB_MSD_Flush() → usb_sendSCSICommand() → checkSCSICommand()
+ *           또는 부트로더 → START → Main() → StartConsoleShell() → ExecuteCommand() → [gs_vstCommandTable] FormatHDD() → testMSD() → usb_sendSCSICommand() → checkSCSICommand()
+ *  호출하는 곳 : usb_sendSCSICommand(), usb_sendSCSICommand_out()
+ *  호출하는 함수 : memshow(), printf(), DebugLog_Write(), usb_resetRecoveryMSD()
+ */
 static int checkSCSICommand(void* MSDStatus, usb_msd_t* msd, uint16_t TransferLength, uint8_t SCSIOpcode)
 {
     // CSW Status
@@ -410,7 +499,21 @@ static int checkSCSICommand(void* MSDStatus, usb_msd_t* msd, uint16_t TransferLe
     return error;
 }
 
-/// cf. http://www.beyondlogic.org/usbnutshell/usb4.htm#Bulk
+/**
+ *  명령을 보내고 데이터 받기
+ *
+ *  입력   : msd (usb_msd_t*) - USB 저장장치
+ *           SCSIcommand (uint8_t) - SCSI 명령 번호 (0x28 = 읽기, 0x2A = 쓰기, 0x25 = 크기, 0x00 = 준비 확인)
+ *           LBA (uint32_t) - 시작 섹터
+ *           TransferLength (uint16_t) - 데이터의 바이트 수
+ *  출력   : dataBuffer (void*) - 받은 데이터. 데이터가 없는 명령이면 0
+ *           statusBuffer (void*) - 13바이트 결과. 0이면 넣지 않는다
+ *  반환   : bool - 성공하면 true
+ *  콜스택 : CPU 인터럽트 → ISRDivideError → CommonExceptionHandler() → DebugLog_EmergencyFlushFromException() → USB_MSD_Flush() → usb_sendSCSICommand()
+ *           또는 부트로더 → START → Main() → StartConsoleShell() → ExecuteCommand() → [gs_vstCommandTable] FormatHDD() → testMSD() → usb_sendSCSICommand()
+ *  호출하는 곳 : usb_setupMSD(), testDeviceReady(), testMSD(), USB_MSD_Flush(), usb_recoverMSD(), usb_transferSectors()
+ *  호출하는 함수 : printf(), formatSCSICommand(), usb_constructTransfer(), usb_outTransaction(), usb_scheduleTransfer(), usb_waitForTransfer(), usb_destructTransfer(), formatSCSICommandUFI(), usb_controlOut(), DebugLog_Write() 외 5개
+ */
 static bool usb_sendSCSICommand(usb_msd_t* msd, uint8_t SCSIcommand, uint32_t LBA, uint16_t TransferLength, void* dataBuffer, void* statusBuffer)
 {
   #ifdef _USB_FUNCTION_DIAGNOSIS_
@@ -532,6 +635,21 @@ static bool usb_sendSCSICommand(usb_msd_t* msd, uint8_t SCSIcommand, uint32_t LB
     return true;
 }
 
+/**
+ *  명령을 보내고 데이터 보내기 (쓰기)
+ *
+ *  입력   : msd (usb_msd_t*) - USB 저장장치
+ *           SCSIcommand (uint8_t) - SCSI 명령 번호 (0x28 = 읽기, 0x2A = 쓰기, 0x25 = 크기, 0x00 = 준비 확인)
+ *           LBA (uint32_t) - 시작 섹터
+ *           TransferLength (uint16_t) - 데이터의 바이트 수
+ *           dataBuffer (const void*) - 보낼 데이터
+ *  출력   : statusBuffer (void*) - 13바이트 결과. 0이면 넣지 않는다
+ *  반환   : bool - 성공하면 true
+ *  콜스택 : 부트로더 → START → Main() → … → [gs_vstCommandTable] UsbReadSector() → usb_readSectors() → usb_readSectorsLocked() → usb_transferSectors() → usb_sendSCSICommand_out()
+ *           또는 Win32 앱 → [gs_vWin32Exports] w32_JG_GetVolumes() → VFS_RescanAll() → BlockDev_ScanAll() → [USB_MSD] usb_readSectors() → usb_readSectorsLocked() → usb_transferSectors() → usb_sendSCSICommand_out()
+ *  호출하는 곳 : usb_transferSectors()
+ *  호출하는 함수 : formatSCSICommand(), usb_constructTransfer(), usb_outTransaction(), usb_scheduleTransfer(), usb_waitForTransfer(), usb_destructTransfer(), DebugLog_Write(), usb_clearFeatureHALT(), formatSCSICommandUFI(), usb_controlOut() 외 3개
+ */
 static bool usb_sendSCSICommand_out(usb_msd_t* msd, uint8_t SCSIcommand, uint32_t LBA, uint16_t TransferLength, const void* dataBuffer, void* statusBuffer)
 {
 
@@ -609,6 +727,15 @@ static bool usb_sendSCSICommand_out(usb_msd_t* msd, uint8_t SCSIcommand, uint32_
     return checkSCSICommand(statusBuffer, msd, TransferLength, SCSIcommand) == 0;
 }
 
+/**
+ *  장치가 준비될 때까지 묻기 (0x00, 0x03 명령)
+ *
+ *  입력   : msd (usb_msd_t*) - USB 저장장치
+ *  반환   : uint8_t - 마지막 상태 값 (0 = 준비됨)
+ *  콜스택 : 부트로더 → START → Main() → StartConsoleShell() → ExecuteCommand() → [gs_vstCommandTable] FormatHDD() → testMSD() → testDeviceReady()
+ *  호출하는 곳 : testMSD()
+ *  호출하는 함수 : printf(), usb_sendSCSICommand(), usb_delayMs(), showResultsRequestSense()
+ */
 static uint8_t testDeviceReady(usb_msd_t* msd)
 {
     uint32_t maxTest = 50; // was "uint8_t = 500", which wraps to 244
@@ -670,7 +797,15 @@ static uint8_t testDeviceReady(usb_msd_t* msd)
     return statusByte;
 }
 
-// http://en.wikipedia.org/wiki/SCSI_Inquiry_Command
+/**
+ *  장치 정보(INQUIRY)에서 이름 꺼내기
+ *
+ *  입력   : addr (const void*) - 받은 36바이트
+ *  반환   : char* - 제품 이름
+ *  콜스택 : 부트로더 → START → Main() → StartConsoleShell() → ExecuteCommand() → [gs_vstCommandTable] FormatHDD() → testMSD() → analyzeInquiry()
+ *  호출하는 곳 : testMSD()
+ *  호출하는 함수 : memcpy(), printf()
+ */
 static char* analyzeInquiry(const void* addr)
 {
     // cf. Jan Axelson, USB Mass Storage, page 140
@@ -762,6 +897,15 @@ static char* analyzeInquiry(const void* addr)
     return productID;
 }
 
+/**
+ *  장치 정보와 크기를 읽고 디스크로 등록하기
+ *
+ *  입력   : msd (usb_msd_t*) - USB 저장장치
+ *  반환   : 없음
+ *  콜스택 : 부트로더 → START → Main() → StartConsoleShell() → ExecuteCommand() → [gs_vstCommandTable] FormatHDD() → testMSD()
+ *  호출하는 곳 : FormatHDD()
+ *  호출하는 함수 : printf(), usb_sendSCSICommand(), analyzeInquiry(), testDeviceReady(), htonl()
+ */
 void testMSD(usb_msd_t* msd)
 {
     // start with correct endpoint toggles and reset interface
@@ -819,6 +963,18 @@ void testMSD(usb_msd_t* msd)
 }
 
 
+/**
+ *  첫 번째 USB 디스크 읽기 (옛 하드 디스크 함수와 같은 모양)
+ *
+ *  입력   : bPrimary (BOOL) - 쓰지 않음
+ *           bMaster (BOOL) - 쓰지 않음
+ *           dwLBA (DWORD) - 시작 섹터
+ *           iSectorCount (int) - 섹터 수
+ *  출력   : pcBuffer (char*) - 읽은 데이터
+ *  반환   : int - 성공하면 TRUE
+ *  콜스택 : 지금은 커널 안에서 호출하는 곳이 없다
+ *  호출하는 함수 : usb_readSectors(), GetDisk()
+ */
 int ReadUSBSector( BOOL bPrimary, BOOL bMaster, DWORD dwLBA,int iSectorCount, char* pcBuffer )
 {
 	int result = usb_readSectors(dwLBA,pcBuffer,iSectorCount,GetDisk(0));
@@ -828,6 +984,18 @@ int ReadUSBSector( BOOL bPrimary, BOOL bMaster, DWORD dwLBA,int iSectorCount, ch
 		return FALSE;
 }
 
+/**
+ *  첫 번째 USB 디스크 쓰기 (옛 하드 디스크 함수와 같은 모양)
+ *
+ *  입력   : bPrimary (BOOL) - 쓰지 않음
+ *           bMaster (BOOL) - 쓰지 않음
+ *           dwLBA (DWORD) - 시작 섹터
+ *           iSectorCount (int) - 섹터 수
+ *           pcBuffer (char*) - 쓸 데이터
+ *  반환   : int - 성공하면 TRUE
+ *  콜스택 : 지금은 커널 안에서 호출하는 곳이 없다
+ *  호출하는 함수 : usb_writeSectors(), GetDisk(), BlockDev_DropCache()
+ */
 int WriteUSBSector( BOOL bPrimary, BOOL bMaster, DWORD dwLBA,int iSectorCount, char* pcBuffer )
 {
 	int result = usb_writeSectors(dwLBA,pcBuffer,iSectorCount,GetDisk(0));
@@ -838,6 +1006,13 @@ int WriteUSBSector( BOOL bPrimary, BOOL bMaster, DWORD dwLBA,int iSectorCount, c
 		return FALSE;
 }
 
+/**
+ *  옛 하드 디스크 함수 표를 맞추기 위한 함수 (할 일 없음)
+ *
+ *  입력   : dwTotalSectorCount (DWORD) - 쓰지 않음
+ *  반환   : BOOL - TRUE
+ *  콜스택 : 지금은 커널 안에서 호출하는 곳이 없다
+ */
 BOOL InitializeUSBHDD( DWORD dwTotalSectorCount )
 {
     return TRUE;
@@ -846,6 +1021,16 @@ BOOL InitializeUSBHDD( DWORD dwTotalSectorCount )
 // Flash drives can answer "busy" for seconds in the middle of a write while they erase blocks
 #define USB_MSD_IO_TIMEOUT 10000
 
+/**
+ *  장치 안의 캐시를 저장하게 하기 (안전하게 빼기 전)
+ *
+ *  입력   : disk (disk_t*) - 디스크
+ *  반환   : BOOL - 성공하면 TRUE
+ *  콜스택 : CPU 인터럽트 → ISRDivideError → CommonExceptionHandler() → DebugLog_EmergencyFlushFromException() → USB_MSD_Flush()
+ *           또는 부트로더 → START → Main() → StartConsoleShell() → ExecuteCommand() → [gs_vstCommandTable] ShowUSBInfo() → VFS_EjectUSB() → USB_MSD_Flush()
+ *  호출하는 곳 : DebugLog_EmergencyFlushFromException(), VFS_EjectUSB()
+ *  호출하는 함수 : usb_sendSCSICommand()
+ */
 BOOL USB_MSD_Flush(disk_t* disk)
 {
     usb_msd_t* msd = disk->data;
@@ -858,8 +1043,16 @@ BOOL USB_MSD_Flush(disk_t* disk)
     return ok;
 }
 
-// Sectors per command: at most 64, and at most 32KB, because the SCSI layer passes the
-// byte count as uint16_t (64 sectors of 4096 bytes would wrap to 0).
+/**
+ *  명령 하나로 보낼 섹터 수
+ *
+ *  기능   : 32KB, 64섹터까지로 한다. 바이트 수를 16비트로 넘기기 때문에 더 크면 넘친다
+ *  입력   : secSize (uint32_t) - 섹터 크기
+ *  반환   : uint32_t - 섹터 수
+ *  콜스택 : 부트로더 → START → Main() → StartConsoleShell() → ExecuteCommand() → [gs_vstCommandTable] UsbReadSector() → usb_readSectors() → usb_readSectorsLocked() → usb_maxSectorsPerCommand()
+ *           또는 Win32 앱 → [gs_vWin32Exports] w32_JG_GetVolumes() → VFS_RescanAll() → BlockDev_ScanAll() → [USB_MSD] usb_readSectors() → usb_readSectorsLocked() → usb_maxSectorsPerCommand()
+ *  호출하는 곳 : usb_readSectorsLocked(), usb_writeSectorsLocked()
+ */
 static uint32_t usb_maxSectorsPerCommand(uint32_t secSize)
 {
     uint32_t sectors = 32768U / secSize;
@@ -867,8 +1060,17 @@ static uint32_t usb_maxSectorsPerCommand(uint32_t secSize)
     return (sectors > 64) ? 64 : sectors;
 }
 
-// Reset recovery, then wait until the drive accepts commands again. A command sent right after
-// the reset is taken for the rest of the aborted one.
+/**
+ *  오류가 난 장치를 되돌리고 준비될 때까지 기다리기
+ *
+ *  기능   : 초기화 바로 뒤에 보낸 명령은 끊긴 명령의 나머지로 여겨질 수 있어 확인하며 기다린다
+ *  입력   : msd (usb_msd_t*) - USB 저장장치
+ *  반환   : bool - 다시 쓸 수 있으면 true
+ *  콜스택 : 부트로더 → START → Main() → … → [gs_vstCommandTable] UsbReadSector() → usb_readSectors() → usb_readSectorsLocked() → usb_transferSectors() → usb_recoverMSD()
+ *           또는 Win32 앱 → [gs_vWin32Exports] w32_JG_GetVolumes() → VFS_RescanAll() → BlockDev_ScanAll() → [USB_MSD] usb_readSectors() → usb_readSectorsLocked() → usb_transferSectors() → usb_recoverMSD()
+ *  호출하는 곳 : usb_transferSectors()
+ *  호출하는 함수 : GetTickCount(), usb_resetRecoveryMSD(), usb_delayMs(), usb_sendSCSICommand(), DebugLog_Write()
+ */
 static bool usb_recoverMSD(usb_msd_t* msd)
 {
     QWORD start = GetTickCount();
@@ -894,7 +1096,21 @@ static bool usb_recoverMSD(usb_msd_t* msd)
     return false;
 }
 
-// READ(10) or WRITE(10) with recovery
+/**
+ *  섹터 읽기나 쓰기 명령 (오류가 나면 되돌리고 다시)
+ *
+ *  입력   : msd (usb_msd_t*) - USB 저장장치
+ *           write (bool) - true면 쓰기
+ *           lba (uint32_t) - 시작 섹터
+ *           length (uint16_t) - 바이트 수
+ *           buffer (void*) - 데이터
+ *  출력   : buffer (void*) - 데이터
+ *  반환   : bool - 성공하면 true
+ *  콜스택 : 부트로더 → START → Main() → StartConsoleShell() → ExecuteCommand() → [gs_vstCommandTable] UsbReadSector() → usb_readSectors() → usb_readSectorsLocked() → usb_transferSectors()
+ *           또는 Win32 앱 → [gs_vWin32Exports] w32_JG_GetVolumes() → VFS_RescanAll() → BlockDev_ScanAll() → [USB_MSD] usb_readSectors() → usb_readSectorsLocked() → usb_transferSectors()
+ *  호출하는 곳 : usb_readSectorsLocked(), usb_writeSectorsLocked()
+ *  호출하는 함수 : GetTickCount(), DebugLog_IsKernelCrashed(), usb_recoverMSD(), DebugLog_Write(), usb_sendSCSICommand_out(), usb_sendSCSICommand()
+ */
 static bool usb_transferSectors(usb_msd_t* msd, bool write, uint32_t lba, uint16_t length, void* buffer)
 {
     bool ok = false;
@@ -924,6 +1140,20 @@ static bool usb_transferSectors(usb_msd_t* msd, bool write, uint32_t lba, uint16
     return ok;
 }
 
+/**
+ *  섹터 읽기 (장치를 잡아 둔 상태에서)
+ *
+ *  입력   : sector (uint32_t) - 시작 섹터
+ *           count (uint32_t) - 섹터 수
+ *           device (disk_t*) - 디스크
+ *           msd (usb_msd_t*) - USB 저장장치
+ *  출력   : buffer (void*) - 읽은 데이터
+ *  반환   : FS_ERROR - CE_GOOD이면 성공
+ *  콜스택 : 부트로더 → START → Main() → StartConsoleShell() → ExecuteCommand() → [gs_vstCommandTable] UsbReadSector() → usb_readSectors() → usb_readSectorsLocked()
+ *           또는 Win32 앱 → [gs_vWin32Exports] w32_JG_GetVolumes() → VFS_RescanAll() → BlockDev_ScanAll() → [USB_MSD] usb_readSectors() → usb_readSectorsLocked()
+ *  호출하는 곳 : usb_readSectors()
+ *  호출하는 함수 : DebugLog_Write(), usb_maxSectorsPerCommand(), usb_transferSectors()
+ */
 static FS_ERROR usb_readSectorsLocked(uint32_t sector, void* buffer, uint32_t count, disk_t* device, usb_msd_t* msd)
 {
     uint32_t secSize = (device->sectorSize != 0) ? (uint32_t)device->sectorSize : 512;
@@ -954,6 +1184,21 @@ static FS_ERROR usb_readSectorsLocked(uint32_t sector, void* buffer, uint32_t co
     return CE_GOOD;
 }
 
+/**
+ *  섹터 읽기
+ *
+ *  기능   : 읽는 동안 장치 구조체가 사라지지 않게 잡아 둔다
+ *  입력   : sector (uint32_t) - 시작 섹터
+ *           count (uint32_t) - 섹터 수
+ *           device (disk_t*) - 디스크
+ *  출력   : buffer (void*) - 읽은 데이터
+ *  반환   : FS_ERROR - CE_GOOD이면 성공
+ *  콜스택 : 부트로더 → START → Main() → StartConsoleShell() → ExecuteCommand() → [gs_vstCommandTable] UsbReadSector() → usb_readSectors()
+ *           또는 Win32 앱 → [gs_vWin32Exports] w32_JG_GetVolumes() → VFS_RescanAll() → BlockDev_ScanAll() → [USB_MSD] usb_readSectors()
+ *  등록된 표 : USB_MSD
+ *  호출하는 곳 : UsbReadSector2(), ReadUSBSector(), UsbReadSector(), usb_diskio_read()
+ *  호출하는 함수 : usb_acquireDevicePtr(), usb_readSectorsLocked(), usb_releaseDevice()
+ */
 FS_ERROR usb_readSectors(uint32_t sector, void* buffer, uint32_t count, disk_t* device)
 {
     if (!device || !device->data || !buffer || count == 0)
@@ -968,6 +1213,20 @@ FS_ERROR usb_readSectors(uint32_t sector, void* buffer, uint32_t count, disk_t* 
     return result;
 }
 
+/**
+ *  섹터 쓰기 (장치를 잡아 둔 상태에서)
+ *
+ *  입력   : sector (uint32_t) - 시작 섹터
+ *           buffer (const void*) - 쓸 데이터
+ *           count (uint32_t) - 섹터 수
+ *           device (disk_t*) - 디스크
+ *           msd (usb_msd_t*) - USB 저장장치
+ *  반환   : FS_ERROR - CE_GOOD이면 성공
+ *  콜스택 : 부트로더 → START → Main() → StartConsoleShell() → ExecuteCommand() → [gs_vstCommandTable] UsbWriteSector() → usb_writeSectors() → usb_writeSectorsLocked()
+ *           또는 Win32 앱 → [gs_vWin32Exports] w32_JG_GetVolumes() → VFS_RescanAll() → BlockDev_ScanAll() → [USB_MSD] usb_writeSectors() → usb_writeSectorsLocked()
+ *  호출하는 곳 : usb_writeSectors()
+ *  호출하는 함수 : DebugLog_Write(), usb_maxSectorsPerCommand(), usb_transferSectors()
+ */
 static FS_ERROR usb_writeSectorsLocked(uint32_t sector, const void* buffer, uint32_t count, disk_t* device, usb_msd_t* msd)
 {
     uint32_t secSize = (device->sectorSize != 0) ? (uint32_t)device->sectorSize : 512;
@@ -998,6 +1257,21 @@ static FS_ERROR usb_writeSectorsLocked(uint32_t sector, const void* buffer, uint
     return CE_GOOD;
 }
 
+/**
+ *  섹터 쓰기
+ *
+ *  기능   : 쓰는 동안 장치 구조체가 사라지지 않게 잡아 둔다
+ *  입력   : sector (uint32_t) - 시작 섹터
+ *           buffer (const void*) - 쓸 데이터
+ *           count (uint32_t) - 섹터 수
+ *           device (disk_t*) - 디스크
+ *  반환   : FS_ERROR - CE_GOOD이면 성공
+ *  콜스택 : 부트로더 → START → Main() → StartConsoleShell() → ExecuteCommand() → [gs_vstCommandTable] UsbWriteSector() → usb_writeSectors()
+ *           또는 Win32 앱 → [gs_vWin32Exports] w32_JG_GetVolumes() → VFS_RescanAll() → BlockDev_ScanAll() → [USB_MSD] usb_writeSectors()
+ *  등록된 표 : USB_MSD
+ *  호출하는 곳 : WriteUSBSector(), UsbWriteSector(), usb_diskio_write()
+ *  호출하는 함수 : usb_acquireDevicePtr(), usb_writeSectorsLocked(), usb_releaseDevice()
+ */
 FS_ERROR usb_writeSectors(uint32_t sector, const void* buffer, uint32_t count, disk_t* device)
 {
     if (!device || !device->data || !buffer || count == 0)
@@ -1012,6 +1286,16 @@ FS_ERROR usb_writeSectors(uint32_t sector, const void* buffer, uint32_t count, d
     return result;
 }
 
+/**
+ *  장치와 두 엔드포인트를 처음 상태로 되돌리기 (Reset Recovery)
+ *
+ *  입력   : msd (usb_msd_t*) - USB 저장장치
+ *  반환   : 없음
+ *  콜스택 : CPU 인터럽트 → ISRDivideError → CommonExceptionHandler() → DebugLog_EmergencyFlushFromException() → USB_MSD_Flush() → usb_sendSCSICommand() → checkSCSICommand() → usb_resetRecoveryMSD()
+ *           또는 부트로더 → START → Main() → … → [gs_vstCommandTable] FormatHDD() → testMSD() → usb_sendSCSICommand() → checkSCSICommand() → usb_resetRecoveryMSD()
+ *  호출하는 곳 : checkSCSICommand(), usb_recoverMSD()
+ *  호출하는 함수 : DebugLog_Write(), usb_bulkReset(), usb_clearFeatureHALT()
+ */
 static void usb_resetRecoveryMSD(usb_msd_t* msd)
 {
     DebugLog_Write("USBMSD", "RESET_RECOVERY");
@@ -1025,6 +1309,15 @@ static void usb_resetRecoveryMSD(usb_msd_t* msd)
     msd->endpointInMSD->toggle = false;
 }
 
+/**
+ *  오류의 자세한 이유(REQUEST SENSE) 출력
+ *
+ *  입력   : addr (const void*) - 받은 18바이트
+ *  반환   : uint32_t - 오류 종류(Sense Key), 알 수 없으면 0xFFFFFFFF
+ *  콜스택 : 부트로더 → START → Main() → StartConsoleShell() → ExecuteCommand() → [gs_vstCommandTable] FormatHDD() → testMSD() → testDeviceReady() → showResultsRequestSense()
+ *  호출하는 곳 : testDeviceReady()
+ *  호출하는 함수 : printf()
+ */
 static uint32_t showResultsRequestSense(const void* addr)
 {
     uint32_t Valid        = getField(addr, 0, 7, 1); // byte 0, bit 7

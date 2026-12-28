@@ -1,3 +1,8 @@
+/**
+ *  파일 : FAT32/fat_types.h
+ *
+ *  전체 기능 : FAT 라이브러리의 자료형과 바이트 순서 바꾸기 매크로
+ */
 #ifndef __FAT_TYPES_H__
 #define __FAT_TYPES_H__
 
@@ -42,7 +47,9 @@
 // Big Endian - Swap required
 #else
 
+    // [비트] 두 바이트의 자리를 바꾼다 (큰 바이트부터 쓰는 CPU에서만)
     #define FAT_HTONS(n) ((((uint16)((n) & 0xff)) << 8) | (((n) & 0xff00) >> 8))
+    // [비트] 네 바이트의 순서를 뒤집는다 (큰 바이트부터 쓰는 CPU에서만)
     #define FAT_HTONL(n) (((((uint32)(n) & 0xFF)) << 24) | \
                     ((((uint32)(n) & 0xFF00)) << 8) | \
                     ((((uint32)(n) & 0xFF0000)) >> 8) | \

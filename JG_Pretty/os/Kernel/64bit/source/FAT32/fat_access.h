@@ -1,3 +1,8 @@
+/**
+ *  파일 : FAT32/fat_access.h
+ *
+ *  전체 기능 : FAT 라이브러리의 볼륨 구조체, 오류 번호, 섹터 접근 함수 선언
+ */
 #ifndef __FAT_ACCESS_H__
 #define __FAT_ACCESS_H__
 

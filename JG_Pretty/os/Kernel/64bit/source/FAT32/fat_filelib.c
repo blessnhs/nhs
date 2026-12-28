@@ -1,3 +1,12 @@
+/**
+ *  파일 : FAT32/fat_filelib.c
+ *
+ *  전체 기능 : 옛 FAT 파일 라이브러리(Ultra-Embedded FAT File IO Library, GPL)의 바깥 함수: fl_fopen, fl_fread 등
+ *    C 표준 함수와 비슷한 모양으로 파일을 다룬다. 지금 커널은 대부분 FS/vfs.c를 쓰고, 이 라이브러리는 옛 콘솔 명령에서만 쓴다
+ *    열린 파일은 FATFS_MAX_OPEN_FILES개(2개)까지이고, 섹터 하나 크기의 버퍼를 파일마다 가진다
+ *
+ *  이 파일을 쓰는 곳 : ConsoleShell.c, SystemCall.c, Loader.c, MODULE/ftp.c, Window.c, USB/usb.c, GUITask.c
+ */
 //-----------------------------------------------------------------------------
 //-----------------------------------------------------------------------------
 //                            FAT16/32 File IO Library
@@ -67,6 +76,16 @@ static void                _fl_init();
 //-----------------------------------------------------------------------------
 // _allocate_file: Find a slot in the open files buffer for a new file
 //-----------------------------------------------------------------------------
+/**
+ *  빈 파일 칸 얻기
+ *
+ *  입력   : 없음
+ *  반환   : FL_FILE* - 파일 칸, 모두 쓰는 중이면 NULL
+ *  콜스택 : 부트로더 → START → Main() → StartWindowManager() → InitializeGUISystem() → DrawBackgroundImage() → fl_fopen() → _open_file() → _allocate_file()
+ *           또는 사용자 프로그램(syscall) → SystemCallEntryPoint → ProcessSystemCall() → fl_fopen() → _open_file() → _allocate_file()
+ *  호출하는 곳 : _create_directory(), _open_file(), _create_file()
+ *  호출하는 함수 : fat_list_pop_head(), fat_list_insert_last()
+ */
 static FL_FILE* _allocate_file(void)
 {
     // Allocate free file
@@ -81,6 +100,16 @@ static FL_FILE* _allocate_file(void)
 //-----------------------------------------------------------------------------
 // _check_file_open: Returns true if the file is already open
 //-----------------------------------------------------------------------------
+/**
+ *  같은 파일이 이미 열려 있는가
+ *
+ *  입력   : file (FL_FILE*) - 열린 파일
+ *  반환   : int - 열려 있으면 1, 아니면 0
+ *  콜스택 : 부트로더 → START → Main() → StartWindowManager() → InitializeGUISystem() → DrawBackgroundImage() → fl_fopen() → _open_file() → _check_file_open()
+ *           또는 사용자 프로그램(syscall) → SystemCallEntryPoint → ProcessSystemCall() → fl_fopen() → _open_file() → _check_file_open()
+ *  호출하는 곳 : _create_directory(), _open_file(), _create_file()
+ *  호출하는 함수 : fatfs_compare_names()
+ */
 static int _check_file_open(FL_FILE* file)
 {
     struct fat_node *node;
@@ -104,6 +133,16 @@ static int _check_file_open(FL_FILE* file)
 //-----------------------------------------------------------------------------
 // _free_file: Free open file handle
 //-----------------------------------------------------------------------------
+/**
+ *  파일 칸 돌려주기
+ *
+ *  입력   : file (FL_FILE*) - 열린 파일
+ *  반환   : 없음
+ *  콜스택 : 부트로더 → START → Main() → StartWindowManager() → InitializeGUISystem() → DrawBackgroundImage() → fl_fclose() → _free_file()
+ *           또는 사용자 프로그램(syscall) → SystemCallEntryPoint → ProcessSystemCall() → fl_fclose() → _free_file()
+ *  호출하는 곳 : _create_directory(), _open_file(), _create_file(), fl_fclose()
+ *  호출하는 함수 : fat_list_remove(), fat_list_insert_last()
+ */
 static void _free_file(FL_FILE* file)
 {
     // Remove from open list
@@ -121,6 +160,17 @@ static void _free_file(FL_FILE* file)
 // _open_directory: Cycle through path string to find the start cluster
 // address of the highest subdir.
 //-----------------------------------------------------------------------------
+/**
+ *  경로의 폴더 찾기
+ *
+ *  입력   : path (char*) - 경로
+ *  출력   : pathCluster (uint32*) - 폴더의 첫 클러스터
+ *  반환   : int - 있으면 1, 없으면 0
+ *  콜스택 : 부트로더 → START → Main() → StartWindowManager() → InitializeGUISystem() → DrawBackgroundImage() → fl_fopen() → _open_file() → _open_directory()
+ *           또는 사용자 프로그램(syscall) → SystemCallEntryPoint → ProcessSystemCall() → fl_fopen() → _open_file() → _open_directory()
+ *  호출하는 곳 : _create_directory(), _open_file(), _create_file(), fl_opendir()
+ *  호출하는 함수 : fatfs_get_root_cluster(), fatfs_total_path_levels(), fatfs_get_substring(), fatfs_get_file_entry(), fatfs_entry_is_dir()
+ */
 static int _open_directory(char *path, uint32 *pathCluster)
 {
     int levels;
@@ -146,6 +196,7 @@ static int _open_directory(char *path, uint32 *pathCluster)
         {
             // Check entry is folder
             if (fatfs_entry_is_dir(&sfEntry))
+                // [비트] 첫 클러스터 번호는 위 16비트와 아래 16비트로 나뉘어 있다
                 startcluster = ((FAT_HTONS((uint32)sfEntry.FstClusHI))<<16) + FAT_HTONS(sfEntry.FstClusLO);
             else
                 return 0;
@@ -161,6 +212,15 @@ static int _open_directory(char *path, uint32 *pathCluster)
 // _create_directory: Cycle through path string and create the end directory
 //-----------------------------------------------------------------------------
 #if FATFS_INC_WRITE_SUPPORT
+/**
+ *  폴더 만들기
+ *
+ *  입력   : path (char*) - 경로
+ *  반환   : int - 성공하면 1, 실패하면 0
+ *  콜스택 : 부트로더 → START → Main() → StartConsoleShell() → ExecuteCommand() → [gs_vstCommandTable] CreateDirectory() → fl_createdirectory() → _create_directory()
+ *  호출하는 곳 : fl_createdirectory()
+ *  호출하는 함수 : _allocate_file(), memset(), fatfs_split_path(), _free_file(), _check_file_open(), fatfs_get_root_cluster(), _open_directory(), fatfs_get_file_entry(), fatfs_allocate_free_space(), fatfs_write_sector() 외 7개
+ */
 static int _create_directory(char *path)
 {
     FL_FILE* file;
@@ -320,6 +380,16 @@ static int _create_directory(char *path)
 //-----------------------------------------------------------------------------
 // _open_file: Open a file for reading
 //-----------------------------------------------------------------------------
+/**
+ *  이미 있는 파일 열기
+ *
+ *  입력   : path (const char*) - 경로
+ *  반환   : FL_FILE* - 열린 파일, 없으면 NULL
+ *  콜스택 : 부트로더 → START → Main() → StartWindowManager() → InitializeGUISystem() → DrawBackgroundImage() → fl_fopen() → _open_file()
+ *           또는 사용자 프로그램(syscall) → SystemCallEntryPoint → ProcessSystemCall() → fl_fopen() → _open_file()
+ *  호출하는 곳 : fl_fopen()
+ *  호출하는 함수 : _allocate_file(), memset(), fatfs_split_path(), _free_file(), _check_file_open(), fatfs_get_root_cluster(), _open_directory(), fatfs_get_file_entry(), fatfs_entry_is_file(), memcpy() 외 2개
+ */
 static FL_FILE* _open_file(const char *path)
 {
     FL_FILE* file;
@@ -370,6 +440,7 @@ static FL_FILE* _open_file(const char *path)
             memcpy(file->shortfilename, sfEntry.Name, FAT_SFN_SIZE_FULL);
             file->filelength = FAT_HTONL(sfEntry.FileSize);
             file->bytenum = 0;
+            // [비트] 첫 클러스터 번호는 위 16비트와 아래 16비트로 나뉘어 있다
             file->startcluster = ((FAT_HTONS((uint32)sfEntry.FstClusHI))<<16) + FAT_HTONS(sfEntry.FstClusLO);
             file->file_data_address = 0xFFFFFFFF;
             file->file_data_dirty = 0;
@@ -393,6 +464,16 @@ static FL_FILE* _open_file(const char *path)
 // _create_file: Create a new file
 //-----------------------------------------------------------------------------
 #if FATFS_INC_WRITE_SUPPORT
+/**
+ *  새 파일 만들고 열기
+ *
+ *  입력   : filename (const char*) - 파일 경로
+ *  반환   : FL_FILE* - 열린 파일, 실패하면 NULL
+ *  콜스택 : 부트로더 → START → Main() → StartWindowManager() → InitializeGUISystem() → DrawBackgroundImage() → fl_fopen() → _create_file()
+ *           또는 사용자 프로그램(syscall) → SystemCallEntryPoint → ProcessSystemCall() → fl_fopen() → _create_file()
+ *  호출하는 곳 : fl_fopen()
+ *  호출하는 함수 : _allocate_file(), memset(), fatfs_split_path(), _free_file(), _check_file_open(), fatfs_get_root_cluster(), _open_directory(), fatfs_get_file_entry(), fatfs_allocate_free_space(), fatfs_lfn_create_sfn() 외 7개
+ */
 static FL_FILE* _create_file(const char *filename)
 {
     FL_FILE* file;
@@ -544,6 +625,19 @@ static FL_FILE* _create_file(const char *filename)
 //-----------------------------------------------------------------------------
 // _read_sectors: Read sector(s) from disk to file
 //-----------------------------------------------------------------------------
+/**
+ *  파일에서 섹터 단위로 읽기 (한 클러스터 안에서만)
+ *
+ *  입력   : file (FL_FILE*) - 열린 파일
+ *           offset (uint32) - 파일 안의 섹터 순번
+ *           count (uint32) - 섹터 수
+ *  출력   : buffer (uint8*) - 읽은 데이터
+ *  반환   : uint32 - 읽은 섹터 수, 실패하면 0
+ *  콜스택 : 부트로더 → START → Main() → StartWindowManager() → InitializeGUISystem() → DrawBackgroundImage() → fl_fread() → _read_sectors()
+ *           또는 사용자 프로그램(syscall) → SystemCallEntryPoint → ProcessSystemCall() → fl_fread() → _read_sectors()
+ *  호출하는 곳 : fl_fread(), fl_fwrite()
+ *  호출하는 함수 : fatfs_cache_get_next_cluster(), fatfs_find_next_cluster(), fatfs_cache_set_next_cluster(), fatfs_lba_of_cluster(), fatfs_sector_read()
+ */
 static uint32 _read_sectors(FL_FILE* file, uint32 offset, uint8 *buffer, uint32 count)
 {
     uint32 Sector = 0;
@@ -627,6 +721,16 @@ static uint32 _read_sectors(FL_FILE* file, uint32 offset, uint8 *buffer, uint32 
 //-----------------------------------------------------------------------------
 // fl_init: Initialise library
 //-----------------------------------------------------------------------------
+/**
+ *  라이브러리 준비 (파일 칸 목록 만들기)
+ *
+ *  입력   : 없음
+ *  반환   : 없음
+ *  콜스택 : 부트로더 → START → Main() → StartWindowManager() → InitializeGUISystem() → DrawBackgroundImage() → fl_fopen() → fl_init()
+ *           또는 사용자 프로그램(syscall) → SystemCallEntryPoint → ProcessSystemCall() → fl_fopen() → fl_init()
+ *  호출하는 곳 : fl_attach_media(), fl_shutdown(), fl_fopen(), fl_fflush(), fl_fclose(), fl_fread(), fl_fseek(), fl_fwrite() 외 6곳
+ *  호출하는 함수 : fat_list_init(), fat_list_insert_last()
+ */
 void fl_init(void)
 {
     int i;
@@ -643,6 +747,14 @@ void fl_init(void)
 //-----------------------------------------------------------------------------
 // fl_attach_locks:
 //-----------------------------------------------------------------------------
+/**
+ *  여러 태스크가 쓸 때의 잠금 함수 정하기
+ *
+ *  입력   : lock (void (*)(void)) - 잠그는 함수
+ *           unlock (void (*)(void)) - 푸는 함수
+ *  반환   : 없음
+ *  콜스택 : 지금은 커널 안에서 호출하는 곳이 없다
+ */
 void fl_attach_locks(void (*lock)(void), void (*unlock)(void))
 {
     _fs.fl_lock = lock;
@@ -651,6 +763,17 @@ void fl_attach_locks(void (*lock)(void), void (*unlock)(void))
 //-----------------------------------------------------------------------------
 // fl_attach_media:
 //-----------------------------------------------------------------------------
+/**
+ *  디스크 읽기, 쓰기 함수를 정하고 FAT 볼륨 열기
+ *
+ *  입력   : rd (fn_diskio_read) - 섹터 읽기 함수
+ *           wr (fn_diskio_write) - 섹터 쓰기 함수
+ *  반환   : int - FAT_INIT_OK(0)면 성공, 아니면 오류 번호
+ *  콜스택 : 부트로더 → START → Main() → BootDevices() → (태스크) deviceManager_checkDrives() → usb_hubWatchdog() → hc_setupHubChildDevice() → usb_setupDevice() → fl_attach_media()
+ *           또는 드라이버(.sys) → [gs_jgExports] dk_JgUsbBulk() → [USB_UHCI] uhci_pollDisk() → uhci_portCheck() → hc_setupUSBDevice() → usb_setupDevice() → fl_attach_media()
+ *  호출하는 곳 : usb_setupDevice()
+ *  호출하는 함수 : fl_init(), fatfs_init()
+ */
 int fl_attach_media(fn_diskio_read rd, fn_diskio_write wr)
 {
     int res;
@@ -674,6 +797,14 @@ int fl_attach_media(fn_diskio_read rd, fn_diskio_write wr)
 //-----------------------------------------------------------------------------
 // fl_shutdown: Call before shutting down system
 //-----------------------------------------------------------------------------
+/**
+ *  끝내기 전에 고친 FAT를 디스크에 쓰기
+ *
+ *  입력   : 없음
+ *  반환   : 없음
+ *  콜스택 : 지금은 커널 안에서 호출하는 곳이 없다
+ *  호출하는 함수 : fl_init(), fatfs_fat_purge()
+ */
 void fl_shutdown(void)
 {
     // If first call to library, initialise
@@ -686,6 +817,17 @@ void fl_shutdown(void)
 //-----------------------------------------------------------------------------
 // fopen: Open or Create a file for reading or writing
 //-----------------------------------------------------------------------------
+/**
+ *  파일 열기
+ *
+ *  입력   : path (const char*) - 경로
+ *           mode (const char*) - "r", "w", "a"와 "+", "b"를 붙인 문자열
+ *  반환   : void* - 열린 파일, 실패하면 NULL
+ *  콜스택 : 부트로더 → START → Main() → StartWindowManager() → InitializeGUISystem() → DrawBackgroundImage() → fl_fopen()
+ *           또는 사용자 프로그램(syscall) → SystemCallEntryPoint → ProcessSystemCall() → fl_fopen()
+ *  호출하는 곳 : fl_remove(), CreateFile(), WriteDataToFile(), ReadDataFromFile(), Cat(), InstallPackage(), ExecuteProgram(), downloadFile() 외 2곳
+ *  호출하는 함수 : fl_init(), strlen(), _open_file(), _create_file()
+ */
 void* fl_fopen(const char *path, const char *mode)
 {
     int i;
@@ -725,39 +867,58 @@ void* fl_fopen(const char *path, const char *mode)
         {
         case 'r':
         case 'R':
+            // [비트] 읽기
             flags |= FILE_READ;
             break;
         case 'w':
         case 'W':
+            // [비트] 쓰기: 이미 있으면 비우고, 없으면 만든다
             flags |= FILE_WRITE;
+            // [비트] 이미 있는 내용을 지운다
             flags |= FILE_ERASE;
+            // [비트] 없으면 만든다
             flags |= FILE_CREATE;
             break;
         case 'a':
         case 'A':
+            // [비트] 덧붙이기: 항상 끝에 쓰고, 없으면 만든다
             flags |= FILE_WRITE;
+            // [비트] 항상 끝에 쓴다
             flags |= FILE_APPEND;
+            // [비트] 없으면 만든다
             flags |= FILE_CREATE;
             break;
         case '+':
+            // [비트] "r+"는 쓰기도 허락한다
             if (flags & FILE_READ)
+                // [비트] 쓰기를 더한다
                 flags |= FILE_WRITE;
+            // [비트] "w+"는 읽기도 허락한다
             else if (flags & FILE_WRITE)
             {
+                // [비트] 읽기를 더한다
                 flags |= FILE_READ;
+                // [비트] 이미 있는 내용을 지운다
                 flags |= FILE_ERASE;
+                // [비트] 없으면 만든다
                 flags |= FILE_CREATE;
             }
+            // [비트] "a+"는 읽기도 허락한다
             else if (flags & FILE_APPEND)
             {
+                // [비트] 읽기를 더한다
                 flags |= FILE_READ;
+                // [비트] 쓰기를 더한다
                 flags |= FILE_WRITE;
+                // [비트] 항상 끝에 쓴다
                 flags |= FILE_APPEND;
+                // [비트] 없으면 만든다
                 flags |= FILE_CREATE;
             }
             break;
         case 'b':
         case 'B':
+            // [비트] 이진 파일 표시 (동작은 같다)
             flags |= FILE_BINARY;
             break;
         }
@@ -767,28 +928,35 @@ void* fl_fopen(const char *path, const char *mode)
 
 #if FATFS_INC_WRITE_SUPPORT == 0
     // No write support!
+    // [비트] 쓰기를 지원하지 않게 빌드했으면 쓰기 비트를 모두 끈다
     flags &= ~(FILE_CREATE | FILE_WRITE | FILE_APPEND);
 #endif
 
     // No write access - remove write/modify flags
     if (!_fs.disk_io.write_media)
+        // [비트] 디스크에 쓰는 함수가 없으면 쓰기 비트를 모두 끈다
         flags &= ~(FILE_CREATE | FILE_WRITE | FILE_APPEND);
 
     FL_LOCK(&_fs);
 
     // Read
+    // [비트] 읽기면 이미 있는 파일을 연다
     if (flags & FILE_READ)
         file = _open_file(path);
 
     // Create New
 #if FATFS_INC_WRITE_SUPPORT
+    // [비트] 없고 만들기 비트가 있으면 새로 만든다
     if (!file && (flags & FILE_CREATE))
         file = _create_file(path);
 #endif
 
     // Write Existing (and not open due to read or create)
+    // [비트] 읽기가 아니면
     if (!(flags & FILE_READ))
+        // [비트] 만들기 비트가 있으면 새로 만든다
         if ((flags & FILE_CREATE) && !file)
+            // [비트] 쓰기나 덧붙이기면 이미 있는 파일을 연다
             if (flags & (FILE_WRITE | FILE_APPEND))
                 file = _open_file(path);
 
@@ -802,6 +970,19 @@ void* fl_fopen(const char *path, const char *mode)
 // _write_sectors: Write sector(s) to disk
 //-----------------------------------------------------------------------------
 #if FATFS_INC_WRITE_SUPPORT
+/**
+ *  파일에 섹터 단위로 쓰기 (모자라면 클러스터를 더 붙인다)
+ *
+ *  입력   : file (FL_FILE*) - 열린 파일
+ *           offset (uint32) - 파일 안의 섹터 순번
+ *           buf (uint8*) - 쓸 데이터
+ *           count (uint32) - 섹터 수
+ *  반환   : uint32 - 쓴 섹터 수, 실패하면 0
+ *  콜스택 : 사용자 프로그램(syscall) → SystemCallEntryPoint → ProcessSystemCall() → fl_fwrite() → _write_sectors()
+ *           또는 부트로더 → START → Main() → InitializeSystemCall() → (콜백) SystemCallEntryPoint → ProcessSystemCall() → fl_fwrite() → _write_sectors()
+ *  호출하는 곳 : fl_fflush(), fl_fwrite()
+ *  호출하는 함수 : fatfs_cache_get_next_cluster(), fatfs_find_next_cluster(), fatfs_cache_set_next_cluster(), fatfs_add_free_space(), fatfs_lba_of_cluster(), fatfs_sector_write()
+ */
 static uint32 _write_sectors(FL_FILE* file, uint32 offset, uint8 *buf, uint32 count)
 {
     uint32 SectorNumber = 0;
@@ -890,6 +1071,16 @@ static uint32 _write_sectors(FL_FILE* file, uint32 offset, uint8 *buf, uint32 co
 //-----------------------------------------------------------------------------
 // fl_fflush: Flush un-written data to the file
 //-----------------------------------------------------------------------------
+/**
+ *  버퍼에 남은 내용을 디스크에 쓰기
+ *
+ *  입력   : f (void*) - 열린 파일 (fl_fopen이 돌려준 값)
+ *  반환   : int - 0
+ *  콜스택 : 부트로더 → START → Main() → StartWindowManager() → InitializeGUISystem() → DrawBackgroundImage() → fl_fclose() → fl_fflush()
+ *           또는 사용자 프로그램(syscall) → SystemCallEntryPoint → ProcessSystemCall() → fl_fread() → fl_fflush()
+ *  호출하는 곳 : fl_fclose(), fl_fread(), fl_fwrite()
+ *  호출하는 함수 : fl_init(), _write_sectors()
+ */
 int fl_fflush(void *f)
 {
 #if FATFS_INC_WRITE_SUPPORT
@@ -918,6 +1109,16 @@ int fl_fflush(void *f)
 //-----------------------------------------------------------------------------
 // fl_fclose: Close an open file
 //-----------------------------------------------------------------------------
+/**
+ *  파일 닫기 (남은 내용과 크기를 저장)
+ *
+ *  입력   : f (void*) - 열린 파일 (fl_fopen이 돌려준 값)
+ *  반환   : 없음
+ *  콜스택 : 부트로더 → START → Main() → StartWindowManager() → InitializeGUISystem() → DrawBackgroundImage() → fl_fclose()
+ *           또는 사용자 프로그램(syscall) → SystemCallEntryPoint → ProcessSystemCall() → fl_fclose()
+ *  호출하는 곳 : fl_remove(), CreateFile(), WriteDataToFile(), ReadDataFromFile(), Cat(), InstallPackage(), ExecuteProgram(), downloadFile() 외 2곳
+ *  호출하는 함수 : fl_init(), fl_fflush(), fatfs_update_file_length(), _free_file(), fatfs_fat_purge()
+ */
 void fl_fclose(void *f)
 {
     FL_FILE *file = (FL_FILE *)f;
@@ -960,6 +1161,15 @@ void fl_fclose(void *f)
 //-----------------------------------------------------------------------------
 // fl_fgetc: Get a character in the stream
 //-----------------------------------------------------------------------------
+/**
+ *  글자 하나 읽기
+ *
+ *  입력   : f (void*) - 열린 파일 (fl_fopen이 돌려준 값)
+ *  반환   : int - 글자, 끝이면 음수
+ *  콜스택 : 부트로더 → START → Main() → StartConsoleShell() → ExecuteCommand() → [gs_vstCommandTable] Cat() → fl_fgetc()
+ *  호출하는 곳 : fl_fgets(), Cat()
+ *  호출하는 함수 : fl_fread()
+ */
 int fl_fgetc(void *f)
 {
     int res;
@@ -974,6 +1184,16 @@ int fl_fgetc(void *f)
 //-----------------------------------------------------------------------------
 // fl_fgets: Get a string from a stream
 //-----------------------------------------------------------------------------
+/**
+ *  한 줄 읽기
+ *
+ *  입력   : n (int) - s의 크기
+ *           f (void*) - 열린 파일 (fl_fopen이 돌려준 값)
+ *  출력   : s (char*) - 읽은 줄
+ *  반환   : char* - s, 더 읽을 것이 없으면 0
+ *  콜스택 : 지금은 커널 안에서 호출하는 곳이 없다
+ *  호출하는 함수 : fl_fgetc()
+ */
 char *fl_fgets(char *s, int n, void *f)
 {
     int idx = 0;
@@ -1007,6 +1227,19 @@ char *fl_fgets(char *s, int n, void *f)
 //-----------------------------------------------------------------------------
 // fl_fread: Read a block of data from the file
 //-----------------------------------------------------------------------------
+/**
+ *  파일 읽기
+ *
+ *  입력   : size (int) - 항목 하나의 크기
+ *           length (int) - 항목 수
+ *           f (void*) - 열린 파일 (fl_fopen이 돌려준 값)
+ *  출력   : buffer (void*) - 읽은 데이터
+ *  반환   : int - 읽은 바이트 수, 실패하거나 끝이면 -1
+ *  콜스택 : 부트로더 → START → Main() → StartWindowManager() → InitializeGUISystem() → DrawBackgroundImage() → fl_fread()
+ *           또는 사용자 프로그램(syscall) → SystemCallEntryPoint → ProcessSystemCall() → fl_fread()
+ *  호출하는 곳 : fl_fgetc(), ReadDataFromFile(), ExecuteProgram(), ProcessSystemCall(), DrawBackgroundImage()
+ *  호출하는 함수 : fl_init(), _read_sectors(), fl_fflush(), memcpy()
+ */
 int fl_fread(void * buffer, int size, int length, void *f )
 {
     uint32 sector;
@@ -1024,6 +1257,7 @@ int fl_fread(void * buffer, int size, int length, void *f )
         return -1;
 
     // No read permissions
+    // [비트] 읽기로 열지 않은 파일이면 실패
     if (!(file->flags & FILE_READ))
         return -1;
 
@@ -1109,6 +1343,18 @@ int fl_fread(void * buffer, int size, int length, void *f )
 //-----------------------------------------------------------------------------
 // fl_fseek: Seek to a specific place in the file
 //-----------------------------------------------------------------------------
+/**
+ *  읽고 쓸 위치 옮기기
+ *
+ *  입력   : f (void*) - 열린 파일 (fl_fopen이 돌려준 값)
+ *           offset (long) - 옮길 거리
+ *           origin (int) - SEEK_SET, SEEK_CUR, SEEK_END (SEEK_END는 offset이 0일 때만)
+ *  반환   : int - 성공하면 0, 실패하면 -1
+ *  콜스택 : 사용자 프로그램(syscall) → SystemCallEntryPoint → ProcessSystemCall() → fl_fseek()
+ *           또는 부트로더 → START → Main() → InitializeSystemCall() → (콜백) SystemCallEntryPoint → ProcessSystemCall() → fl_fseek()
+ *  호출하는 곳 : ProcessSystemCall()
+ *  호출하는 함수 : fl_init()
+ */
 int fl_fseek( void *f, long offset, int origin )
 {
     FL_FILE *file = (FL_FILE *)f;
@@ -1178,6 +1424,15 @@ int fl_fseek( void *f, long offset, int origin )
 //-----------------------------------------------------------------------------
 // fl_fgetpos: Get the current file position
 //-----------------------------------------------------------------------------
+/**
+ *  지금 위치 얻기
+ *
+ *  입력   : f (void*) - 열린 파일 (fl_fopen이 돌려준 값)
+ *  출력   : position (uint32*) - 위치
+ *  반환   : int - 성공하면 0, 실패하면 -1
+ *  콜스택 : 상위 호출이 없는 함수에서만 쓰인다 (지금은 실행되지 않는다)
+ *  호출하는 곳 : fl_ftell()
+ */
 int fl_fgetpos(void *f , uint32 * position)
 {
     FL_FILE *file = (FL_FILE *)f;
@@ -1197,6 +1452,14 @@ int fl_fgetpos(void *f , uint32 * position)
 //-----------------------------------------------------------------------------
 // fl_ftell: Get the current file position
 //-----------------------------------------------------------------------------
+/**
+ *  지금 위치
+ *
+ *  입력   : f (void*) - 열린 파일 (fl_fopen이 돌려준 값)
+ *  반환   : long - 위치
+ *  콜스택 : 지금은 커널 안에서 호출하는 곳이 없다
+ *  호출하는 함수 : fl_fgetpos()
+ */
 long fl_ftell(void *f)
 {
     uint32 pos = 0;
@@ -1208,6 +1471,13 @@ long fl_ftell(void *f)
 //-----------------------------------------------------------------------------
 // fl_feof: Is the file pointer at the end of the stream?
 //-----------------------------------------------------------------------------
+/**
+ *  파일의 끝인가
+ *
+ *  입력   : f (void*) - 열린 파일 (fl_fopen이 돌려준 값)
+ *  반환   : int - 끝이면 EOF(-1), 아니면 0
+ *  콜스택 : 지금은 커널 안에서 호출하는 곳이 없다
+ */
 int fl_feof(void *f)
 {
     FL_FILE *file = (FL_FILE *)f;
@@ -1231,6 +1501,15 @@ int fl_feof(void *f)
 // fl_fputc: Write a character to the stream
 //-----------------------------------------------------------------------------
 #if FATFS_INC_WRITE_SUPPORT
+/**
+ *  글자 하나 쓰기
+ *
+ *  입력   : c (int) - 글자
+ *           f (void*) - 열린 파일 (fl_fopen이 돌려준 값)
+ *  반환   : int - 쓴 글자, 실패하면 음수
+ *  콜스택 : 지금은 커널 안에서 호출하는 곳이 없다
+ *  호출하는 함수 : fl_fwrite()
+ */
 int fl_fputc(int c, void *f)
 {
     uint8 data = (uint8)c;
@@ -1247,6 +1526,19 @@ int fl_fputc(int c, void *f)
 // fl_fwrite: Write a block of data to the stream
 //-----------------------------------------------------------------------------
 #if FATFS_INC_WRITE_SUPPORT
+/**
+ *  파일 쓰기
+ *
+ *  입력   : data (const void*) - 쓸 데이터
+ *           size (int) - 항목 하나의 크기
+ *           count (int) - 항목 수
+ *           f (void*) - 열린 파일 (fl_fopen이 돌려준 값)
+ *  반환   : int - 쓴 바이트 수, 실패하면 -1
+ *  콜스택 : 사용자 프로그램(syscall) → SystemCallEntryPoint → ProcessSystemCall() → fl_fwrite()
+ *           또는 부트로더 → START → Main() → InitializeSystemCall() → (콜백) SystemCallEntryPoint → ProcessSystemCall() → fl_fwrite()
+ *  호출하는 곳 : fl_fputc(), fl_fputs(), WriteDataToFile(), InstallPackage(), downloadFile(), ProcessSystemCall()
+ *  호출하는 함수 : fl_init(), fl_fflush(), _write_sectors(), _read_sectors(), memset(), memcpy()
+ */
 int fl_fwrite(const void * data, int size, int count, void *f )
 {
     FL_FILE *file = (FL_FILE *)f;
@@ -1266,6 +1558,7 @@ int fl_fwrite(const void * data, int size, int count, void *f )
     FL_LOCK(&_fs);
 
     // No write permissions
+    // [비트] 쓰기로 열지 않은 파일이면 실패
     if (!(file->flags & FILE_WRITE))
     {
         FL_UNLOCK(&_fs);
@@ -1273,6 +1566,7 @@ int fl_fwrite(const void * data, int size, int count, void *f )
     }
 
     // Append writes to end of file
+    // [비트] 덧붙이기면 항상 파일의 끝으로 옮긴다
     if (file->flags & FILE_APPEND)
         file->bytenum = file->filelength;
     // Else write to current position
@@ -1394,6 +1688,16 @@ int fl_fwrite(const void * data, int size, int count, void *f )
 // fl_fputs: Write a character string to the stream
 //-----------------------------------------------------------------------------
 #if FATFS_INC_WRITE_SUPPORT
+/**
+ *  문자열 쓰기
+ *
+ *  입력   : str (const char*) - 문자열
+ *           f (void*) - 열린 파일 (fl_fopen이 돌려준 값)
+ *  반환   : int - 쓴 바이트 수, 실패하면 음수
+ *  콜스택 : 부트로더 → START → Main() → StartConsoleShell() → ExecuteCommand() → [gs_vstCommandTable] CreateFile() → fl_fputs()
+ *  호출하는 곳 : CreateFile()
+ *  호출하는 함수 : strlen(), fl_fwrite()
+ */
 int fl_fputs(const char * str, void *f)
 {
     int len = (int)strlen(str);
@@ -1409,6 +1713,16 @@ int fl_fputs(const char * str, void *f)
 // fl_remove: Remove a file from the filesystem
 //-----------------------------------------------------------------------------
 #if FATFS_INC_WRITE_SUPPORT
+/**
+ *  파일 지우기
+ *
+ *  입력   : filename (const char*) - 파일 경로
+ *  반환   : int - 성공하면 0, 실패하면 -1
+ *  콜스택 : 사용자 프로그램(syscall) → SystemCallEntryPoint → ProcessSystemCall() → fl_remove()
+ *           또는 부트로더 → START → Main() → InitializeSystemCall() → (콜백) SystemCallEntryPoint → ProcessSystemCall() → fl_remove()
+ *  호출하는 곳 : DeleteFile(), ProcessSystemCall()
+ *  호출하는 함수 : fl_fopen(), fatfs_free_cluster_chain(), fatfs_mark_file_deleted(), fl_fclose()
+ */
 int fl_remove( const char * filename )
 {
     FL_FILE* file;
@@ -1444,6 +1758,15 @@ int fl_remove( const char * filename )
 // fl_createdirectory: Create a directory based on a path
 //-----------------------------------------------------------------------------
 #if FATFS_INC_WRITE_SUPPORT
+/**
+ *  폴더 만들기
+ *
+ *  입력   : path (const char*) - 경로
+ *  반환   : int - 성공하면 1, 실패하면 0
+ *  콜스택 : 부트로더 → START → Main() → StartConsoleShell() → ExecuteCommand() → [gs_vstCommandTable] CreateDirectory() → fl_createdirectory()
+ *  호출하는 곳 : CreateDirectory()
+ *  호출하는 함수 : fl_init(), _create_directory()
+ */
 int fl_createdirectory(const char *path)
 {
     int res;
@@ -1462,6 +1785,16 @@ int fl_createdirectory(const char *path)
 // fl_listdirectory: List a directory based on a path
 //-----------------------------------------------------------------------------
 #if FATFS_DIR_LIST_SUPPORT
+/**
+ *  폴더의 파일 목록 얻기
+ *
+ *  입력   : path (const char*) - 경로
+ *  반환   : struct fs_dir_ent* - 새로 할당한 목록 (부른 쪽이 풀어야 한다)
+ *  콜스택 : 사용자 프로그램(syscall) → SystemCallEntryPoint → ProcessSystemCall() → fl_listdirectory()
+ *           또는 부트로더 → START → Main() → InitializeSystemCall() → (콜백) SystemCallEntryPoint → ProcessSystemCall() → fl_listdirectory()
+ *  호출하는 곳 : ShowRootDirectory(), WindowManagerGUITask(), ProcessSystemCall()
+ *  호출하는 함수 : AllocateMemory(), fl_init(), fl_directoryfilecount(), fl_opendir(), memset(), fl_readdir(), fatfs_convert_from_fat_time(), fatfs_convert_from_fat_date(), fl_closedir()
+ */
 struct fs_dir_ent* fl_listdirectory(const char *path)
 {
 	int count = fl_directoryfilecount(path);
@@ -1510,6 +1843,16 @@ struct fs_dir_ent* fl_listdirectory(const char *path)
     return list;
 }
 
+/**
+ *  폴더 안의 파일 수
+ *
+ *  입력   : path (const char*) - 경로
+ *  반환   : int - 파일 수
+ *  콜스택 : 사용자 프로그램(syscall) → SystemCallEntryPoint → ProcessSystemCall() → fl_directoryfilecount()
+ *           또는 부트로더 → START → Main() → InitializeSystemCall() → (콜백) SystemCallEntryPoint → ProcessSystemCall() → fl_directoryfilecount()
+ *  호출하는 곳 : fl_listdirectory(), WindowManagerGUITask(), ProcessSystemCall()
+ *  호출하는 함수 : fl_init(), fl_opendir(), fl_readdir(), fl_closedir()
+ */
 int	fl_directoryfilecount(const char *path)
 {
 		int count = 0;
@@ -1544,6 +1887,17 @@ int	fl_directoryfilecount(const char *path)
 // fl_opendir: Opens a directory for listing
 //-----------------------------------------------------------------------------
 #if FATFS_DIR_LIST_SUPPORT
+/**
+ *  폴더 목록을 볼 준비
+ *
+ *  입력   : path (const char*) - 경로
+ *  출력   : dir (FL_DIR*) - 지금 위치
+ *  반환   : FL_DIR* - dir, 폴더가 없으면 0
+ *  콜스택 : 사용자 프로그램(syscall) → SystemCallEntryPoint → ProcessSystemCall() → fl_listdirectory() → fl_opendir()
+ *           또는 부트로더 → START → Main() → InitializeSystemCall() → (콜백) SystemCallEntryPoint → ProcessSystemCall() → fl_listdirectory() → fl_opendir()
+ *  호출하는 곳 : fl_listdirectory(), fl_directoryfilecount(), fl_is_dir()
+ *  호출하는 함수 : fl_init(), fatfs_total_path_levels(), fatfs_get_root_cluster(), _open_directory(), fatfs_list_directory_start()
+ */
 FL_DIR* fl_opendir(const char* path, FL_DIR *dir)
 {
     int levels;
@@ -1576,6 +1930,18 @@ FL_DIR* fl_opendir(const char* path, FL_DIR *dir)
 // fl_readdir: Get next item in directory
 //-----------------------------------------------------------------------------
 #if FATFS_DIR_LIST_SUPPORT
+/**
+ *  폴더의 다음 항목 얻기
+ *
+ *  입력   : dirls (FL_DIR*) - 지금 위치
+ *  출력   : dirls (FL_DIR*) - 지금 위치
+ *           entry (fl_dirent*) - 파일 정보
+ *  반환   : int - 있으면 0, 끝이면 -1
+ *  콜스택 : 사용자 프로그램(syscall) → SystemCallEntryPoint → ProcessSystemCall() → fl_listdirectory() → fl_readdir()
+ *           또는 부트로더 → START → Main() → InitializeSystemCall() → (콜백) SystemCallEntryPoint → ProcessSystemCall() → fl_listdirectory() → fl_readdir()
+ *  호출하는 곳 : fl_listdirectory(), fl_directoryfilecount()
+ *  호출하는 함수 : fl_init(), fatfs_list_directory_next()
+ */
 int fl_readdir(FL_DIR *dirls, fl_dirent *entry)
 {
     int res = 0;
@@ -1596,6 +1962,15 @@ int fl_readdir(FL_DIR *dirls, fl_dirent *entry)
 // fl_closedir: Close directory after listing
 //-----------------------------------------------------------------------------
 #if FATFS_DIR_LIST_SUPPORT
+/**
+ *  폴더 보기 끝 (할 일 없음)
+ *
+ *  입력   : dir (FL_DIR*) - 지금 위치
+ *  반환   : int - 0
+ *  콜스택 : 사용자 프로그램(syscall) → SystemCallEntryPoint → ProcessSystemCall() → fl_listdirectory() → fl_closedir()
+ *           또는 부트로더 → START → Main() → InitializeSystemCall() → (콜백) SystemCallEntryPoint → ProcessSystemCall() → fl_listdirectory() → fl_closedir()
+ *  호출하는 곳 : fl_listdirectory(), fl_directoryfilecount(), fl_is_dir()
+ */
 int fl_closedir(FL_DIR* dir)
 {
     // Not used
@@ -1606,6 +1981,14 @@ int fl_closedir(FL_DIR* dir)
 // fl_is_dir: Is this a directory?
 //-----------------------------------------------------------------------------
 #if FATFS_DIR_LIST_SUPPORT
+/**
+ *  폴더인가
+ *
+ *  입력   : path (const char*) - 경로
+ *  반환   : int - 폴더면 1, 아니면 0
+ *  콜스택 : 지금은 커널 안에서 호출하는 곳이 없다
+ *  호출하는 함수 : fl_opendir(), fl_closedir()
+ */
 int fl_is_dir(const char *path)
 {
     int res = 0;
@@ -1624,6 +2007,16 @@ int fl_is_dir(const char *path)
 // fl_format: Format a partition with either FAT16 or FAT32 based on size
 //-----------------------------------------------------------------------------
 #if FATFS_INC_FORMAT_SUPPORT
+/**
+ *  디스크를 FAT16이나 FAT32로 포맷
+ *
+ *  입력   : volume_sectors (uint32) - 전체 섹터 수
+ *           name (const char*) - 볼륨 이름
+ *  반환   : int - 성공하면 1
+ *  콜스택 : 부트로더 → START → Main() → StartConsoleShell() → ExecuteCommand() → [gs_vstCommandTable] FormatHDD() → fl_format()
+ *  호출하는 곳 : FormatHDD()
+ *  호출하는 함수 : fatfs_format()
+ */
 int fl_format(uint32 volume_sectors, const char *name)
 {
     return fatfs_format(&_fs, volume_sectors, name);
@@ -1633,6 +2026,13 @@ int fl_format(uint32 volume_sectors, const char *name)
 // fl_get_fs:
 //-----------------------------------------------------------------------------
 #ifdef FATFS_INC_TEST_HOOKS
+/**
+ *  라이브러리의 볼륨 정보 (시험용)
+ *
+ *  입력   : 없음
+ *  반환   : struct fatfs* - 볼륨 정보
+ *  콜스택 : 지금은 커널 안에서 호출하는 곳이 없다
+ */
 struct fatfs* fl_get_fs(void)
 {
     return &_fs;

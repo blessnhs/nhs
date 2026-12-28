@@ -1,3 +1,8 @@
+/**
+ *  파일 : FS/blockdev.h
+ *
+ *  전체 기능 : 디스크와 파티션의 구조체, 섹터 읽기/쓰기 함수 선언
+ */
 #ifndef __FS_BLOCKDEV_H__
 #define __FS_BLOCKDEV_H__
 

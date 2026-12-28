@@ -1,3 +1,13 @@
+/**
+ *  파일 : STORAGE/nvme.c
+ *
+ *  전체 기능 : NVMe SSD 드라이버
+ *    명령은 메모리에 있는 원형 큐(제출 큐)에 넣고, 도어벨 레지스터에 새 끝 위치를 적어 알린다. 결과는 완료 큐에 온다
+ *    완료 큐의 새 항목은 위상 비트(phase)로 알아본다. 큐를 한 바퀴 돌 때마다 이 비트의 뜻이 뒤집힌다
+ *    관리용 큐 하나와 읽기/쓰기용 큐 하나를 쓰고, 인터럽트 없이 끝날 때까지 기다린다. 데이터는 4KB 버퍼를 거친다
+ *
+ *  이 파일을 쓰는 곳 : FS/blockdev.c, PCI.c, DebugLog.c, SettingsApp.c, WebBrowser.c
+ */
 #include "nvme.h"
 #include "../DynamicMemory.h"
 #include "../Synchronization.h"
@@ -96,29 +106,80 @@ static int        gs_nvmeCtrlCount = 0;
 static NVME_DRIVE gs_nvmeDrives[NVME_MAX_DRIVES];
 static int        gs_nvmeDriveCount = 0;
 
+/**
+ *  32비트 레지스터 읽기
+ *
+ *  입력   : c (NVME_CTRL*) - 컨트롤러
+ *           off (DWORD) - 레지스터의 위치
+ *  반환   : DWORD - 값
+ *  콜스택 : 부트로더 → START → Main() → BootDevices() → pci_installDevices() → nvme_installDevice() → nvme_rd32()
+ *  호출하는 곳 : nvme_installDevice()
+ */
 static inline DWORD nvme_rd32(NVME_CTRL* c, DWORD off)
 {
     return *(volatile DWORD*)(c->mmio + off);
 }
 
+/**
+ *  32비트 레지스터 쓰기
+ *
+ *  입력   : c (NVME_CTRL*) - 컨트롤러
+ *           off (DWORD) - 레지스터의 위치
+ *           val (DWORD) - 쓸 값
+ *  반환   : 없음
+ *  콜스택 : 부트로더 → START → Main() → BootDevices() → pci_installDevices() → nvme_installDevice() → nvme_wr32()
+ *  호출하는 곳 : nvme_ring_sq(), nvme_ring_cq(), nvme_installDevice()
+ */
 static inline void nvme_wr32(NVME_CTRL* c, DWORD off, DWORD val)
 {
     *(volatile DWORD*)(c->mmio + off) = val;
 }
 
+/**
+ *  64비트 레지스터 읽기
+ *
+ *  입력   : c (NVME_CTRL*) - 컨트롤러
+ *           off (DWORD) - 레지스터의 위치
+ *  반환   : QWORD - 값
+ *  콜스택 : 부트로더 → START → Main() → BootDevices() → pci_installDevices() → nvme_installDevice() → nvme_rd64()
+ *  호출하는 곳 : nvme_installDevice()
+ */
 static inline QWORD nvme_rd64(NVME_CTRL* c, DWORD off)
 {
     DWORD lo = *(volatile DWORD*)(c->mmio + off);
     DWORD hi = *(volatile DWORD*)(c->mmio + off + 4);
+    // [비트] 위 32비트를 밀어 합친다
     return ((QWORD)hi << 32) | (QWORD)lo;
 }
 
+/**
+ *  64비트 레지스터 쓰기
+ *
+ *  입력   : c (NVME_CTRL*) - 컨트롤러
+ *           off (DWORD) - 레지스터의 위치
+ *           val (QWORD) - 쓸 값
+ *  반환   : 없음
+ *  콜스택 : 부트로더 → START → Main() → BootDevices() → pci_installDevices() → nvme_installDevice() → nvme_wr64()
+ *  호출하는 곳 : nvme_installDevice()
+ */
 static inline void nvme_wr64(NVME_CTRL* c, DWORD off, QWORD val)
 {
+    // [비트] 아래 32비트
     *(volatile DWORD*)(c->mmio + off)     = (DWORD)(val & 0xFFFFFFFFULL);
+    // [비트] 위 32비트
     *(volatile DWORD*)(c->mmio + off + 4) = (DWORD)(val >> 32);
 }
 
+/**
+ *  4096의 배수 주소에서 시작하는 4KB 메모리 얻기
+ *
+ *  입력   : 없음
+ *  출력   : outRaw (void**) - 실제로 할당한 주소 (풀 때 쓴다)
+ *  반환   : void* - 0으로 채운 4KB, 실패하면 NULL
+ *  콜스택 : 부트로더 → START → Main() → BootDevices() → pci_installDevices() → nvme_installDevice() → nvme_alloc_page4k()
+ *  호출하는 곳 : nvme_installDevice()
+ *  호출하는 함수 : AllocateMemory(), memset()
+ */
 static void* nvme_alloc_page4k(void** outRaw)
 {
     void* raw = AllocateMemory(8192);
@@ -128,11 +189,23 @@ static void* nvme_alloc_page4k(void** outRaw)
         return NULL;
     }
     if (outRaw) *outRaw = raw;
+    // [비트] 4095를 더하고 아래 12비트를 지워 4096의 배수로 올린다
     QWORD aligned = ((QWORD)raw + 4095ULL) & ~4095ULL;
     memset((void*)aligned, 0, 4096);
     return (void*)aligned;
 }
 
+/**
+ *  제출 큐의 도어벨 누르기 (새 명령이 있다고 알림)
+ *
+ *  입력   : c (NVME_CTRL*) - 컨트롤러
+ *           qid (WORD) - 큐 번호 (0 = 관리용, 1 = 읽기/쓰기용)
+ *           tail (WORD) - 새 끝 위치
+ *  반환   : 없음
+ *  콜스택 : 부트로더 → START → Main() → BootDevices() → pci_installDevices() → nvme_installDevice() → nvme_submit_sync() → nvme_ring_sq()
+ *  호출하는 곳 : nvme_submit_sync()
+ *  호출하는 함수 : nvme_wr32()
+ */
 static void nvme_ring_sq(NVME_CTRL* c, WORD qid, WORD tail)
 {
     DWORD off = 0x1000U + (DWORD)(2 * qid) * c->doorbellStride;
@@ -140,6 +213,17 @@ static void nvme_ring_sq(NVME_CTRL* c, WORD qid, WORD tail)
     nvme_wr32(c, off, (DWORD)tail);
 }
 
+/**
+ *  완료 큐의 도어벨 누르기 (결과를 읽었다고 알림)
+ *
+ *  입력   : c (NVME_CTRL*) - 컨트롤러
+ *           qid (WORD) - 큐 번호 (0 = 관리용, 1 = 읽기/쓰기용)
+ *           head (WORD) - 새 처음 위치
+ *  반환   : 없음
+ *  콜스택 : 부트로더 → START → Main() → BootDevices() → pci_installDevices() → nvme_installDevice() → nvme_submit_sync() → nvme_ring_cq()
+ *  호출하는 곳 : nvme_submit_sync()
+ *  호출하는 함수 : nvme_wr32()
+ */
 static void nvme_ring_cq(NVME_CTRL* c, WORD qid, WORD head)
 {
     DWORD off = 0x1000U + (DWORD)(2 * qid + 1) * c->doorbellStride;
@@ -147,6 +231,18 @@ static void nvme_ring_cq(NVME_CTRL* c, WORD qid, WORD head)
     nvme_wr32(c, off, (DWORD)head);
 }
 
+/**
+ *  명령 하나를 보내고 끝날 때까지 기다리기
+ *
+ *  입력   : c (NVME_CTRL*) - 컨트롤러
+ *           isAdmin (BOOL) - TRUE면 관리용 큐
+ *           cmd (const NVME_SQE*) - 명령
+ *  출력   : outResult (DWORD*) - 결과 값. NULL이면 넣지 않는다
+ *  반환   : BOOL - 성공하면 TRUE, 오류나 시간 초과면 FALSE
+ *  콜스택 : 부트로더 → START → Main() → BootDevices() → pci_installDevices() → nvme_installDevice() → nvme_submit_sync()
+ *  호출하는 곳 : nvme_installDevice(), nvme_io_native()
+ *  호출하는 함수 : nvme_ring_sq(), GetTickCount(), nvme_ring_cq(), DebugLog_Write(), Pause
+ */
 static BOOL nvme_submit_sync(NVME_CTRL* c, BOOL isAdmin, const NVME_SQE* cmd, DWORD* outResult)
 {
     NVME_SQE* sq    = isAdmin ? c->adminSQ : c->ioSQ;
@@ -160,6 +256,7 @@ static BOOL nvme_submit_sync(NVME_CTRL* c, BOOL isAdmin, const NVME_SQE* cmd, DW
     if (cid == 0) cid = ++c->nextCid;
 
     NVME_SQE sqe = *cmd;
+    // [비트] 아래 16비트 = 명령 종류, 위 16비트 = 이 명령의 번호
     sqe.cdw0 = (sqe.cdw0 & 0xFFFFU) | ((DWORD)cid << 16);
 
     WORD tail = *pTail;
@@ -177,11 +274,14 @@ static BOOL nvme_submit_sync(NVME_CTRL* c, BOOL isAdmin, const NVME_SQE* cmd, DW
         __asm__ volatile("lfence" ::: "memory");
         volatile NVME_CQE* cqe = &cq[*pHead];
         WORD st = cqe->status;
+        // [비트] 비트 0(위상)이 기다리는 값과 같으면 새 결과다
         if ((st & 1U) == *pPhase)
         {
             DWORD res = cqe->result;
+            // [비트] 비트 15~1이 상태다. 0이면 성공
             WORD sc = (WORD)(st >> 1);
             WORD nextHead = (WORD)((*pHead + 1) % NVME_QUEUE_DEPTH);
+            // [비트] 큐를 한 바퀴 돌면 기다리는 위상을 뒤집는다
             if (nextHead == 0) *pPhase ^= 1U;
             *pHead = nextHead;
             nvme_ring_cq(c, qid, nextHead);
@@ -194,6 +294,7 @@ static BOOL nvme_submit_sync(NVME_CTRL* c, BOOL isAdmin, const NVME_SQE* cmd, DW
             if ((GetTickCount() - t0) > 3000ULL)
             {
                 DebugLog_Write("NVME", "TIMEOUT qid=%u op=0x%X cid=%u",
+                               // [비트] 아래 8비트가 명령 종류다
                                (DWORD)qid, (DWORD)(cmd->cdw0 & 0xFFU), (DWORD)cid);
                 return FALSE;
             }
@@ -202,6 +303,16 @@ static BOOL nvme_submit_sync(NVME_CTRL* c, BOOL isAdmin, const NVME_SQE* cmd, DW
     }
 }
 
+/**
+ *  공백으로 채워진 이름을 문자열로 (뒤쪽 공백 제거)
+ *
+ *  입력   : src (const BYTE*) - 이름
+ *           len (int) - 글자 수
+ *  출력   : dst (char*) - 문자열
+ *  반환   : 없음
+ *  콜스택 : 부트로더 → START → Main() → BootDevices() → pci_installDevices() → nvme_installDevice() → nvme_copy_trimmed()
+ *  호출하는 곳 : nvme_installDevice()
+ */
 static void nvme_copy_trimmed(char* dst, const BYTE* src, int len)
 {
     int i;
@@ -215,6 +326,16 @@ static void nvme_copy_trimmed(char* dst, const BYTE* src, int len)
         dst[i] = '\0';
 }
 
+/**
+ *  NVMe 컨트롤러를 찾았을 때 초기화
+ *
+ *  기능   : 다시 시작 → 관리용 큐 만들기 → 켜기 → 컨트롤러 정보 읽기 → 읽기/쓰기용 큐 만들기 → 디스크(네임스페이스)마다 크기 읽기
+ *  입력   : pciDev (pciDev_t*) - PCI 장치
+ *  반환   : 없음
+ *  콜스택 : 부트로더 → START → Main() → BootDevices() → pci_installDevices() → nvme_installDevice()
+ *  호출하는 곳 : pci_installDevices()
+ *  호출하는 함수 : pci_configRead(), pci_configWrite_word(), pci_mapMMIO(), memset(), InitializeMutex(), nvme_rd64(), nvme_rd32(), nvme_wr32(), GetTickCount(), DebugLog_Write() 외 7개
+ */
 void nvme_installDevice(pciDev_t* pciDev)
 {
     if (!pciDev || gs_nvmeCtrlCount >= NVME_MAX_CONTROLLERS)
@@ -222,17 +343,23 @@ void nvme_installDevice(pciDev_t* pciDev)
 
     // Enable Memory Space (bit 1) + Bus Master (bit 2) + disable legacy INTx (bit 10)
     WORD cmdReg = (WORD)pci_configRead(pciDev, PCI_COMMAND, 2);
+    // [비트] 비트 1 = 메모리 접근, 비트 2 = DMA(버스 마스터)를 켠다
     cmdReg |= 0x0006;
+    // [비트] 비트 10(인터럽트 끄기)을 지운다
     cmdReg &= ~0x0400;
     pci_configWrite_word(pciDev, PCI_COMMAND, cmdReg);
 
     // BAR0 is 64-bit MMIO on NVMe (BAR0 low + BAR1 high)
     DWORD bar0 = pci_configRead(pciDev, PCI_BAR0, 4);
     DWORD bar1 = pci_configRead(pciDev, PCI_BAR1, 4);
+    // [비트] 비트 0이 1이면 포트 방식 BAR라 NVMe가 아니다
     if (bar0 & 1U)
         return; // I/O BAR invalid for NVMe
+    // [비트] 아래 4비트는 주소가 아니라 BAR의 종류 표시라 지운다
     QWORD mmioBase = (QWORD)(bar0 & ~0xFULL);
+    // [비트] 비트 2~1이 10이면 64비트 주소다
     if (((bar0 >> 1) & 3U) == 2U)
+        // [비트] 다음 BAR가 주소의 위 32비트다
         mmioBase |= ((QWORD)bar1 << 32);
     if (mmioBase == 0)
         return;
@@ -244,15 +371,20 @@ void nvme_installDevice(pciDev_t* pciDev)
     c->mmio = (volatile BYTE*)mmioBase;
 
     QWORD cap = nvme_rd64(c, NVME_REG_CAP);
+    // [비트] CAP의 비트 35~32 = 도어벨 간격
     DWORD dstrd = (DWORD)((cap >> 32) & 0xFULL);
+    // [비트] 간격은 4 x 2^DSTRD 바이트다
     c->doorbellStride = 4U << dstrd;
 
     // 1. Disable controller and wait for CSTS.RDY == 0
     DWORD cc = nvme_rd32(c, NVME_REG_CC);
+    // [비트] CC의 비트 0(켜기)이 1이면 이미 켜져 있다
     if (cc & 1U)
     {
+        // [비트] 비트 0을 꺼서 컨트롤러를 멈춘다
         nvme_wr32(c, NVME_REG_CC, cc & ~1U);
         QWORD t0 = GetTickCount();
+        // [비트] CSTS의 비트 0(준비됨)이 0이 될 때까지 기다린다
         while ((nvme_rd32(c, NVME_REG_CSTS) & 1U) != 0)
         {
             if (GetTickCount() - t0 > 3000ULL)
@@ -277,18 +409,22 @@ void nvme_installDevice(pciDev_t* pciDev)
     c->ioCQPhase    = 1;
 
     // 3. Configure AQA, ASQ, ACQ and enable controller (IOSQES=6 (64B), IOCQES=4 (16B), MPS=0 (4KB))
+    // [비트] 비트 27~16 = 완료 큐 크기 - 1, 비트 11~0 = 제출 큐 크기 - 1
     DWORD aqa = ((DWORD)(NVME_QUEUE_DEPTH - 1) << 16) | (DWORD)(NVME_QUEUE_DEPTH - 1);
     nvme_wr32(c, NVME_REG_AQA, aqa);
     nvme_wr64(c, NVME_REG_ASQ, (QWORD)c->adminSQ);
     nvme_wr64(c, NVME_REG_ACQ, (QWORD)c->adminCQ);
     nvme_wr32(c, NVME_REG_INTMS, 0xFFFFFFFFU); // Polling mode
 
+    // [비트] 비트 23~20 = 완료 항목 크기(2^4), 19~16 = 명령 크기(2^6), 비트 0 = 켜기
     DWORD newCC = (4U << 20) | (6U << 16) | 1U;
     nvme_wr32(c, NVME_REG_CC, newCC);
 
     QWORD t0 = GetTickCount();
+    // [비트] 비트 0(준비됨)이 1이 될 때까지 기다린다
     while ((nvme_rd32(c, NVME_REG_CSTS) & 1U) == 0)
     {
+        // [비트] 비트 1 = 컨트롤러가 심각한 오류를 알림
         if (nvme_rd32(c, NVME_REG_CSTS) & 2U)
         {
             DebugLog_Write("NVME", "CTRL_FATAL mmio=0x%Q", mmioBase);
@@ -324,6 +460,7 @@ void nvme_installDevice(pciDev_t* pciDev)
     memset(&cqCmd, 0, sizeof(cqCmd));
     cqCmd.cdw0  = NVME_ADMIN_CREATE_IOCQ;
     cqCmd.prp1  = (QWORD)c->ioCQ;
+    // [비트] 비트 31~16 = 큐 크기 - 1, 비트 15~0 = 큐 번호 1
     cqCmd.cdw10 = ((DWORD)(NVME_QUEUE_DEPTH - 1) << 16) | 1U;
     cqCmd.cdw11 = 1U; // PC=1 (Physically Contiguous), IEN=0
     if (!nvme_submit_sync(c, TRUE, &cqCmd, NULL))
@@ -336,7 +473,9 @@ void nvme_installDevice(pciDev_t* pciDev)
     memset(&sqCmd, 0, sizeof(sqCmd));
     sqCmd.cdw0  = NVME_ADMIN_CREATE_IOSQ;
     sqCmd.prp1  = (QWORD)c->ioSQ;
+    // [비트] 비트 31~16 = 큐 크기 - 1, 비트 15~0 = 큐 번호 1
     sqCmd.cdw10 = ((DWORD)(NVME_QUEUE_DEPTH - 1) << 16) | 1U;
+    // [비트] 비트 31~16 = 완료 큐 번호 1, 비트 0 = 메모리가 이어져 있음
     sqCmd.cdw11 = (1U << 16) | 1U; // CQID=1, PC=1
     if (!nvme_submit_sync(c, TRUE, &sqCmd, NULL))
     {
@@ -363,9 +502,12 @@ void nvme_installDevice(pciDev_t* pciDev)
         QWORD nsze = *(QWORD*)(c->dmaPage + 0);
         if (nsze == 0)
             continue;
+        // [비트] 아래 4비트가 지금 쓰는 섹터 형식의 번호다
         BYTE flbas = c->dmaPage[26] & 0x0F;
         DWORD lbaf = *(DWORD*)(c->dmaPage + 128 + flbas * 4);
+        // [비트] 비트 23~16 = 섹터 크기의 지수
         BYTE lbads = (BYTE)((lbaf >> 16) & 0xFF);
+        // [비트] 섹터 크기는 2의 이 값 제곱이다 (9 = 512, 12 = 4096)
         DWORD lbaSize = (lbads >= 9 && lbads <= 12) ? (1U << lbads) : 512U;
 
         NVME_DRIVE* drv = &gs_nvmeDrives[gs_nvmeDriveCount++];
@@ -385,11 +527,29 @@ void nvme_installDevice(pciDev_t* pciDev)
     }
 }
 
+/**
+ *  NVMe 디스크 수
+ *
+ *  입력   : 없음
+ *  반환   : int - 디스크 수
+ *  콜스택 : 부트로더 → START → Main() → BootDevices() → DebugLog_Init() → nvme_getDriveCount()
+ *           또는 Win32 앱 → [gs_vWin32Exports] w32_JG_GetVolumes() → VFS_RescanAll() → BlockDev_ScanAll() → nvme_getDriveCount()
+ *  호출하는 곳 : DebugLog_Init(), BlockDev_ScanAll(), DrawSettingsUI(), wb_load_builtin_sysinfo()
+ */
 int nvme_getDriveCount(void)
 {
     return gs_nvmeDriveCount;
 }
 
+/**
+ *  디스크의 섹터 수
+ *
+ *  입력   : driveIdx (int) - 디스크 번호 (0부터)
+ *  반환   : QWORD - 섹터 수 (512바이트 단위)
+ *  콜스택 : 부트로더 → START → Main() → BootDevices() → VFS_Initialize() → VFS_RescanAll() → BlockDev_ScanAll() → nvme_getDriveSectorCount()
+ *           또는 Win32 앱 → [gs_vWin32Exports] w32_JG_GetVolumes() → VFS_RescanAll() → BlockDev_ScanAll() → nvme_getDriveSectorCount()
+ *  호출하는 곳 : BlockDev_ScanAll()
+ */
 QWORD nvme_getDriveSectorCount(int driveIdx)
 {
     if (driveIdx < 0 || driveIdx >= gs_nvmeDriveCount || !gs_nvmeDrives[driveIdx].used)
@@ -397,6 +557,13 @@ QWORD nvme_getDriveSectorCount(int driveIdx)
     return gs_nvmeDrives[driveIdx].total512Sectors;
 }
 
+/**
+ *  바깥에서 보는 섹터 크기
+ *
+ *  입력   : driveIdx (int) - 디스크 번호 (0부터)
+ *  반환   : DWORD - 항상 512
+ *  콜스택 : 지금은 커널 안에서 호출하는 곳이 없다
+ */
 DWORD nvme_getDriveSectorSize(int driveIdx)
 {
     if (driveIdx < 0 || driveIdx >= gs_nvmeDriveCount || !gs_nvmeDrives[driveIdx].used)
@@ -404,6 +571,15 @@ DWORD nvme_getDriveSectorSize(int driveIdx)
     return 512; // Exposed uniformly as 512-byte sectors to VFS (handles 4K native transparently)
 }
 
+/**
+ *  디스크의 모델 이름
+ *
+ *  입력   : driveIdx (int) - 디스크 번호 (0부터)
+ *  반환   : const char* - 이름 문자열
+ *  콜스택 : 부트로더 → START → Main() → BootDevices() → VFS_Initialize() → VFS_RescanAll() → BlockDev_ScanAll() → nvme_getDriveModel()
+ *           또는 Win32 앱 → [gs_vWin32Exports] w32_JG_GetVolumes() → VFS_RescanAll() → BlockDev_ScanAll() → nvme_getDriveModel()
+ *  호출하는 곳 : BlockDev_ScanAll()
+ */
 const char* nvme_getDriveModel(int driveIdx)
 {
     if (driveIdx < 0 || driveIdx >= gs_nvmeDriveCount || !gs_nvmeDrives[driveIdx].used)
@@ -411,6 +587,19 @@ const char* nvme_getDriveModel(int driveIdx)
     return gs_nvmeDrives[driveIdx].model;
 }
 
+/**
+ *  디스크의 원래 섹터 크기로 읽기나 쓰기 (4KB 버퍼 하나까지)
+ *
+ *  입력   : drv (NVME_DRIVE*) - 디스크
+ *           isWrite (BOOL) - TRUE면 쓰기
+ *           nativeLba (QWORD) - 시작 섹터
+ *           nativeCount (DWORD) - 섹터 수
+ *  반환   : BOOL - 성공하면 TRUE
+ *  콜스택 : 부트로더 → START → Main() → … → VFS_RescanAll() → BlockDev_ScanAll() → (콜백) nvme_read() → nvme_readSectors() → nvme_io_native()
+ *           또는 Win32 앱 → [gs_vWin32Exports] w32_JG_GetVolumes() → VFS_RescanAll() → BlockDev_ScanAll() → (콜백) nvme_read() → nvme_readSectors() → nvme_io_native()
+ *  호출하는 곳 : nvme_readSectors(), nvme_writeSectors()
+ *  호출하는 함수 : memset(), nvme_submit_sync()
+ */
 static BOOL nvme_io_native(NVME_DRIVE* drv, BOOL isWrite, QWORD nativeLba, DWORD nativeCount)
 {
     NVME_SQE cmd;
@@ -418,12 +607,29 @@ static BOOL nvme_io_native(NVME_DRIVE* drv, BOOL isWrite, QWORD nativeLba, DWORD
     cmd.cdw0  = isWrite ? NVME_CMD_WRITE : NVME_CMD_READ;
     cmd.nsid  = drv->nsid;
     cmd.prp1  = (QWORD)drv->ctrl->dmaPage;
+    // [비트] 섹터 번호의 아래 32비트
     cmd.cdw10 = (DWORD)(nativeLba & 0xFFFFFFFFULL);
+    // [비트] 섹터 번호의 위 32비트
     cmd.cdw11 = (DWORD)(nativeLba >> 32);
+    // [비트] 섹터 수는 1을 뺀 값으로 아래 16비트에 적는다
     cmd.cdw12 = (nativeCount - 1U) & 0xFFFFU;
     return nvme_submit_sync(drv->ctrl, FALSE, &cmd, NULL);
 }
 
+/**
+ *  디스크 읽기
+ *
+ *  기능   : 섹터가 4096바이트인 디스크도 512바이트 단위로 읽을 수 있게 필요한 부분만 꺼낸다
+ *  입력   : driveIdx (int) - 디스크 번호 (0부터)
+ *           lba (QWORD) - 시작 섹터 (512바이트 단위)
+ *           count (DWORD) - 섹터 수 (512바이트 단위)
+ *  출력   : buffer (void*) - 읽은 데이터
+ *  반환   : BOOL - 성공하면 TRUE
+ *  콜스택 : 부트로더 → START → Main() → BootDevices() → VFS_Initialize() → VFS_RescanAll() → BlockDev_ScanAll() → (콜백) nvme_read() → nvme_readSectors()
+ *           또는 Win32 앱 → [gs_vWin32Exports] w32_JG_GetVolumes() → VFS_RescanAll() → BlockDev_ScanAll() → (콜백) nvme_read() → nvme_readSectors()
+ *  호출하는 곳 : nvme_read()
+ *  호출하는 함수 : Lock(), nvme_io_native(), memcpy(), Unlock()
+ */
 BOOL nvme_readSectors(int driveIdx, QWORD lba, DWORD count, void* buffer)
 {
     if (driveIdx < 0 || driveIdx >= gs_nvmeDriveCount || !buffer || count == 0)
@@ -478,6 +684,20 @@ BOOL nvme_readSectors(int driveIdx, QWORD lba, DWORD count, void* buffer)
     return ok;
 }
 
+/**
+ *  디스크 쓰기
+ *
+ *  기능   : 섹터가 4096바이트인 디스크에서 일부만 쓸 때는 원래 내용을 읽어 합친 뒤 쓴다
+ *  입력   : driveIdx (int) - 디스크 번호 (0부터)
+ *           lba (QWORD) - 시작 섹터 (512바이트 단위)
+ *           count (DWORD) - 섹터 수 (512바이트 단위)
+ *           buffer (const void*) - 쓸 데이터
+ *  반환   : BOOL - 성공하면 TRUE
+ *  콜스택 : 부트로더 → START → Main() → BootDevices() → VFS_Initialize() → VFS_RescanAll() → BlockDev_ScanAll() → (콜백) nvme_write() → nvme_writeSectors()
+ *           또는 Win32 앱 → [gs_vWin32Exports] w32_JG_GetVolumes() → VFS_RescanAll() → BlockDev_ScanAll() → (콜백) nvme_write() → nvme_writeSectors()
+ *  호출하는 곳 : nvme_write()
+ *  호출하는 함수 : Lock(), memcpy(), nvme_io_native(), Unlock()
+ */
 BOOL nvme_writeSectors(int driveIdx, QWORD lba, DWORD count, const void* buffer)
 {
     if (driveIdx < 0 || driveIdx >= gs_nvmeDriveCount || !buffer || count == 0)

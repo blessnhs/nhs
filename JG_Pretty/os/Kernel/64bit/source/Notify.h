@@ -1,3 +1,8 @@
+/**
+ *  파일 : Notify.h
+ *
+ *  전체 기능 : 알림 함수 선언
+ */
 #ifndef __NOTIFY_H__
 #define __NOTIFY_H__
 

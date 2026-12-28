@@ -1,3 +1,14 @@
+/**
+ *  파일 : FS/vfs.c
+ *
+ *  전체 기능 : 가상 파일 시스템(VFS). NTFS, exFAT, FAT32/16, ext2/3/4, 공유 폴더(SMB)를 같은 함수로 쓰게 한다
+ *    경로는 "C:/폴더/파일" 모양이며, 드라이브 글자가 없으면 기본 드라이브를 쓴다. "//서버/폴더"는 smb.c로 넘긴다
+ *    부팅할 때와 USB를 꽂을 때 모든 디스크의 파티션을 살펴 드라이브 글자를 붙인다(VFS_RescanAll)
+ *    파일 시스템은 뮤텍스 하나(g_vfsMutex)로 보호하므로 한 번에 한 태스크만 쓴다
+ *    새 파일은 "공간 예약 → 조각 쓰기 → 닫을 때 폴더에 등록" 순서로 써서, 도중에 멈춰도 원래 파일이 남는다
+ *
+ *  이 파일을 쓰는 곳 : WIN32/Win32API.c, FS/smb.c, DebugLog.c, FileExplorer.c, ConsoleShell.c, FS/ntfs.c, DriverManager.c, WIN32/WoW64Api.c, FS/fat32_vfs.c, Bluetooth.c 외 16곳
+ */
 #include "vfs.h"
 #include "blockdev.h"
 #include "ntfs.h"
@@ -40,6 +51,17 @@ static SPINLOCK g_volumeSnapshotLock;
 static VFS_VOLUME_INFO g_volumeSnapshot[VFS_MAX_VOLUMES];
 static int g_volumeSnapshotCount;
 
+/**
+ *  드라이브 목록의 복사본 새로 만들기
+ *
+ *  기능   : 복사본은 스핀락으로 보호해서 다른 태스크가 파일 시스템을 기다리지 않고 목록을 볼 수 있다
+ *  입력   : 없음
+ *  반환   : 없음
+ *  콜스택 : 부트로더 → START → Main() → BootDevices() → VFS_Initialize() → VFS_RescanAll() → vfs_publish_volume_snapshot()
+ *           또는 Win32 앱 → [gs_vWin32Exports] w32_JG_GetVolumes() → VFS_RescanAll() → vfs_publish_volume_snapshot()
+ *  호출하는 곳 : VFS_RescanAll(), vfs_remove_usb_volumes()
+ *  호출하는 함수 : LockForSpinLock(), UnlockForSpinLock()
+ */
 static void vfs_publish_volume_snapshot(void)
 {
     LockForSpinLock(&g_volumeSnapshotLock);
@@ -50,6 +72,17 @@ static void vfs_publish_volume_snapshot(void)
     g_vfsGeneration++;
 }
 
+/**
+ *  드라이브 목록 얻기 (이 PC의 디스크만)
+ *
+ *  입력   : 없음
+ *  출력   : volumes (VFS_VOLUME_INFO*) - 드라이브 목록
+ *  반환   : int - 드라이브 수
+ *  콜스택 : 부트로더 → START → Main() → BootDevices() → DebugLog_Init() → VFS_CopyVolumeSnapshot()
+ *           또는 Win32 앱 → [gs_vWin32Exports] w32_GetLogicalDrives() → VFS_CopyVolumeSnapshot()
+ *  호출하는 곳 : VFS_CopyAllVolumes(), FindDrive(), ReadFirmware(), dbg_find_target_drive(), DebugLog_Init(), dm_load_infs(), smb_save(), SMB_LoadSaved() 외 8곳
+ *  호출하는 함수 : LockForSpinLock(), memcpy(), UnlockForSpinLock()
+ */
 int VFS_CopyVolumeSnapshot(VFS_VOLUME_INFO* volumes)
 {
     LockForSpinLock(&g_volumeSnapshotLock);
@@ -59,15 +92,43 @@ int VFS_CopyVolumeSnapshot(VFS_VOLUME_INFO* volumes)
     return count;
 }
 
-// With the shared folders of other computers. Only for lists that the user sees: a search on all drives must not
-// wait for a server.
+/**
+ *  공유 폴더까지 포함한 드라이브 목록 얻기
+ *
+ *  기능   : 사용자에게 보여 줄 목록에만 쓴다. 모든 드라이브를 뒤지는 코드가 서버를 기다리면 안 되기 때문이다
+ *  입력   : 없음
+ *  출력   : volumes (VFS_VOLUME_INFO*) - 드라이브 목록
+ *  반환   : int - 드라이브 수
+ *  콜스택 : Win32 앱 → [gs_vWin32Exports] w32_GetDriveTypeA() → VFS_CopyAllVolumes()
+ *  호출하는 곳 : fe_refresh_volumes(), w32_GetDriveTypeA(), w32_JG_GetVolumes(), w32_run_file_dialog()
+ *  호출하는 함수 : SMB_AddVolumes(), VFS_CopyVolumeSnapshot()
+ */
 int VFS_CopyAllVolumes(VFS_VOLUME_INFO* volumes)
 {
     return SMB_AddVolumes(volumes, VFS_CopyVolumeSnapshot(volumes));
 }
 
+/**
+ *  드라이브 목록이 바뀌었다고 알리기 (공유 폴더용)
+ *
+ *  입력   : 없음
+ *  반환   : 없음
+ *  콜스택 : Win32 앱 → [gs_vWin32Exports] w32_JG_SmbConnect() → SMB_Connect() → VFS_VolumesChanged()
+ *           또는 부트로더 → START → Main() → StartWindowManager() → (태스크) ApplicationPanelGUITask() → (태스크) Notify_Task() → SMB_Tick() → SMB_LoadSaved() → VFS_VolumesChanged()
+ *  호출하는 곳 : SMB_LoadSaved(), SMB_Connect(), SMB_Disconnect()
+ */
 void VFS_VolumesChanged(void) { g_vfsGeneration++; }
 
+/**
+ *  파일 시스템 잠그기 (같은 태스크는 여러 번 잠글 수 있다)
+ *
+ *  입력   : 없음
+ *  반환   : 없음
+ *  콜스택 : 부트로더 → START → Main() → BootDevices() → VFS_Initialize() → VFS_RescanAll() → vfs_lock()
+ *           또는 CPU 인터럽트 → ISRDivideError → CommonExceptionHandler() → DebugLog_EmergencyFlushFromException() → dbg_flush_internal() → VFS_WriteRawSectors() → vfs_lock()
+ *  호출하는 곳 : VFS_RescanAll(), VFS_AttachUSBDisk(), VFS_DetachUSBDisk(), VFS_EjectUSB(), VFS_GetVolumeInfo(), VFS_GetSpace(), VFS_ListDir(), VFS_ReadFileAt() 외 17곳
+ *  호출하는 함수 : InitializeMutex(), Lock()
+ */
 static void vfs_lock(void)
 {
     if (!g_vfsMutexInit)
@@ -78,17 +139,45 @@ static void vfs_lock(void)
     Lock(&g_vfsMutex);
 }
 
+/**
+ *  파일 시스템 잠금 풀기
+ *
+ *  입력   : 없음
+ *  반환   : 없음
+ *  콜스택 : CPU 인터럽트 → ISRDivideError → CommonExceptionHandler() → DebugLog_EmergencyFlushFromException() → VFS_Release() → vfs_unlock()
+ *           또는 부트로더 → START → Main() → BootDevices() → VFS_Initialize() → VFS_RescanAll() → vfs_unlock()
+ *  호출하는 곳 : VFS_RescanAll(), VFS_AttachUSBDisk(), VFS_DetachUSBDisk(), VFS_EjectUSB(), VFS_GetVolumeInfo(), VFS_GetSpace(), VFS_ListDir(), VFS_ReadFileAt() 외 18곳
+ *  호출하는 함수 : Unlock()
+ */
 static void vfs_unlock(void)
 {
     Unlock(&g_vfsMutex);
 }
 
+/**
+ *  영문 소문자를 대문자로
+ *
+ *  입력   : c (char) - 글자
+ *  반환   : char - 대문자
+ *  콜스택 : 부트로더 → START → Main() → BootDevices() → DebugLog_Init() → VFS_GetFileSectorMap() → vfs_resolve_volume() → vfs_toupper()
+ *           또는 Win32 앱 → [gs_vWin32Exports] w32_CreateFileA() → VFS_ReadFileAt() → vfs_resolve_volume() → vfs_toupper()
+ *  호출하는 곳 : VFS_EjectUSB(), vfs_resolve_volume(), vfs_create_new(), vfs_path_is_prefix(), vfs_paths_equal()
+ */
 static char vfs_toupper(char c)
 {
     if (c >= 'a' && c <= 'z') return (char)(c - 'a' + 'A');
     return c;
 }
 
+/**
+ *  파일 시스템의 이름
+ *
+ *  입력   : t (VFS_FSTYPE) - 종류
+ *  반환   : const char* - 이름 문자열
+ *  콜스택 : 부트로더 → START → Main() → BootDevices() → VFS_Initialize() → VFS_RescanAll() → vfs_fstype_name()
+ *           또는 Win32 앱 → [gs_vWin32Exports] w32_JG_GetVolumes() → VFS_RescanAll() → vfs_fstype_name()
+ *  호출하는 곳 : VFS_RescanAll()
+ */
 static const char* vfs_fstype_name(VFS_FSTYPE t)
 {
     switch (t)
@@ -101,6 +190,15 @@ static const char* vfs_fstype_name(VFS_FSTYPE t)
     }
 }
 
+/**
+ *  파일 시스템 준비 (부팅할 때 한 번)
+ *
+ *  입력   : 없음
+ *  반환   : 없음
+ *  콜스택 : 부트로더 → START → Main() → BootDevices() → VFS_Initialize()
+ *  호출하는 곳 : BootDevices()
+ *  호출하는 함수 : InitializeMutex(), VFS_RescanAll()
+ */
 void VFS_Initialize(void)
 {
     if (!g_vfsMutexInit)
@@ -112,16 +210,44 @@ void VFS_Initialize(void)
     g_vfsInitialized = TRUE;
 }
 
+/**
+ *  파일 시스템을 쓸 수 있는가
+ *
+ *  입력   : 없음
+ *  반환   : BOOL - 준비되었으면 TRUE
+ *  콜스택 : 지금은 커널 안에서 호출하는 곳이 없다
+ */
 BOOL VFS_IsInitialized(void)
 {
     return g_vfsInitialized;
 }
 
+/**
+ *  드라이브 목록이 바뀐 횟수
+ *
+ *  기능   : 값이 달라졌으면 목록을 다시 읽으면 된다
+ *  입력   : 없음
+ *  반환   : DWORD - 횟수
+ *  콜스택 : 부트로더 → START → Main() → BootDevices() → DriverManager_Boot() → dm_scan() → VFS_GetGeneration()
+ *  호출하는 곳 : dm_scan(), dm_task(), SMB_Tick(), fe_exec_context_item(), FileExplorerTask(), Notify_Task()
+ */
 DWORD VFS_GetGeneration(void)
 {
     return g_vfsGeneration;
 }
 
+/**
+ *  모든 디스크를 다시 살펴 드라이브 만들기
+ *
+ *  기능   : 디스크마다 파티션을 읽고 NTFS → exFAT → FAT → ext 순서로 확인해 마운트한다.
+ *           읽기만 되는 Linux 볼륨은 맨 뒤로 보내고, 첫 NTFS 볼륨을 맨 앞(C:, 기본 드라이브)에 둔 뒤 C:부터 차례로 글자를 붙인다
+ *  입력   : 없음
+ *  반환   : 없음
+ *  콜스택 : 부트로더 → START → Main() → BootDevices() → VFS_Initialize() → VFS_RescanAll()
+ *           또는 Win32 앱 → [gs_vWin32Exports] w32_JG_GetVolumes() → VFS_RescanAll()
+ *  호출하는 곳 : VFS_Initialize(), VFS_AttachUSBDisk(), RescanDrives(), fe_refresh_volumes(), w32_JG_GetVolumes()
+ *  호출하는 함수 : vfs_lock(), memset(), BlockDev_ScanAll(), BlockDev_GetCount(), BlockDev_Get(), BlockDev_ScanPartitions(), NTFS_Probe(), NTFS_Mount(), memcpy(), EXFAT_Probe() 외 9개
+ */
 void VFS_RescanAll(void)
 {
     vfs_lock();
@@ -248,6 +374,16 @@ void VFS_RescanAll(void)
     vfs_unlock();
 }
 
+/**
+ *  빠진 USB 디스크의 드라이브를 목록에서 없애기
+ *
+ *  입력   : disk (disk_t*) - USB 디스크
+ *  반환   : 없음
+ *  콜스택 : 부트로더 → START → Main() → StartConsoleShell() → ExecuteCommand() → [gs_vstCommandTable] ShowUSBInfo() → VFS_EjectUSB() → vfs_remove_usb_volumes()
+ *           또는 드라이버(.sys) → [gs_jgExports] dk_JgUsbBulk() → [USB_UHCI] uhci_pollDisk() → hc_detachHubChildDevice() → usb_destroyDevice() → usb_destroyMSD() → VFS_DetachUSBDisk() → vfs_remove_usb_volumes()
+ *  호출하는 곳 : VFS_DetachUSBDisk(), VFS_EjectUSB()
+ *  호출하는 함수 : memset(), vfs_publish_volume_snapshot()
+ */
 static void vfs_remove_usb_volumes(disk_t* disk)
 {
     int readIndex, writeIndex = 0;
@@ -265,6 +401,16 @@ static void vfs_remove_usb_volumes(disk_t* disk)
     vfs_publish_volume_snapshot();
 }
 
+/**
+ *  USB 디스크를 꽂았을 때 드라이브 만들기
+ *
+ *  입력   : disk (disk_t*) - USB 디스크
+ *  반환   : 없음
+ *  콜스택 : 부트로더 → START → Main() → … → usb_hubWatchdog() → hc_setupHubChildDevice() → usb_setupDevice() → usb_setupMSD() → VFS_AttachUSBDisk()
+ *           또는 드라이버(.sys) → [gs_jgExports] dk_JgUsbBulk() → [USB_UHCI] uhci_pollDisk() → uhci_portCheck() → hc_setupUSBDevice() → usb_setupDevice() → usb_setupMSD() → VFS_AttachUSBDisk()
+ *  호출하는 곳 : usb_setupMSD()
+ *  호출하는 함수 : vfs_lock(), deviceManager_attachDisk(), VFS_RescanAll(), vfs_unlock()
+ */
 void VFS_AttachUSBDisk(disk_t* disk)
 {
     vfs_lock();
@@ -273,6 +419,16 @@ void VFS_AttachUSBDisk(disk_t* disk)
     vfs_unlock();
 }
 
+/**
+ *  USB 디스크가 빠졌을 때 드라이브 없애기
+ *
+ *  입력   : disk (disk_t*) - USB 디스크
+ *  반환   : 없음
+ *  콜스택 : 부트로더 → START → Main() → … → usb_hubWatchdog() → hc_detachHubChildDevice() → usb_destroyDevice() → usb_destroyMSD() → VFS_DetachUSBDisk()
+ *           또는 드라이버(.sys) → [gs_jgExports] dk_JgUsbBulk() → [USB_UHCI] uhci_pollDisk() → hc_detachHubChildDevice() → usb_destroyDevice() → usb_destroyMSD() → VFS_DetachUSBDisk()
+ *  호출하는 곳 : usb_destroyMSD()
+ *  호출하는 함수 : DebugLog_DetachUSBDisk(), vfs_lock(), deviceManager_destructDisk(), vfs_remove_usb_volumes(), vfs_unlock(), DebugLog_Write()
+ */
 void VFS_DetachUSBDisk(disk_t* disk)
 {
     DebugLog_DetachUSBDisk(disk);
@@ -283,6 +439,16 @@ void VFS_DetachUSBDisk(disk_t* disk)
     DebugLog_Write("VFS", "USB disk detached ptr=0x%Q vols=%d", (QWORD)disk, g_volumeCount);
 }
 
+/**
+ *  USB 디스크를 안전하게 빼기
+ *
+ *  기능   : 디스크 안의 캐시까지 저장하고 드라이브를 없앤다
+ *  입력   : drive (char) - 드라이브 글자
+ *  반환   : BOOL - 빼도 되면 TRUE
+ *  콜스택 : 부트로더 → START → Main() → StartConsoleShell() → ExecuteCommand() → [gs_vstCommandTable] ShowUSBInfo() → VFS_EjectUSB()
+ *  호출하는 곳 : ShowUSBInfo(), fe_exec_context_item()
+ *  호출하는 함수 : vfs_lock(), vfs_toupper(), DebugLog_DetachUSBDisk(), USB_MSD_Flush(), vfs_remove_usb_volumes(), vfs_unlock()
+ */
 BOOL VFS_EjectUSB(char drive)
 {
     BOOL ok = FALSE;
@@ -304,11 +470,30 @@ BOOL VFS_EjectUSB(char drive)
     return ok;
 }
 
+/**
+ *  드라이브 수
+ *
+ *  입력   : 없음
+ *  반환   : int - 드라이브 수
+ *  콜스택 : 32비트 앱 → [gs_vWoW64WideSigs] h32_SHGetFolderPathA() → VFS_GetVolumeCount()
+ *           또는 Win32 앱 → [gs_vWin32Exports] w32_JG_LaunchFile() → LaunchFileViewer() → (태스크) FileViewerTask() → VFS_GetVolumeCount()
+ *  호출하는 곳 : FileViewerTask(), wow_read_system(), drive_mask(), h32_SHGetFolderPathA()
+ */
 int VFS_GetVolumeCount(void)
 {
     return g_volumeCount;
 }
 
+/**
+ *  몇 번째 드라이브의 정보 얻기
+ *
+ *  입력   : index (int) - 번호 (0부터)
+ *  출력   : outInfo (VFS_VOLUME_INFO*) - 드라이브 정보
+ *  반환   : BOOL - 있으면 TRUE
+ *  콜스택 : 32비트 앱 → [gs_vWoW64WideSigs] h32_SHGetFolderPathA() → VFS_GetVolumeInfo()
+ *  호출하는 곳 : wow_read_system(), drive_mask(), h32_SHGetFolderPathA()
+ *  호출하는 함수 : vfs_lock(), vfs_unlock()
+ */
 BOOL VFS_GetVolumeInfo(int index, VFS_VOLUME_INFO* outInfo)
 {
     if (!outInfo) return FALSE;
@@ -319,11 +504,32 @@ BOOL VFS_GetVolumeInfo(int index, VFS_VOLUME_INFO* outInfo)
     return found;
 }
 
+/**
+ *  기본 드라이브 글자
+ *
+ *  입력   : 없음
+ *  반환   : char - 드라이브 글자
+ *  콜스택 : Win32 앱 → [gs_vWin32Exports] w32_CreateFileA() → Win32_NormalizePath() → VFS_GetDefaultDriveLetter()
+ *           또는 부트로더 → START → Main() → StartConsoleShell() → ExecuteCommand() → [gs_vstCommandTable] VfsListDirCmd() → VFS_GetDefaultDriveLetter()
+ *  호출하는 곳 : VfsListDirCmd(), FileViewerTask(), Win32_NormalizePath()
+ */
 char VFS_GetDefaultDriveLetter(void)
 {
     return g_defaultDrive;
 }
 
+/**
+ *  경로가 있는 드라이브 찾기
+ *
+ *  입력   : path (const char*) - 경로 ("C:/폴더/파일")
+ *  출력   : outRelPath (const char**) - 드라이브 글자를 뺀 나머지 경로
+ *  반환   : VFS_VOLUME* - 드라이브, 없으면 NULL
+ *  주의   : 파일 시스템을 잠그고 불러야 한다
+ *  콜스택 : 부트로더 → START → Main() → BootDevices() → DebugLog_Init() → VFS_GetFileSectorMap() → vfs_resolve_volume()
+ *           또는 Win32 앱 → [gs_vWin32Exports] w32_CreateFileA() → VFS_ReadFileAt() → vfs_resolve_volume()
+ *  호출하는 곳 : VFS_GetSpace(), VFS_ListDir(), VFS_ReadFileAt(), VFS_WriterOpen(), VFS_UpdaterOpen(), VFS_Stat(), VFS_ListDirAll(), VFS_DeleteFile() 외 5곳
+ *  호출하는 함수 : vfs_toupper()
+ */
 static VFS_VOLUME* vfs_resolve_volume(const char* path, const char** outRelPath)
 {
     if (!path || g_volumeCount == 0)
@@ -350,19 +556,42 @@ static VFS_VOLUME* vfs_resolve_volume(const char* path, const char** outRelPath)
     return NULL;
 }
 
+/**
+ *  비트맵에서 0인 비트 세기 (빈 클러스터의 수)
+ *
+ *  입력   : bits (const BYTE*) - 비트맵
+ *           count (DWORD) - 비트 수
+ *  반환   : DWORD - 0인 비트의 수
+ *  콜스택 : Win32 앱 → [gs_vWin32Exports] w32_GetDiskFreeSpaceA() → VFS_GetSpace() → NTFS_GetFreeBytes() → VFS_CountClearBits()
+ *  호출하는 곳 : EXFAT_GetFreeBytes(), NTFS_GetFreeBytes()
+ */
 DWORD VFS_CountClearBits(const BYTE* bits, DWORD count)
 {
     static const BYTE clear[16] = {4, 3, 3, 2, 3, 2, 2, 1, 3, 2, 2, 1, 2, 1, 1, 0};
     DWORD i, n = 0;
+    // [비트] 한 바이트를 4비트씩 나누어 표에서 0의 개수를 찾는다
     for (i = 0; i + 8 <= count; i += 8) n += clear[bits[i / 8] & 15] + clear[bits[i / 8] >> 4];
+    // [비트] 남은 비트는 하나씩 확인한다. i & 7이 바이트 안의 자리다
     for (; i < count; i++) if (!(bits[i / 8] & (1U << (i & 7)))) n++;
     return n;
 }
 
+/**
+ *  드라이브의 남은 공간과 전체 크기
+ *
+ *  입력   : path (const char*) - 경로 ("C:/폴더/파일")
+ *  출력   : outFree (QWORD*) - 남은 바이트 수
+ *           outTotal (QWORD*) - 전체 바이트 수
+ *  반환   : BOOL - 성공하면 TRUE
+ *  콜스택 : Win32 앱 → [gs_vWin32Exports] w32_GetDiskFreeSpaceA() → VFS_GetSpace()
+ *  호출하는 곳 : w32_GetDiskFreeSpaceA(), w32_GetDiskFreeSpaceExA()
+ *  호출하는 함수 : SMB_IsPath(), SMB_GetSpace(), vfs_lock(), vfs_resolve_volume(), NTFS_GetFreeBytes(), EXFAT_GetFreeBytes(), FATVFS_GetFreeBytes(), vfs_unlock()
+ */
 BOOL VFS_GetSpace(const char* path, QWORD* outFree, QWORD* outTotal)
 {
     if (SMB_IsPath(path)) return SMB_GetSpace(path, outFree, outTotal);
     const char* rel = NULL;
+    // [비트] 모든 비트가 1인 값은 "알 수 없음"을 뜻한다
     QWORD freeBytes = ~0ULL, total = 0;
     vfs_lock();
     VFS_VOLUME* vol = vfs_resolve_volume(path, &rel);
@@ -391,12 +620,28 @@ BOOL VFS_GetSpace(const char* path, QWORD* outFree, QWORD* outTotal)
         }
     }
     vfs_unlock();
+    // [비트] 읽지 못했으면 실패
     if (freeBytes == ~0ULL) return FALSE;
     *outFree = freeBytes;
     *outTotal = total;
     return TRUE;
 }
 
+/**
+ *  날짜를 1970년부터 센 초로 바꾸기
+ *
+ *  기능   : 3월을 한 해의 시작으로 보면 윤일이 맨 끝에 와서 계산이 쉬워진다
+ *  입력   : y (int) - 연도
+ *           mo (int) - 월
+ *           d (int) - 일
+ *           h (int) - 시
+ *           mi (int) - 분
+ *           s (int) - 초
+ *  반환   : QWORD - 초
+ *  콜스택 : Win32 앱 → [gs_vWin32Exports] w32_CreateDirectoryA() → VFS_CreateDir() → FATVFS_CreateDir() → VFS_Now() → vfs_seconds()
+ *           또는 부트로더 → START → Main() → … → VFS_WriteFile() → VFS_WriterClose() → NTFS_WriteCommit() → VFS_Now() → vfs_seconds()
+ *  호출하는 곳 : VFS_Now(), VFS_FromDosTime()
+ */
 static QWORD vfs_seconds(int y, int mo, int d, int h, int mi, int s)
 {
     if (mo <= 2) { y--; mo += 12; }
@@ -404,7 +649,17 @@ static QWORD vfs_seconds(int y, int mo, int d, int h, int mi, int s)
     return days * 86400 + h * 3600 + mi * 60 + s;
 }
 
-// The clock chip is asked once a minute at most
+/**
+ *  지금 시각 (1970년부터 센 초)
+ *
+ *  기능   : 시계 칩은 느려서 1분에 한 번만 읽고 그 사이는 틱으로 계산한다
+ *  입력   : 없음
+ *  반환   : QWORD - 초. 시계가 이상하면 2026-01-01 12:00
+ *  콜스택 : Win32 앱 → [gs_vWin32Exports] w32_CreateDirectoryA() → VFS_CreateDir() → FATVFS_CreateDir() → VFS_Now()
+ *           또는 부트로더 → START → Main() → BootDevices() → DebugLog_Init() → VFS_WriteFile() → VFS_WriterClose() → NTFS_WriteCommit() → VFS_Now()
+ *  호출하는 곳 : exfat_update_stream(), exfat_add_entry(), fat_add_entry(), FATVFS_WriteCommit(), FATVFS_CreateDir(), ntfs_dir_insert_entry(), ntfs_dir_update_or_remove(), ntfs_build_record() 외 2곳
+ *  호출하는 함수 : GetTickCount(), ReadRTCTime(), ReadRTCDate(), vfs_seconds()
+ */
 QWORD VFS_Now(void)
 {
     static QWORD base = 0, baseTick = 0;
@@ -431,13 +686,34 @@ QWORD VFS_Now(void)
     return base + (tick - baseTick) / 1000;
 }
 
+/**
+ *  FAT의 날짜를 초로 바꾸기
+ *
+ *  입력   : t (DWORD) - 위 16비트 = 날짜, 아래 16비트 = 시각
+ *  반환   : QWORD - 초, 날짜가 올바르지 않으면 0
+ *  콜스택 : 부트로더 → START → Main() → BootDevices() → DebugLog_Init() → VFS_GetFileSize() → VFS_Stat() → EXFAT_Stat() → VFS_FromDosTime()
+ *           또는 Win32 앱 → [gs_vWin32Exports] w32_CreateFileA() → VFS_GetFileSize() → VFS_Stat() → EXFAT_Stat() → VFS_FromDosTime()
+ *  호출하는 곳 : exfat_scan_dir(), EXFAT_Stat(), fat_scan_dir(), FATVFS_Stat()
+ *  호출하는 함수 : vfs_seconds()
+ */
 QWORD VFS_FromDosTime(DWORD t)
 {
+    // [비트] 비트 24~21 = 월, 비트 20~16 = 일
     int mo = (t >> 21) & 15, d = (t >> 16) & 31;
     if (mo < 1 || mo > 12 || d < 1) return 0;
+    // [비트] 비트 31~25 = 1980년부터의 연도, 15~11 = 시, 10~5 = 분, 4~0 = 초 / 2
     return vfs_seconds(1980 + (int)(t >> 25), mo, d, (t >> 11) & 31, (t >> 5) & 63, (t & 31) * 2);
 }
 
+/**
+ *  초를 FAT의 날짜로 바꾸기
+ *
+ *  입력   : sec (QWORD) - 1970년부터 센 초 (PC 시계의 시각)
+ *  반환   : DWORD - FAT의 날짜와 시각
+ *  콜스택 : Win32 앱 → [gs_vWin32Exports] w32_CreateDirectoryA() → VFS_CreateDir() → FATVFS_CreateDir() → VFS_ToDosTime()
+ *           또는 부트로더 → START → Main() → BootDevices() → DebugLog_Init() → VFS_WriteFile() → VFS_WriterClose() → FATVFS_WriteCommit() → VFS_ToDosTime()
+ *  호출하는 곳 : exfat_update_stream(), exfat_add_entry(), fat_add_entry(), FATVFS_WriteCommit(), FATVFS_CreateDir()
+ */
 DWORD VFS_ToDosTime(QWORD sec)
 {
     QWORD z = sec / 86400 + 719468;
@@ -445,18 +721,50 @@ DWORD VFS_ToDosTime(QWORD sec)
     DWORD yoe = (doe - doe / 1460 + doe / 36524 - doe / 146096) / 365, doy = doe - (365 * yoe + yoe / 4 - yoe / 100);
     DWORD mp = (5 * doy + 2) / 153, d = doy - (153 * mp + 2) / 5 + 1, mo = mp < 10 ? mp + 3 : mp - 9;
     DWORD y = yoe + era * 400 + (mo <= 2 ? 1 : 0), rest = (DWORD)(sec % 86400);
+    // [비트] FAT가 나타낼 수 없는 해면 1980년 1월 1일로 한다
     if (y < 1980 || y > 2107) return (1U << 21) | (1U << 16);
+    // [비트] 연도, 월, 일, 시, 분, 초/2를 제자리로 밀어 합친다
     return ((y - 1980) << 25) | (mo << 21) | (d << 16) | ((rest / 3600) << 11) | ((rest / 60 % 60) << 5) | (rest % 60 / 2);
 }
 
+/**
+ *  NTFS의 시각을 초로 바꾸기
+ *
+ *  입력   : t (QWORD) - 1601년부터 100ns 단위로 센 시각 (UTC)
+ *  반환   : QWORD - 초 (한국 시각), 1970년보다 앞이면 0
+ *  콜스택 : 부트로더 → START → Main() → BootDevices() → DebugLog_Init() → VFS_GetFileSize() → VFS_Stat() → NTFS_Stat() → VFS_FromNtTime()
+ *           또는 Win32 앱 → [gs_vWin32Exports] w32_CreateFileA() → VFS_GetFileSize() → VFS_Stat() → NTFS_Stat() → VFS_FromNtTime()
+ *  호출하는 곳 : ntfs_scan_node(), NTFS_Stat(), smb_create(), op_list()
+ */
 QWORD VFS_FromNtTime(QWORD t)
 {
     QWORD sec = t / 10000000ULL + VFS_UTC_OFFSET;
     return sec > VFS_NT_EPOCH ? sec - VFS_NT_EPOCH : 0;
 }
 
+/**
+ *  초를 NTFS의 시각으로 바꾸기
+ *
+ *  입력   : sec (QWORD) - 1970년부터 센 초 (PC 시계의 시각)
+ *  반환   : QWORD - 1601년부터 100ns 단위로 센 시각 (UTC)
+ *  콜스택 : Win32 앱 → [gs_vWin32Exports] w32_FindFirstFileA() → w32_fill_find_data() → VFS_ToNtTime()
+ *           또는 부트로더 → START → Main() → BootDevices() → DebugLog_Init() → VFS_WriteFile() → VFS_WriterClose() → NTFS_WriteCommit() → VFS_ToNtTime()
+ *  호출하는 곳 : ntfs_dir_insert_entry(), ntfs_dir_update_or_remove(), ntfs_build_record(), NTFS_WriteCommit(), smb_ntlm_answer(), w32_fill_find_data()
+ */
 QWORD VFS_ToNtTime(QWORD sec) { return (sec + VFS_NT_EPOCH - VFS_UTC_OFFSET) * 10000000ULL; }
 
+/**
+ *  폴더 안의 파일 목록 읽기
+ *
+ *  입력   : path (const char*) - 경로 ("C:/폴더/파일")
+ *           maxEntries (int) - entries의 칸 수
+ *  출력   : entries (VFS_DIRENTRY*) - 파일 목록
+ *  반환   : int - 파일 수, 실패하면 -1
+ *  콜스택 : Win32 앱 → [gs_vWin32Exports] w32_JG_ListDir() → VFS_ListDir()
+ *           또는 부트로더 → START → Main() → StartConsoleShell() → ExecuteCommand() → [gs_vstCommandTable] VfsListDirCmd() → VFS_ListDirAll() → VFS_ListDir()
+ *  호출하는 곳 : VFS_ListDirAll(), dm_load_folder(), FileViewerTask(), w32_JG_ListDir()
+ *  호출하는 함수 : SMB_IsPath(), SMB_ListDir(), DebugLog_SetStage(), GetTickCount(), vfs_lock(), vfs_resolve_volume(), NTFS_ListDir(), EXFAT_ListDir(), EXT_ListDir(), FATVFS_ListDir() 외 2개
+ */
 int VFS_ListDir(const char* path, VFS_DIRENTRY* entries, int maxEntries)
 {
     if (SMB_IsPath(path)) return SMB_ListDir(path, entries, maxEntries);
@@ -508,6 +816,20 @@ int VFS_ListDir(const char* path, VFS_DIRENTRY* entries, int maxEntries)
     return res;
 }
 
+/**
+ *  파일의 중간부터 읽기
+ *
+ *  입력   : path (const char*) - 경로 ("C:/폴더/파일")
+ *           offset (QWORD) - 읽기 시작할 위치
+ *           maxLen (QWORD) - 읽을 바이트 수
+ *           outBytesRead (QWORD*) - 실제로 읽은 바이트 수
+ *  출력   : buf (void*) - 읽은 데이터
+ *  반환   : BOOL - 성공하면 TRUE
+ *  콜스택 : Win32 앱 → [gs_vWin32Exports] w32_CreateFileA() → VFS_ReadFileAt()
+ *           또는 32비트 앱 → [gs_vWoW64ApiSigs] h32_GetFileVersionInfoSizeA() → ver_load() → VFS_ReadFileAt()
+ *  호출하는 곳 : VFS_ReadFile(), vfs_copy_file_progress(), w32_CreateFileA(), w32_stream_read(), w32_GetFileAttributesA(), w32_GetFileAttributesExW(), ver_load()
+ *  호출하는 함수 : SMB_IsPath(), strlen(), SMB_ReadFileAt(), vfs_lock(), vfs_resolve_volume(), NTFS_ReadFileAt(), EXFAT_ReadFileAt(), EXT_ReadFileAt(), FATVFS_ReadFileAt(), vfs_unlock()
+ */
 BOOL VFS_ReadFileAt(const char* path, QWORD offset, void* buf, QWORD maxLen, QWORD* outBytesRead)
 {
     if (SMB_IsPath(path)) return strlen(path) < VFS_MAX_PATH && SMB_ReadFileAt(path, offset, buf, maxLen, outBytesRead);
@@ -541,6 +863,19 @@ BOOL VFS_ReadFileAt(const char* path, QWORD offset, void* buf, QWORD maxLen, QWO
     return ok;
 }
 
+/**
+ *  파일을 처음부터 읽기
+ *
+ *  입력   : path (const char*) - 경로 ("C:/폴더/파일")
+ *           maxLen (QWORD) - buf의 크기
+ *           outBytesRead (QWORD*) - 실제로 읽은 바이트 수
+ *  출력   : buf (void*) - 읽은 데이터
+ *  반환   : BOOL - 성공하면 TRUE
+ *  콜스택 : Win32 앱 → [gs_vWin32Exports] w32_CreateFileA() → VFS_ReadFile()
+ *           또는 32비트 앱 → [gs_vWoW64ApiSigs] h32_GetPrivateProfileStringA() → ini_load() → VFS_ReadFile()
+ *  호출하는 곳 : vfs_create_new(), LoadPairs(), ReadFirmware(), VfsReadFileCmd(), DriverKernel_Load(), dm_read_file(), SMB_LoadSaved(), fv_reload() 외 9곳
+ *  호출하는 함수 : VFS_ReadFileAt()
+ */
 BOOL VFS_ReadFile(const char* path, void* buf, QWORD maxLen, QWORD* outBytesRead)
 {
     return VFS_ReadFileAt(path, 0, buf, maxLen, outBytesRead);
@@ -550,6 +885,17 @@ BOOL VFS_ReadFile(const char* path, void* buf, QWORD maxLen, QWORD* outBytesRead
 // Writing a file in pieces. The volume is locked only during each step, and looked up again every time,
 // because a disk can be removed in between.
 // =============================================================================
+/**
+ *  쓰는 중인 파일의 드라이브 다시 찾기
+ *
+ *  기능   : 단계마다 잠금을 풀기 때문에 그 사이에 디스크가 빠졌을 수 있다
+ *  입력   : w (const VFS_WRITER*) - 쓰는 중인 파일의 상태
+ *  반환   : VFS_VOLUME* - 드라이브, 없어졌으면 NULL
+ *  콜스택 : 부트로더 → START → Main() → BootDevices() → DebugLog_Init() → VFS_WriteFile() → VFS_WriterWrite() → vfs_writer_volume()
+ *           또는 Win32 앱 → [gs_vWin32Exports] w32_WriteFile() → VFS_UpdaterWriteAt() → vfs_updater_begin() → vfs_writer_volume()
+ *  호출하는 곳 : VFS_WriterWrite(), VFS_WriterAbort(), VFS_WriterClose(), vfs_updater_begin()
+ *  호출하는 함수 : strncmp()
+ */
 static VFS_VOLUME* vfs_writer_volume(const VFS_WRITER* w)
 {
     int i;
@@ -563,7 +909,18 @@ static VFS_VOLUME* vfs_writer_volume(const VFS_WRITER* w)
     return NULL;
 }
 
-// A shared folder: the file is written under another name next to its place and gets its own name when it is complete
+/**
+ *  공유 폴더에 쓸 임시 파일 이름 만들기
+ *
+ *  기능   : 다 쓴 다음에 진짜 이름으로 바꾼다
+ *  입력   : w (const VFS_WRITER*) - 쓰는 중인 파일의 상태
+ *  출력   : temp (char*) - 임시 파일의 경로
+ *  반환   : 없음
+ *  콜스택 : 부트로더 → START → Main() → BootDevices() → DebugLog_Init() → VFS_WriteFile() → VFS_WriterWrite() → vfs_smb_temp()
+ *           또는 Win32 앱 → [gs_vWin32Exports] w32_CloseHandle() → VFS_WriteFile() → VFS_WriterWrite() → vfs_smb_temp()
+ *  호출하는 곳 : vfs_smb_open(), VFS_WriterWrite(), VFS_WriterAbort(), VFS_WriterClose()
+ *  호출하는 함수 : memcpy(), sprintf()
+ */
 static void vfs_smb_temp(const VFS_WRITER* w, char* temp)
 {
     int i, name = 0;
@@ -572,6 +929,18 @@ static void vfs_smb_temp(const VFS_WRITER* w, char* temp)
     sprintf(temp + name, "~jg%x.tmp", w->job.seq);
 }
 
+/**
+ *  공유 폴더에 파일 쓰기 시작
+ *
+ *  입력   : w (VFS_WRITER*) - 쓰는 중인 파일의 상태
+ *           path (const char*) - 경로 ("C:/폴더/파일")
+ *           len (QWORD) - 파일 크기
+ *  반환   : BOOL - 성공하면 TRUE
+ *  콜스택 : 부트로더 → START → Main() → BootDevices() → DebugLog_Init() → VFS_WriteFile() → VFS_WriterOpen() → vfs_smb_open()
+ *           또는 Win32 앱 → [gs_vWin32Exports] w32_CloseHandle() → VFS_WriteFile() → VFS_WriterOpen() → vfs_smb_open()
+ *  호출하는 곳 : VFS_WriterOpen()
+ *  호출하는 함수 : memcpy(), strlen(), GetTickCount(), vfs_smb_temp(), SMB_WriteAt()
+ */
 static BOOL vfs_smb_open(VFS_WRITER* w, const char* path, QWORD len)
 {
     static volatile DWORD number = 0;
@@ -579,12 +948,26 @@ static BOOL vfs_smb_open(VFS_WRITER* w, const char* path, QWORD len)
     memcpy(w->rel, path, strlen(path) + 1);
     w->fsType = VFS_FS_SMB;
     w->job.len = len;
+    // [비트] 아래 4비트에 순번을 넣어 같은 시각에 만든 임시 이름이 겹치지 않게 한다
     w->job.seq = (DWORD)GetTickCount() * 16 + (number++ & 15);
     vfs_smb_temp(w, temp);
     w->open = strlen(temp) < VFS_MAX_PATH && SMB_WriteAt(temp, 0, NULL, 0, TRUE);
     return w->open;
 }
 
+/**
+ *  파일을 나누어 쓰기 시작
+ *
+ *  기능   : 공간을 먼저 예약한다. 아직 폴더에는 보이지 않는다
+ *  입력   : path (const char*) - 경로 ("C:/폴더/파일")
+ *           len (QWORD) - 파일의 전체 크기
+ *  출력   : w (VFS_WRITER*) - 쓰기 상태
+ *  반환   : BOOL - 성공하면 TRUE, 공간이 모자라면 FALSE
+ *  콜스택 : 부트로더 → START → Main() → BootDevices() → DebugLog_Init() → VFS_WriteFile() → VFS_WriterOpen()
+ *           또는 Win32 앱 → [gs_vWin32Exports] w32_CloseHandle() → VFS_WriteFile() → VFS_WriterOpen()
+ *  호출하는 곳 : VFS_ReserveFile(), VFS_WriteFile(), vfs_copy_file_progress()
+ *  호출하는 함수 : memset(), strlen(), SMB_IsPath(), vfs_smb_open(), vfs_lock(), vfs_resolve_volume(), memcpy(), NTFS_WriteBegin(), EXFAT_WriteBegin(), FATVFS_WriteBegin(), vfs_unlock()
+ */
 BOOL VFS_WriterOpen(VFS_WRITER* w, const char* path, QWORD len)
 {
     memset(w, 0, sizeof(*w));
@@ -616,7 +999,19 @@ BOOL VFS_WriterOpen(VFS_WRITER* w, const char* path, QWORD len)
     return ok;
 }
 
-// All pieces but the last one must be a multiple of 4096 bytes
+/**
+ *  이어서 쓰기
+ *
+ *  기능   : 마지막 조각이 아니면 4096의 배수여야 한다
+ *  입력   : w (VFS_WRITER*) - 쓰는 중인 파일의 상태
+ *           buf (const void*) - 쓸 데이터
+ *           len (QWORD) - 바이트 수
+ *  반환   : BOOL - 성공하면 TRUE
+ *  콜스택 : 부트로더 → START → Main() → BootDevices() → DebugLog_Init() → VFS_WriteFile() → VFS_WriterWrite()
+ *           또는 Win32 앱 → [gs_vWin32Exports] w32_CloseHandle() → VFS_WriteFile() → VFS_WriterWrite()
+ *  호출하는 곳 : VFS_WriteFile(), vfs_copy_file_progress()
+ *  호출하는 함수 : vfs_smb_temp(), SMB_WriteAt(), vfs_lock(), vfs_writer_volume(), NTFS_WriteChunk(), EXFAT_WriteChunk(), FATVFS_WriteChunk(), vfs_unlock()
+ */
 BOOL VFS_WriterWrite(VFS_WRITER* w, const void* buf, QWORD len)
 {
     if (w->fsType == VFS_FS_SMB)
@@ -649,6 +1044,16 @@ BOOL VFS_WriterWrite(VFS_WRITER* w, const void* buf, QWORD len)
     return ok;
 }
 
+/**
+ *  쓰기를 그만두고 예약한 공간 돌려주기
+ *
+ *  입력   : w (VFS_WRITER*) - 쓰는 중인 파일의 상태
+ *  반환   : 없음
+ *  콜스택 : 부트로더 → START → Main() → BootDevices() → DebugLog_Init() → VFS_WriteFile() → VFS_WriterAbort()
+ *           또는 Win32 앱 → [gs_vWin32Exports] w32_CloseHandle() → VFS_WriteFile() → VFS_WriterAbort()
+ *  호출하는 곳 : VFS_WriterClose(), VFS_WriteFile(), vfs_copy_file_progress()
+ *  호출하는 함수 : vfs_smb_temp(), SMB_Delete(), vfs_lock(), vfs_writer_volume(), NTFS_WriteAbort(), EXFAT_WriteAbort(), FATVFS_WriteAbort(), FreeMemory(), vfs_unlock()
+ */
 void VFS_WriterAbort(VFS_WRITER* w)
 {
     if (w->fsType == VFS_FS_SMB)
@@ -681,8 +1086,26 @@ void VFS_WriterAbort(VFS_WRITER* w)
 // The driver manager looks at new driver files by itself
 static volatile DWORD g_driverFolderChanges = 0;
 
+/**
+ *  드라이버 폴더(WinApps/Drivers)의 파일이 바뀐 횟수
+ *
+ *  기능   : 드라이버 관리자가 이 값으로 새 드라이버 파일을 알아챈다
+ *  입력   : 없음
+ *  반환   : DWORD - 횟수
+ *  콜스택 : 부트로더 → START → Main() → BootDevices() → DriverManager_Boot() → (태스크) dm_task() → VFS_GetDriverFolderChanges()
+ *  호출하는 곳 : dm_task()
+ */
 DWORD VFS_GetDriverFolderChanges(void) { return g_driverFolderChanges; }
 
+/**
+ *  드라이버 폴더 안의 경로인가
+ *
+ *  입력   : rel (const char*) - 드라이브 글자를 뺀 경로
+ *  반환   : BOOL - 맞으면 TRUE
+ *  콜스택 : Win32 앱 → [gs_vWin32Exports] w32_JG_FileOp() → VFS_Rename() → vfs_in_driver_folder()
+ *           또는 부트로더 → START → Main() → BootDevices() → DebugLog_Init() → VFS_WriteFile() → VFS_WriterClose() → vfs_in_driver_folder()
+ *  호출하는 곳 : VFS_WriterClose(), VFS_Rename()
+ */
 static BOOL vfs_in_driver_folder(const char* rel)
 {
     static const char folder[] = "winapps/drivers/";
@@ -696,7 +1119,17 @@ static BOOL vfs_in_driver_folder(const char* rel)
     return TRUE;
 }
 
-// Publish the file. FALSE (and nothing left behind) if not all of its bytes were written.
+/**
+ *  쓰기를 마치고 파일을 폴더에 등록하기
+ *
+ *  기능   : 정해진 크기만큼 모두 썼을 때만 등록한다. 같은 이름의 파일이 있으면 바꾼다
+ *  입력   : w (VFS_WRITER*) - 쓰는 중인 파일의 상태
+ *  반환   : BOOL - 성공하면 TRUE. 실패하면 아무것도 남기지 않는다
+ *  콜스택 : 부트로더 → START → Main() → BootDevices() → DebugLog_Init() → VFS_WriteFile() → VFS_WriterClose()
+ *           또는 Win32 앱 → [gs_vWin32Exports] w32_CloseHandle() → VFS_WriteFile() → VFS_WriterClose()
+ *  호출하는 곳 : VFS_ReserveFile(), VFS_WriteFile(), vfs_copy_file_progress()
+ *  호출하는 함수 : vfs_smb_temp(), SMB_Rename(), VFS_WriterAbort(), vfs_lock(), vfs_writer_volume(), NTFS_WriteCommit(), EXFAT_WriteCommit(), FATVFS_WriteCommit(), vfs_in_driver_folder(), vfs_unlock()
+ */
 BOOL VFS_WriterClose(VFS_WRITER* w)
 {
     if (w->fsType == VFS_FS_SMB)
@@ -735,6 +1168,17 @@ BOOL VFS_WriterClose(VFS_WRITER* w)
 // =============================================================================
 // Writing into the middle of a file that exists already
 // =============================================================================
+/**
+ *  정해진 크기의 파일 미리 만들기 (내려받기용)
+ *
+ *  기능   : 내용은 쓰기 전까지 정해지지 않는다
+ *  입력   : path (const char*) - 경로 ("C:/폴더/파일")
+ *           len (QWORD) - 파일 크기
+ *  반환   : BOOL - 성공하면 TRUE
+ *  콜스택 : Win32 앱 → [gs_vWin32Exports] w32_JG_ReserveFile() → VFS_ReserveFile()
+ *  호출하는 곳 : w32_JG_ReserveFile()
+ *  호출하는 함수 : SMB_IsPath(), SMB_WriteAt(), SMB_SetSize(), vfs_lock(), VFS_WriterOpen(), VFS_WriterClose(), vfs_unlock()
+ */
 BOOL VFS_ReserveFile(const char* path, QWORD len)
 {
     VFS_WRITER w;
@@ -750,8 +1194,16 @@ BOOL VFS_ReserveFile(const char* path, QWORD len)
     return ok;
 }
 
-// The file can be deleted or replaced at any time, and its clusters given to another file. So it is looked up
-// before every write; the file systems keep their map when nothing changed.
+/**
+ *  고칠 파일을 다시 찾기
+ *
+ *  기능   : 쓰는 사이에 파일이 지워지거나 바뀔 수 있어 쓸 때마다 확인한다
+ *  입력   : w (VFS_WRITER*) - 쓰는 중인 파일의 상태
+ *  반환   : VFS_VOLUME* - 드라이브, 파일이 없어졌으면 NULL
+ *  콜스택 : Win32 앱 → [gs_vWin32Exports] w32_WriteFile() → VFS_UpdaterWriteAt() → vfs_updater_begin()
+ *  호출하는 곳 : VFS_UpdaterOpen(), VFS_UpdaterWriteAt()
+ *  호출하는 함수 : vfs_writer_volume(), NTFS_UpdateBegin(), EXFAT_UpdateBegin(), FATVFS_UpdateBegin()
+ */
 static VFS_VOLUME* vfs_updater_begin(VFS_WRITER* w)
 {
     VFS_VOLUME* vol = w->open ? vfs_writer_volume(w) : NULL;
@@ -770,6 +1222,16 @@ static VFS_VOLUME* vfs_updater_begin(VFS_WRITER* w)
     return ok ? vol : NULL;
 }
 
+/**
+ *  이미 있는 파일의 중간에 쓰기 시작
+ *
+ *  입력   : path (const char*) - 경로 ("C:/폴더/파일")
+ *  출력   : w (VFS_WRITER*) - 쓰기 상태
+ *  반환   : BOOL - 파일이 있으면 TRUE
+ *  콜스택 : Win32 앱 → [gs_vWin32Exports] w32_JG_OpenUpdate() → VFS_UpdaterOpen()
+ *  호출하는 곳 : w32_JG_OpenUpdate()
+ *  호출하는 함수 : memset(), strlen(), SMB_IsPath(), memcpy(), VFS_Stat(), vfs_lock(), vfs_resolve_volume(), vfs_updater_begin(), VFS_UpdaterClose(), vfs_unlock()
+ */
 BOOL VFS_UpdaterOpen(VFS_WRITER* w, const char* path)
 {
     memset(w, 0, sizeof(*w));
@@ -802,6 +1264,16 @@ BOOL VFS_UpdaterOpen(VFS_WRITER* w, const char* path)
     return ok;
 }
 
+/**
+ *  중간에 쓰기 끝
+ *
+ *  입력   : w (VFS_WRITER*) - 쓰는 중인 파일의 상태
+ *  반환   : 없음
+ *  콜스택 : Win32 앱 → [gs_vWin32Exports] w32_CloseHandle() → VFS_UpdaterClose()
+ *           또는 CPU 인터럽트 → ISRDivideError → CommonExceptionHandler() → Win32_RedirectToCrashExit() → (콜백) Win32_CrashExitThunk() → Win32_CleanupProcess() → win32_free_process() → VFS_UpdaterClose()
+ *  호출하는 곳 : VFS_UpdaterOpen(), win32_free_process(), w32_CloseHandle(), w32_JG_OpenUpdate()
+ *  호출하는 함수 : FreeMemory()
+ */
 void VFS_UpdaterClose(VFS_WRITER* w)
 {
     if (w->job.map) FreeMemory(w->job.map);
@@ -809,6 +1281,19 @@ void VFS_UpdaterClose(VFS_WRITER* w)
     w->open = FALSE;
 }
 
+/**
+ *  파일 시스템에 맞는 함수로 한 조각 쓰기
+ *
+ *  입력   : w (VFS_WRITER*) - 쓰는 중인 파일의 상태
+ *           vol (VFS_VOLUME*) - 드라이브
+ *           offset (QWORD) - 파일 안의 위치
+ *           buf (const void*) - 쓸 데이터
+ *           len (DWORD) - 바이트 수
+ *  반환   : BOOL - 성공하면 TRUE
+ *  콜스택 : Win32 앱 → [gs_vWin32Exports] w32_WriteFile() → VFS_UpdaterWriteAt() → vfs_updater_chunk()
+ *  호출하는 곳 : VFS_UpdaterWriteAt()
+ *  호출하는 함수 : NTFS_WriteChunk(), EXFAT_WriteChunk(), FATVFS_WriteChunk()
+ */
 static BOOL vfs_updater_chunk(VFS_WRITER* w, VFS_VOLUME* vol, QWORD offset, const void* buf, DWORD len)
 {
     switch (vol->info.fsType)
@@ -821,6 +1306,19 @@ static BOOL vfs_updater_chunk(VFS_WRITER* w, VFS_VOLUME* vol, QWORD offset, cons
     }
 }
 
+/**
+ *  파일의 원하는 위치에 쓰기
+ *
+ *  기능   : 크기는 바뀌지 않는다. 4096의 배수가 아닌 앞뒤 부분은 원래 내용을 읽어 합친 뒤 쓴다
+ *  입력   : w (VFS_WRITER*) - 쓰는 중인 파일의 상태
+ *           offset (QWORD) - 파일 안의 위치
+ *           buf (const void*) - 쓸 데이터
+ *           len (QWORD) - 바이트 수
+ *  반환   : BOOL - 성공하면 TRUE
+ *  콜스택 : Win32 앱 → [gs_vWin32Exports] w32_WriteFile() → VFS_UpdaterWriteAt()
+ *  호출하는 곳 : w32_WriteFile()
+ *  호출하는 함수 : SMB_WriteAt(), vfs_lock(), vfs_updater_begin(), vfs_updater_chunk(), AllocateMemory(), NTFS_ReadFileAt(), EXFAT_ReadFileAt(), FATVFS_ReadFileAt(), memcpy(), FreeMemory(), vfs_unlock()
+ */
 BOOL VFS_UpdaterWriteAt(VFS_WRITER* w, QWORD offset, const void* buf, QWORD len)
 {
     if (w->fsType == VFS_FS_SMB)
@@ -870,6 +1368,18 @@ BOOL VFS_UpdaterWriteAt(VFS_WRITER* w, QWORD offset, const void* buf, QWORD len)
     return ok;
 }
 
+/**
+ *  파일 전체를 한 번에 쓰기
+ *
+ *  입력   : path (const char*) - 경로 ("C:/폴더/파일")
+ *           buf (const void*) - 파일 내용
+ *           len (QWORD) - 바이트 수
+ *  반환   : BOOL - 성공하면 TRUE
+ *  콜스택 : 부트로더 → START → Main() → BootDevices() → DebugLog_Init() → VFS_WriteFile()
+ *           또는 Win32 앱 → [gs_vWin32Exports] w32_CloseHandle() → VFS_WriteFile()
+ *  호출하는 곳 : vfs_create_new(), SavePairs(), SaveRGB32AsBMP(), VfsWriteFileCmd(), DebugLog_Init(), dm_copy_file(), smb_save(), fe_create_new_file_in() 외 9곳
+ *  호출하는 함수 : SMB_IsPath(), vfs_lock(), VFS_WriterOpen(), VFS_WriterWrite(), VFS_WriterAbort(), VFS_WriterClose(), vfs_unlock()
+ */
 BOOL VFS_WriteFile(const char* path, const void* buf, QWORD len)
 {
     VFS_WRITER w;
@@ -886,7 +1396,17 @@ BOOL VFS_WriteFile(const char* path, const void* buf, QWORD len)
     return ok;
 }
 
-// Name, type and size of one file or directory. The name is not set on every file system.
+/**
+ *  파일이나 폴더 하나의 정보 얻기
+ *
+ *  입력   : path (const char*) - 경로 ("C:/폴더/파일")
+ *  출력   : out (VFS_DIRENTRY*) - 종류, 크기, 바뀐 시각
+ *  반환   : BOOL - 있으면 TRUE
+ *  콜스택 : 부트로더 → START → Main() → BootDevices() → DebugLog_Init() → VFS_GetFileSize() → VFS_Stat()
+ *           또는 Win32 앱 → [gs_vWin32Exports] w32_CreateFileA() → VFS_GetFileSize() → VFS_Stat()
+ *  호출하는 곳 : VFS_UpdaterOpen(), VFS_IsDirectory(), VFS_GetFileSize(), vfs_copy_file_progress(), FindDrive(), smb_save(), fe_create_new_dir_in(), w32_run_file_dialog()
+ *  호출하는 함수 : strlen(), SMB_IsPath(), SMB_Stat(), vfs_lock(), vfs_resolve_volume(), NTFS_Stat(), EXFAT_Stat(), EXT_Stat(), FATVFS_Stat(), vfs_unlock()
+ */
 BOOL VFS_Stat(const char* path, VFS_DIRENTRY* out)
 {
     if (!path || !out || strlen(path) >= VFS_MAX_PATH) return FALSE;
@@ -911,7 +1431,18 @@ BOOL VFS_Stat(const char* path, VFS_DIRENTRY* out)
     return ok;
 }
 
-// All entries of a directory in a buffer for FreeMemory(). NULL if not all of them can be read.
+/**
+ *  폴더 안의 모든 파일 목록 읽기
+ *
+ *  기능   : 256칸부터 시작해 모자라면 4배씩 늘린다
+ *  입력   : path (const char*) - 경로 ("C:/폴더/파일")
+ *  출력   : outCount (int*) - 파일 수
+ *  반환   : VFS_DIRENTRY* - 목록 (FreeMemory로 풀어야 한다). 모두 읽지 못하면 NULL
+ *  콜스택 : Win32 앱 → [gs_vWin32Exports] w32_FindFirstFileA() → VFS_ListDirAll()
+ *           또는 부트로더 → START → Main() → StartConsoleShell() → ExecuteCommand() → [gs_vstCommandTable] VfsListDirCmd() → VFS_ListDirAll()
+ *  호출하는 곳 : vfs_create_new(), vfs_calc_tree_stats_impl(), vfs_copy_recursive_impl(), vfs_delete_recursive_impl(), VfsListDirCmd(), fe_list_directory(), w32_FindFirstFileA(), dlg_open_dir()
+ *  호출하는 함수 : AllocateMemory(), SMB_IsPath(), vfs_lock(), VFS_ListDir(), vfs_resolve_volume(), vfs_unlock(), FreeMemory()
+ */
 VFS_DIRENTRY* VFS_ListDirAll(const char* path, int* outCount)
 {
     int cap;
@@ -950,6 +1481,18 @@ VFS_DIRENTRY* VFS_ListDirAll(const char* path, int* outCount)
     return NULL;
 }
 
+/**
+ *  같은 이름이 없을 때만 파일이나 폴더 만들기
+ *
+ *  입력   : path (const char*) - 경로 ("C:/폴더/파일")
+ *           buf (const void*) - 파일 내용
+ *           len (QWORD) - 바이트 수
+ *           directory (BOOL) - TRUE면 폴더
+ *  반환   : BOOL - 만들었으면 TRUE, 이미 있으면 FALSE
+ *  콜스택 : Win32 앱 → [gs_vWin32Exports] w32_CreateFileA() → VFS_WriteNewFile() → vfs_create_new()
+ *  호출하는 곳 : VFS_WriteNewFile(), VFS_CreateNewDir()
+ *  호출하는 함수 : strlen(), memcpy(), SMB_IsPath(), SMB_CreateDir(), SMB_Stat(), VFS_WriteFile(), vfs_lock(), VFS_ListDirAll(), vfs_toupper(), VFS_IsDirectory() 외 4개
+ */
 static BOOL vfs_create_new(const char* path, const void* buf, QWORD len, BOOL directory)
 {
     if (!path) return FALSE;
@@ -996,16 +1539,46 @@ static BOOL vfs_create_new(const char* path, const void* buf, QWORD len, BOOL di
     return ok;
 }
 
+/**
+ *  같은 이름이 없을 때만 파일 쓰기
+ *
+ *  입력   : path (const char*) - 경로 ("C:/폴더/파일")
+ *           buf (const void*) - 파일 내용
+ *           len (QWORD) - 바이트 수
+ *  반환   : BOOL - 만들었으면 TRUE
+ *  콜스택 : Win32 앱 → [gs_vWin32Exports] w32_CreateFileA() → VFS_WriteNewFile()
+ *  호출하는 곳 : w32_CreateFileA(), w32_JG_WriteNewFile()
+ *  호출하는 함수 : vfs_create_new()
+ */
 BOOL VFS_WriteNewFile(const char* path, const void* buf, QWORD len)
 {
     return vfs_create_new(path, buf, len, FALSE);
 }
 
+/**
+ *  같은 이름이 없을 때만 폴더 만들기
+ *
+ *  입력   : path (const char*) - 경로 ("C:/폴더/파일")
+ *  반환   : BOOL - 만들었으면 TRUE
+ *  콜스택 : Win32 앱 → [gs_vWin32Exports] w32_JG_CreateNewDirectory() → VFS_CreateNewDir()
+ *  호출하는 곳 : w32_JG_CreateNewDirectory()
+ *  호출하는 함수 : vfs_create_new()
+ */
 BOOL VFS_CreateNewDir(const char* path)
 {
     return vfs_create_new(path, NULL, 0, TRUE);
 }
 
+/**
+ *  파일 지우기
+ *
+ *  입력   : path (const char*) - 경로 ("C:/폴더/파일")
+ *  반환   : BOOL - 성공하면 TRUE
+ *  콜스택 : Win32 앱 → [gs_vWin32Exports] w32_DeleteFileA() → VFS_DeleteFile()
+ *           또는 32비트 앱 → [gs_vWoW64WideSigs] h32_JG_GpuOpen() → AMD_SI_App_Open() → app_start() → AMD_SI_3D_Flag() → VFS_DeleteFile()
+ *  호출하는 곳 : vfs_delete_recursive_impl(), smb_save(), AMD_SI_3D_Flag(), w32_DeleteFileA(), w32_JG_FileOp()
+ *  호출하는 함수 : SMB_IsPath(), SMB_Delete(), vfs_lock(), vfs_resolve_volume(), NTFS_DeleteFile(), EXFAT_DeleteFile(), FATVFS_DeleteFile(), vfs_unlock()
+ */
 BOOL VFS_DeleteFile(const char* path)
 {
     if (SMB_IsPath(path)) return SMB_Delete(path, FALSE);
@@ -1036,6 +1609,15 @@ BOOL VFS_DeleteFile(const char* path)
     return ok;
 }
 
+/**
+ *  드라이브 목록을 콘솔에 출력
+ *
+ *  입력   : 없음
+ *  반환   : 없음
+ *  콜스택 : 부트로더 → START → Main() → StartConsoleShell() → ExecuteCommand() → [gs_vstCommandTable] ShowUSBInfo() → VFS_PrintVolumes()
+ *  호출하는 곳 : ShowUSBInfo(), ShowDrives(), RescanDrives()
+ *  호출하는 함수 : printf()
+ */
 void VFS_PrintVolumes(void)
 {
     printf("================ Storage Volumes (NTFS / exFAT / FAT / ext) ================\n");
@@ -1060,6 +1642,16 @@ void VFS_PrintVolumes(void)
     printf("Total Mounted Volumes: %d (Default Drive: %c:)\n", g_volumeCount, g_defaultDrive);
 }
 
+/**
+ *  폴더 만들기
+ *
+ *  입력   : path (const char*) - 경로 ("C:/폴더/파일")
+ *  반환   : BOOL - 성공하면 TRUE
+ *  콜스택 : Win32 앱 → [gs_vWin32Exports] w32_CreateDirectoryA() → VFS_CreateDir()
+ *           또는 32비트 앱 → [gs_vWoW64WideSigs] h32_SHGetFolderPathA() → user_folder() → VFS_CreateDir()
+ *  호출하는 곳 : vfs_create_new(), vfs_copy_recursive_impl(), VfsCreateDirCmd(), fe_create_new_dir_in(), w32_CreateDirectoryA(), w32_JG_FileOp(), user_folder()
+ *  호출하는 함수 : SMB_IsPath(), SMB_CreateDir(), vfs_lock(), vfs_resolve_volume(), NTFS_CreateDir(), EXFAT_CreateDir(), FATVFS_CreateDir(), vfs_unlock()
+ */
 BOOL VFS_CreateDir(const char* path)
 {
     if (SMB_IsPath(path)) return SMB_CreateDir(path);
@@ -1090,6 +1682,16 @@ BOOL VFS_CreateDir(const char* path)
     return ok;
 }
 
+/**
+ *  빈 폴더 지우기
+ *
+ *  입력   : path (const char*) - 경로 ("C:/폴더/파일")
+ *  반환   : BOOL - 성공하면 TRUE
+ *  콜스택 : Win32 앱 → [gs_vWin32Exports] w32_RemoveDirectoryA() → VFS_DeleteDir()
+ *           또는 부트로더 → START → Main() → StartConsoleShell() → ExecuteCommand() → [gs_vstCommandTable] VfsDeleteFileCmd() → VFS_DeleteRecursive() → vfs_delete_recursive_impl() → VFS_DeleteDir()
+ *  호출하는 곳 : vfs_delete_recursive_impl(), w32_RemoveDirectoryA(), w32_JG_FileOp()
+ *  호출하는 함수 : SMB_IsPath(), SMB_Delete(), vfs_lock(), vfs_resolve_volume(), NTFS_DeleteDir(), EXFAT_DeleteDir(), FATVFS_DeleteDir(), vfs_unlock()
+ */
 BOOL VFS_DeleteDir(const char* path)
 {
     if (SMB_IsPath(path)) return SMB_Delete(path, TRUE);
@@ -1120,13 +1722,35 @@ BOOL VFS_DeleteDir(const char* path)
     return ok;
 }
 
+/**
+ *  폴더인가
+ *
+ *  입력   : path (const char*) - 경로 ("C:/폴더/파일")
+ *  반환   : BOOL - 폴더면 TRUE
+ *  콜스택 : Win32 앱 → [gs_vWin32Exports] w32_GetFileAttributesA() → VFS_IsDirectory()
+ *           또는 부트로더 → START → Main() → StartWindowManager() → (태스크) ApplicationPanelGUITask() → UserSettings_Load() → VFS_IsDirectory()
+ *  호출하는 곳 : vfs_create_new(), vfs_calc_tree_stats_impl(), vfs_copy_recursive_impl(), vfs_delete_recursive_impl(), VFS_MoveRecursiveWithProgress(), dm_load_infs(), UserSettings_Load(), w32_GetFileAttributesA() 외 4곳
+ *  호출하는 함수 : VFS_Stat()
+ */
 BOOL VFS_IsDirectory(const char* path)
 {
     VFS_DIRENTRY st;
     return VFS_Stat(path, &st) && st.isDir;
 }
 
-// FALSE if the path would be too long. A shortened path could name another file.
+/**
+ *  폴더 경로와 이름 이어 붙이기
+ *
+ *  입력   : dir (const char*) - 폴더
+ *           name (const char*) - 이름
+ *           maxLen (int) - out의 크기
+ *  출력   : out (char*) - 이어 붙인 경로
+ *  반환   : BOOL - 성공하면 TRUE. 너무 길면 자르지 않고 FALSE (잘린 경로는 다른 파일을 가리킬 수 있다)
+ *  콜스택 : Win32 앱 → [gs_vWin32Exports] w32_JG_FileOp() → VFS_CopyRecursive() → VFS_CopyRecursiveWithProgress() → vfs_calc_tree_stats_impl() → vfs_join_path()
+ *           또는 부트로더 → START → Main() → StartConsoleShell() → ExecuteCommand() → [gs_vstCommandTable] VfsDeleteFileCmd() → VFS_DeleteRecursive() → vfs_delete_recursive_impl() → vfs_join_path()
+ *  호출하는 곳 : vfs_calc_tree_stats_impl(), vfs_copy_recursive_impl(), vfs_delete_recursive_impl()
+ *  호출하는 함수 : strlen(), memcpy()
+ */
 static BOOL vfs_join_path(const char* dir, const char* name, char* out, int maxLen)
 {
     int len = (int)strlen(dir);
@@ -1139,6 +1763,18 @@ static BOOL vfs_join_path(const char* dir, const char* name, char* out, int maxL
     return TRUE;
 }
 
+/**
+ *  한 경로가 다른 폴더의 안쪽인가
+ *
+ *  기능   : 폴더를 자기 자신 안으로 복사하는 것을 막는다
+ *  입력   : parent (const char*) - 바깥 폴더
+ *           child (const char*) - 확인할 경로
+ *  반환   : BOOL - 안쪽이거나 같으면 TRUE
+ *  콜스택 : Win32 앱 → [gs_vWin32Exports] w32_JG_FileOp() → VFS_Rename() → vfs_path_is_prefix()
+ *           또는 부트로더 → START → Main() → … → [gs_vstCommandTable] VfsCopyFileCmd() → VFS_CopyRecursive() → VFS_CopyRecursiveWithProgress() → vfs_copy_recursive_impl() → vfs_path_is_prefix()
+ *  호출하는 곳 : vfs_copy_recursive_impl(), VFS_Rename(), VFS_MoveRecursiveWithProgress()
+ *  호출하는 함수 : strlen(), vfs_toupper()
+ */
 static BOOL vfs_path_is_prefix(const char* parent, const char* child)
 {
     int plen = (int)strlen(parent);
@@ -1168,6 +1804,17 @@ typedef struct
     int                   itemsTotal;
 } VFS_PROG_CTX;
 
+/**
+ *  복사 진행 상황 알리기
+ *
+ *  입력   : prog (VFS_PROG_CTX*) - 진행 상황. NULL이면 알리지 않는다
+ *           item (const char*) - 지금 다루는 파일
+ *           extraBytes (QWORD) - 지금 파일에서 복사한 바이트 수
+ *  반환   : 없음
+ *  콜스택 : Win32 앱 → [gs_vWin32Exports] w32_CopyFileA() → VFS_CopyFile() → vfs_copy_file_progress() → vfs_emit_progress()
+ *           또는 부트로더 → START → Main() → StartConsoleShell() → ExecuteCommand() → [gs_vstCommandTable] VfsCopyFileCmd() → VFS_CopyRecursive() → VFS_CopyRecursiveWithProgress() → vfs_emit_progress()
+ *  호출하는 곳 : vfs_copy_file_progress(), vfs_copy_recursive_impl(), VFS_CopyRecursiveWithProgress()
+ */
 static void vfs_emit_progress(VFS_PROG_CTX* prog, const char* item, QWORD extraBytes)
 {
     if (!prog || !prog->cb)
@@ -1178,12 +1825,37 @@ static void vfs_emit_progress(VFS_PROG_CTX* prog, const char* item, QWORD extraB
     prog->cb(item, bDone, prog->bytesTotal, prog->itemsDone, prog->itemsTotal, prog->userData);
 }
 
+/**
+ *  파일 크기
+ *
+ *  입력   : path (const char*) - 경로 ("C:/폴더/파일")
+ *  반환   : QWORD - 바이트 수, 없거나 폴더면 0
+ *  콜스택 : 부트로더 → START → Main() → BootDevices() → DebugLog_Init() → VFS_GetFileSize()
+ *           또는 Win32 앱 → [gs_vWin32Exports] w32_CreateFileA() → VFS_GetFileSize()
+ *  호출하는 곳 : vfs_calc_tree_stats_impl(), ReadFirmware(), dbg_find_target_drive(), DebugLog_Init(), DriverKernel_Load(), dm_read_file(), dm_install(), SMB_LoadSaved() 외 14곳
+ *  호출하는 함수 : VFS_Stat()
+ */
 QWORD VFS_GetFileSize(const char* path)
 {
     VFS_DIRENTRY st;
     return (VFS_Stat(path, &st) && !st.isDir) ? st.size : 0;
 }
 
+/**
+ *  폴더 안의 파일 수와 전체 크기 세기
+ *
+ *  입력   : path (const char*) - 경로 ("C:/폴더/파일")
+ *           depth (int) - 폴더의 깊이 (16까지)
+ *           outBytes (QWORD*) - 바이트 수를 더한다
+ *           outItems (int*) - 파일과 폴더의 수를 더한다
+ *  출력   : outBytes (QWORD*) - 바이트 수를 더한다
+ *           outItems (int*) - 파일과 폴더의 수를 더한다
+ *  반환   : 없음
+ *  콜스택 : Win32 앱 → [gs_vWin32Exports] w32_JG_FileOp() → VFS_CopyRecursive() → VFS_CopyRecursiveWithProgress() → vfs_calc_tree_stats_impl()
+ *           또는 부트로더 → START → Main() → StartConsoleShell() → ExecuteCommand() → [gs_vstCommandTable] VfsCopyFileCmd() → VFS_CopyRecursive() → VFS_CopyRecursiveWithProgress() → vfs_calc_tree_stats_impl()
+ *  호출하는 곳 : VFS_CopyRecursiveWithProgress()
+ *  호출하는 함수 : VFS_IsDirectory(), VFS_GetFileSize(), VFS_ListDirAll(), vfs_join_path(), FreeMemory()
+ */
 static void vfs_calc_tree_stats_impl(const char* path, int depth, QWORD* outBytes, int* outItems)
 {
     if (depth > 16 || !path)
@@ -1221,6 +1893,16 @@ static void vfs_calc_tree_stats_impl(const char* path, int depth, QWORD* outByte
     FreeMemory(entries);
 }
 
+/**
+ *  두 경로의 글자가 같은가 (대소문자, / 와 \ 구분 없이)
+ *
+ *  입력   : a (const char*) - 첫 번째 경로
+ *           b (const char*) - 두 번째 경로
+ *  반환   : BOOL - 같으면 TRUE
+ *  콜스택 : Win32 앱 → [gs_vWin32Exports] w32_JG_FileOp() → VFS_Rename() → vfs_paths_equal()
+ *  호출하는 곳 : vfs_same_file(), VFS_Rename(), VFS_MoveRecursiveWithProgress()
+ *  호출하는 함수 : strlen(), vfs_toupper()
+ */
 static BOOL vfs_paths_equal(const char* a, const char* b)
 {
     int la = (int)strlen(a);
@@ -1238,6 +1920,18 @@ static BOOL vfs_paths_equal(const char* a, const char* b)
     return TRUE;
 }
 
+/**
+ *  복사에 쓸 버퍼 얻기
+ *
+ *  기능   : 4MB부터 시작해 모자라면 줄인다
+ *  입력   : 없음
+ *  출력   : outBuf (BYTE**) - 버퍼
+ *  반환   : QWORD - 버퍼의 크기, 실패하면 0
+ *  콜스택 : Win32 앱 → [gs_vWin32Exports] w32_CopyFileA() → VFS_CopyFile() → vfs_copy_file_progress() → vfs_copy_buffer()
+ *           또는 부트로더 → START → Main() → … → VFS_CopyRecursive() → VFS_CopyRecursiveWithProgress() → vfs_copy_recursive_impl() → vfs_copy_file_progress() → vfs_copy_buffer()
+ *  호출하는 곳 : vfs_copy_file_progress()
+ *  호출하는 함수 : AllocateMemory()
+ */
 static QWORD vfs_copy_buffer(BYTE** outBuf)
 {
     QWORD cap;
@@ -1246,7 +1940,18 @@ static QWORD vfs_copy_buffer(BYTE** outBuf)
     return 0;
 }
 
-// Do both paths name the same file? "/a", "C:/a" and "c:\A" do.
+/**
+ *  두 경로가 같은 파일을 가리키는가
+ *
+ *  기능   : "/a", "C:/a", "c:\A"를 모두 같다고 본다
+ *  입력   : a (const char*) - 첫 번째 경로
+ *           b (const char*) - 두 번째 경로
+ *  반환   : BOOL - 같으면 TRUE
+ *  콜스택 : Win32 앱 → [gs_vWin32Exports] w32_CopyFileA() → VFS_CopyFile() → vfs_copy_file_progress() → vfs_same_file()
+ *           또는 부트로더 → START → Main() → … → VFS_CopyRecursive() → VFS_CopyRecursiveWithProgress() → vfs_copy_recursive_impl() → vfs_copy_file_progress() → vfs_same_file()
+ *  호출하는 곳 : vfs_copy_file_progress()
+ *  호출하는 함수 : SMB_IsPath(), vfs_paths_equal(), vfs_resolve_volume()
+ */
 static BOOL vfs_same_file(const char* a, const char* b)
 {
     const char* ra;
@@ -1258,7 +1963,20 @@ static BOOL vfs_same_file(const char* a, const char* b)
     return vfs_paths_equal(ra, rb);
 }
 
-// Copy a file of any size in pieces. The destination appears (or is replaced) only when all bytes are written.
+/**
+ *  파일 하나를 나누어 복사하기
+ *
+ *  기능   : 모두 복사한 뒤에야 대상 파일이 나타나거나 바뀐다
+ *  입력   : srcPath (const char*) - 원본 경로
+ *           dstPath (const char*) - 대상 경로
+ *           prog (VFS_PROG_CTX*) - 진행 상황. NULL이면 알리지 않는다
+ *  출력   : outBytesCopied (QWORD*) - 복사한 바이트 수. NULL이면 넣지 않는다
+ *  반환   : BOOL - 성공하면 TRUE
+ *  콜스택 : Win32 앱 → [gs_vWin32Exports] w32_CopyFileA() → VFS_CopyFile() → vfs_copy_file_progress()
+ *           또는 부트로더 → START → Main() → … → [gs_vstCommandTable] VfsCopyFileCmd() → VFS_CopyRecursive() → VFS_CopyRecursiveWithProgress() → vfs_copy_recursive_impl() → vfs_copy_file_progress()
+ *  호출하는 곳 : VFS_CopyFile(), vfs_copy_recursive_impl()
+ *  호출하는 함수 : vfs_emit_progress(), VFS_Stat(), vfs_same_file(), vfs_copy_buffer(), VFS_WriterOpen(), FreeMemory(), VFS_ReadFileAt(), VFS_WriterWrite(), VFS_WriterAbort(), VFS_WriterClose(), DebugLog_Write()
+ */
 static BOOL vfs_copy_file_progress(const char* srcPath, const char* dstPath,
                                    QWORD* outBytesCopied, VFS_PROG_CTX* prog)
 {
@@ -1319,11 +2037,39 @@ static BOOL vfs_copy_file_progress(const char* srcPath, const char* dstPath,
     return TRUE;
 }
 
+/**
+ *  파일 복사
+ *
+ *  입력   : srcPath (const char*) - 원본 경로
+ *           dstPath (const char*) - 대상 경로
+ *  출력   : outBytesCopied (QWORD*) - 복사한 바이트 수
+ *  반환   : BOOL - 성공하면 TRUE
+ *  콜스택 : Win32 앱 → [gs_vWin32Exports] w32_CopyFileA() → VFS_CopyFile()
+ *  호출하는 곳 : w32_CopyFileA()
+ *  호출하는 함수 : vfs_copy_file_progress()
+ */
 BOOL VFS_CopyFile(const char* srcPath, const char* dstPath, QWORD* outBytesCopied)
 {
     return vfs_copy_file_progress(srcPath, dstPath, outBytesCopied, NULL);
 }
 
+/**
+ *  파일이나 폴더를 안쪽까지 복사하기
+ *
+ *  입력   : srcPath (const char*) - 원본 경로
+ *           dstPath (const char*) - 대상 경로
+ *           depth (int) - 폴더의 깊이 (16까지)
+ *           outFiles (int*) - 복사한 파일 수를 더한다
+ *           outDirs (int*) - 복사한 폴더 수를 더한다
+ *           prog (VFS_PROG_CTX*) - 진행 상황. NULL이면 알리지 않는다
+ *  출력   : outFiles (int*) - 복사한 파일 수를 더한다
+ *           outDirs (int*) - 복사한 폴더 수를 더한다
+ *  반환   : BOOL - 모두 성공하면 TRUE
+ *  콜스택 : Win32 앱 → [gs_vWin32Exports] w32_JG_FileOp() → VFS_CopyRecursive() → VFS_CopyRecursiveWithProgress() → vfs_copy_recursive_impl()
+ *           또는 부트로더 → START → Main() → StartConsoleShell() → ExecuteCommand() → [gs_vstCommandTable] VfsCopyFileCmd() → VFS_CopyRecursive() → VFS_CopyRecursiveWithProgress() → vfs_copy_recursive_impl()
+ *  호출하는 곳 : VFS_CopyRecursiveWithProgress()
+ *  호출하는 함수 : VFS_IsDirectory(), vfs_copy_file_progress(), vfs_path_is_prefix(), vfs_emit_progress(), VFS_CreateDir(), VFS_ListDirAll(), vfs_join_path(), FreeMemory()
+ */
 static BOOL vfs_copy_recursive_impl(const char* srcPath, const char* dstPath,
                                     int depth, int* outFiles, int* outDirs, VFS_PROG_CTX* prog)
 {
@@ -1378,6 +2124,21 @@ static BOOL vfs_copy_recursive_impl(const char* srcPath, const char* dstPath,
     return ok;
 }
 
+/**
+ *  진행 상황을 알리며 파일이나 폴더 복사
+ *
+ *  입력   : srcPath (const char*) - 원본 경로
+ *           dstPath (const char*) - 대상 경로
+ *           outFilesCopied (int*) - 복사한 파일 수. NULL이면 넣지 않는다
+ *           outDirsCopied (int*) - 복사한 폴더 수. NULL이면 넣지 않는다
+ *           cb (VFS_PROGRESS_CALLBACK) - 진행 상황을 알릴 함수. NULL이면 알리지 않는다
+ *           userData (void*) - cb에 그대로 넘길 값
+ *  반환   : BOOL - 모두 성공하면 TRUE
+ *  콜스택 : Win32 앱 → [gs_vWin32Exports] w32_JG_FileOp() → VFS_CopyRecursive() → VFS_CopyRecursiveWithProgress()
+ *           또는 부트로더 → START → Main() → StartConsoleShell() → ExecuteCommand() → [gs_vstCommandTable] VfsCopyFileCmd() → VFS_CopyRecursive() → VFS_CopyRecursiveWithProgress()
+ *  호출하는 곳 : VFS_CopyRecursive(), VFS_MoveRecursiveWithProgress(), fe_paste_to_dir()
+ *  호출하는 함수 : memset(), vfs_calc_tree_stats_impl(), vfs_emit_progress(), vfs_copy_recursive_impl()
+ */
 BOOL VFS_CopyRecursiveWithProgress(const char* srcPath, const char* dstPath,
                                    int* outFilesCopied, int* outDirsCopied,
                                    VFS_PROGRESS_CALLBACK cb, void* userData)
@@ -1400,11 +2161,39 @@ BOOL VFS_CopyRecursiveWithProgress(const char* srcPath, const char* dstPath,
     return vfs_copy_recursive_impl(srcPath, dstPath, 0, outFilesCopied, outDirsCopied, cb ? &prog : NULL);
 }
 
+/**
+ *  파일이나 폴더 복사
+ *
+ *  입력   : srcPath (const char*) - 원본 경로
+ *           dstPath (const char*) - 대상 경로
+ *           outFilesCopied (int*) - 복사한 파일 수. NULL이면 넣지 않는다
+ *           outDirsCopied (int*) - 복사한 폴더 수. NULL이면 넣지 않는다
+ *  반환   : BOOL - 모두 성공하면 TRUE
+ *  콜스택 : Win32 앱 → [gs_vWin32Exports] w32_JG_FileOp() → VFS_CopyRecursive()
+ *           또는 부트로더 → START → Main() → StartConsoleShell() → ExecuteCommand() → [gs_vstCommandTable] VfsCopyFileCmd() → VFS_CopyRecursive()
+ *  호출하는 곳 : VfsCopyFileCmd(), w32_JG_FileOp()
+ *  호출하는 함수 : VFS_CopyRecursiveWithProgress()
+ */
 BOOL VFS_CopyRecursive(const char* srcPath, const char* dstPath, int* outFilesCopied, int* outDirsCopied)
 {
     return VFS_CopyRecursiveWithProgress(srcPath, dstPath, outFilesCopied, outDirsCopied, NULL, NULL);
 }
 
+/**
+ *  파일이나 폴더를 안쪽까지 지우기
+ *
+ *  입력   : path (const char*) - 경로 ("C:/폴더/파일")
+ *           depth (int) - 폴더의 깊이 (16까지)
+ *           outFiles (int*) - 지운 파일 수를 더한다
+ *           outDirs (int*) - 지운 폴더 수를 더한다
+ *  출력   : outFiles (int*) - 지운 파일 수를 더한다
+ *           outDirs (int*) - 지운 폴더 수를 더한다
+ *  반환   : BOOL - 모두 지웠으면 TRUE
+ *  콜스택 : 부트로더 → START → Main() → StartConsoleShell() → ExecuteCommand() → [gs_vstCommandTable] VfsDeleteFileCmd() → VFS_DeleteRecursive() → vfs_delete_recursive_impl()
+ *           또는 Win32 앱 → [gs_vWin32Exports] w32_MoveFileA() → VFS_MoveRecursive() → VFS_MoveRecursiveWithProgress() → VFS_DeleteRecursive() → vfs_delete_recursive_impl()
+ *  호출하는 곳 : VFS_DeleteRecursive()
+ *  호출하는 함수 : VFS_IsDirectory(), VFS_DeleteFile(), VFS_ListDirAll(), vfs_join_path(), FreeMemory(), VFS_DeleteDir()
+ */
 static BOOL vfs_delete_recursive_impl(const char* path, int depth, int* outFiles, int* outDirs)
 {
     if (depth > 16 || !path)
@@ -1443,6 +2232,18 @@ static BOOL vfs_delete_recursive_impl(const char* path, int depth, int* outFiles
     return TRUE;
 }
 
+/**
+ *  파일이나 폴더 지우기 (안의 것까지)
+ *
+ *  입력   : path (const char*) - 경로 ("C:/폴더/파일")
+ *  출력   : outFilesDeleted (int*) - 지운 파일 수
+ *           outDirsDeleted (int*) - 지운 폴더 수
+ *  반환   : BOOL - 모두 지웠으면 TRUE
+ *  콜스택 : 부트로더 → START → Main() → StartConsoleShell() → ExecuteCommand() → [gs_vstCommandTable] VfsDeleteFileCmd() → VFS_DeleteRecursive()
+ *           또는 Win32 앱 → [gs_vWin32Exports] w32_MoveFileA() → VFS_MoveRecursive() → VFS_MoveRecursiveWithProgress() → VFS_DeleteRecursive()
+ *  호출하는 곳 : VFS_MoveRecursiveWithProgress(), VfsDeleteFileCmd(), fe_delete_path()
+ *  호출하는 함수 : vfs_delete_recursive_impl()
+ */
 BOOL VFS_DeleteRecursive(const char* path, int* outFilesDeleted, int* outDirsDeleted)
 {
     if (outFilesDeleted) *outFilesDeleted = 0;
@@ -1450,6 +2251,17 @@ BOOL VFS_DeleteRecursive(const char* path, int* outFilesDeleted, int* outDirsDel
     return vfs_delete_recursive_impl(path, 0, outFilesDeleted, outDirsDeleted);
 }
 
+/**
+ *  이름을 바꾸거나 같은 드라이브의 다른 폴더로 옮기기
+ *
+ *  기능   : 데이터는 그대로 두므로 바로 끝난다
+ *  입력   : oldPath (const char*) - 지금 경로
+ *           newPath (const char*) - 새 경로
+ *  반환   : BOOL - 성공하면 TRUE. 다른 드라이브면 FALSE
+ *  콜스택 : Win32 앱 → [gs_vWin32Exports] w32_JG_FileOp() → VFS_Rename()
+ *  호출하는 곳 : VFS_MoveRecursiveWithProgress(), w32_JG_FileOp()
+ *  호출하는 함수 : SMB_IsPath(), vfs_path_is_prefix(), vfs_paths_equal(), SMB_Rename(), vfs_lock(), vfs_resolve_volume(), NTFS_Rename(), EXFAT_Rename(), FATVFS_Rename(), vfs_in_driver_folder(), vfs_unlock()
+ */
 BOOL VFS_Rename(const char* oldPath, const char* newPath)
 {
     if (!oldPath || !newPath) return FALSE;
@@ -1475,6 +2287,21 @@ BOOL VFS_Rename(const char* oldPath, const char* newPath)
     return ok;
 }
 
+/**
+ *  파일이나 폴더 옮기기
+ *
+ *  기능   : 같은 드라이브면 이름만 바꾸고, 다른 드라이브면 복사한 뒤 원본을 지운다
+ *  입력   : srcPath (const char*) - 원본 경로
+ *           dstPath (const char*) - 대상 경로
+ *           cb (VFS_PROGRESS_CALLBACK) - 진행 상황을 알릴 함수. NULL이면 알리지 않는다
+ *           userData (void*) - cb에 그대로 넘길 값
+ *  출력   : outFilesMoved (int*) - 옮긴 파일 수
+ *           outDirsMoved (int*) - 옮긴 폴더 수
+ *  반환   : BOOL - 성공하면 TRUE
+ *  콜스택 : Win32 앱 → [gs_vWin32Exports] w32_MoveFileA() → VFS_MoveRecursive() → VFS_MoveRecursiveWithProgress()
+ *  호출하는 곳 : VFS_MoveRecursive(), fe_paste_to_dir()
+ *  호출하는 함수 : vfs_paths_equal(), VFS_IsDirectory(), vfs_path_is_prefix(), VFS_Rename(), VFS_CopyRecursiveWithProgress(), VFS_DeleteRecursive()
+ */
 BOOL VFS_MoveRecursiveWithProgress(const char* srcPath, const char* dstPath,
                                    int* outFilesMoved, int* outDirsMoved,
                                    VFS_PROGRESS_CALLBACK cb, void* userData)
@@ -1510,16 +2337,46 @@ BOOL VFS_MoveRecursiveWithProgress(const char* srcPath, const char* dstPath,
     return TRUE;
 }
 
+/**
+ *  파일이나 폴더 옮기기 (진행 상황 없이)
+ *
+ *  입력   : srcPath (const char*) - 원본 경로
+ *           dstPath (const char*) - 대상 경로
+ *  출력   : outFilesMoved (int*) - 옮긴 파일 수
+ *           outDirsMoved (int*) - 옮긴 폴더 수
+ *  반환   : BOOL - 성공하면 TRUE
+ *  콜스택 : Win32 앱 → [gs_vWin32Exports] w32_MoveFileA() → VFS_MoveRecursive()
+ *  호출하는 곳 : w32_MoveFileA(), w32_JG_FileOp()
+ *  호출하는 함수 : VFS_MoveRecursiveWithProgress()
+ */
 BOOL VFS_MoveRecursive(const char* srcPath, const char* dstPath, int* outFilesMoved, int* outDirsMoved)
 {
     return VFS_MoveRecursiveWithProgress(srcPath, dstPath, outFilesMoved, outDirsMoved, NULL, NULL);
 }
 
+/**
+ *  파일 시스템이 쓰이는 중인가
+ *
+ *  입력   : 없음
+ *  반환   : BOOL - 쓰이는 중이면 TRUE
+ *  콜스택 : CPU 인터럽트 → ISRDivideError → CommonExceptionHandler() → DebugLog_EmergencyFlushFromException() → VFS_IsLockedByCrash() → VFS_IsLocked()
+ *           또는 부트로더 → START → Main() → BootDevices() → DebugLog_Init() → DebugLog_Flush() → VFS_IsLocked()
+ *  호출하는 곳 : VFS_IsLockedByCrash(), DebugLog_Flush()
+ */
 BOOL VFS_IsLocked(void)
 {
     return g_vfsMutexInit ? g_vfsMutex.bLockFlag : FALSE;
 }
 
+/**
+ *  기다리지 않고 파일 시스템 잠가 보기 (예외 처리용)
+ *
+ *  입력   : 없음
+ *  반환   : BOOL - 잠갔으면 TRUE
+ *  콜스택 : CPU 인터럽트 → ISRDivideError → CommonExceptionHandler() → DebugLog_EmergencyFlushFromException() → VFS_TryLock()
+ *  호출하는 곳 : DebugLog_EmergencyFlushFromException()
+ *  호출하는 함수 : CMPXCHG, GetRunningTask(), GetAPICID(), GetTickCount(), CountHeldLock()
+ */
 BOOL VFS_TryLock(void)
 {
     if (!g_vfsMutexInit || !CMPXCHG(&g_vfsMutex.bLockFlag, 0, 1))
@@ -1531,16 +2388,48 @@ BOOL VFS_TryLock(void)
     return TRUE;
 }
 
+/**
+ *  VFS_TryLock()으로 잠근 것 풀기
+ *
+ *  입력   : 없음
+ *  반환   : 없음
+ *  콜스택 : CPU 인터럽트 → ISRDivideError → CommonExceptionHandler() → DebugLog_EmergencyFlushFromException() → VFS_Release()
+ *  호출하는 곳 : DebugLog_EmergencyFlushFromException()
+ *  호출하는 함수 : vfs_unlock()
+ */
 void VFS_Release(void)
 {
     vfs_unlock();
 }
 
+/**
+ *  예외로 멈춘 태스크가 파일 시스템을 쥐고 있는가
+ *
+ *  입력   : 없음
+ *  반환   : BOOL - 맞으면 TRUE
+ *  콜스택 : CPU 인터럽트 → ISRDivideError → CommonExceptionHandler() → DebugLog_EmergencyFlushFromException() → VFS_IsLockedByCrash()
+ *           또는 부트로더 → START → Main() → BootDevices() → DebugLog_Init() → DebugLog_Flush() → VFS_IsLockedByCrash()
+ *  호출하는 곳 : DebugLog_Flush(), DebugLog_EmergencyFlushFromException()
+ *  호출하는 함수 : VFS_IsLocked(), DebugLog_IsCrashedTask()
+ */
 BOOL VFS_IsLockedByCrash(void)
 {
     return (VFS_IsLocked() && DebugLog_IsCrashedTask(g_vfsMutex.qwTaskID)) ? TRUE : FALSE;
 }
 
+/**
+ *  파일이 놓인 디스크 섹터 번호 얻기 (FAT만)
+ *
+ *  기능   : 디버그 로그가 파일 시스템 없이 바로 쓰려고 미리 알아 둔다
+ *  입력   : path (const char*) - 경로 ("C:/폴더/파일")
+ *           maxSectors (int) - outLBAs의 칸 수
+ *  출력   : outDev (BLOCKDEV**) - 디스크
+ *           outLBAs (QWORD*) - 섹터 번호들
+ *  반환   : int - 섹터 수, 실패하면 0
+ *  콜스택 : 부트로더 → START → Main() → BootDevices() → DebugLog_Init() → VFS_GetFileSectorMap()
+ *  호출하는 곳 : DebugLog_Init()
+ *  호출하는 함수 : vfs_lock(), vfs_resolve_volume(), FATVFS_GetFileSectorMap(), vfs_unlock()
+ */
 int VFS_GetFileSectorMap(const char* path, BLOCKDEV** outDev, QWORD* outLBAs, int maxSectors)
 {
     if (!path || !outDev || !outLBAs || maxSectors <= 0)
@@ -1558,6 +2447,19 @@ int VFS_GetFileSectorMap(const char* path, BLOCKDEV** outDev, QWORD* outLBAs, in
     return res;
 }
 
+/**
+ *  파일 시스템을 잠그고 디스크 섹터에 바로 쓰기
+ *
+ *  입력   : dev (BLOCKDEV*) - 디스크
+ *           lba (QWORD) - 시작 섹터
+ *           count (DWORD) - 섹터 수
+ *           buf (const void*) - 쓸 데이터
+ *  반환   : BOOL - 성공하면 TRUE
+ *  콜스택 : CPU 인터럽트 → ISRDivideError → CommonExceptionHandler() → DebugLog_EmergencyFlushFromException() → dbg_flush_internal() → VFS_WriteRawSectors()
+ *           또는 부트로더 → START → Main() → BootDevices() → DebugLog_Init() → DebugLog_Flush() → dbg_flush_internal() → VFS_WriteRawSectors()
+ *  호출하는 곳 : dbg_flush_internal()
+ *  호출하는 함수 : vfs_lock(), BlockDev_Write(), vfs_unlock()
+ */
 BOOL VFS_WriteRawSectors(BLOCKDEV* dev, QWORD lba, DWORD count, const void* buf)
 {
     if (!dev || !buf || count == 0)

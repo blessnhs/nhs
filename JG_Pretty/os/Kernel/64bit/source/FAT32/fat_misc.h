@@ -1,3 +1,8 @@
+/**
+ *  파일 : FAT32/fat_misc.h
+ *
+ *  전체 기능 : FAT 라이브러리의 긴 이름 구조체와 바이트 순서 매크로
+ */
 #ifndef __FAT_MISC_H__
 #define __FAT_MISC_H__
 
@@ -13,14 +18,18 @@
 //-----------------------------------------------------------------------------
 // Macros
 //-----------------------------------------------------------------------------
+// [비트] 낮은 바이트부터 적힌 4바이트를 32비트 값으로 합친다
 #define GET_32BIT_WORD(buffer, location)    ( ((uint32)buffer[location+3]<<24) + ((uint32)buffer[location+2]<<16) + ((uint32)buffer[location+1]<<8) + (uint32)buffer[location+0] )
+// [비트] 낮은 바이트부터 적힌 2바이트를 16비트 값으로 합친다
 #define GET_16BIT_WORD(buffer, location)    ( ((uint16)buffer[location+1]<<8) + (uint16)buffer[location+0] )
 
+// [비트] 32비트 값을 낮은 바이트부터 4바이트로 나누어 적는다
 #define SET_32BIT_WORD(buffer, location, value)    { buffer[location+0] = (uint8)((value)&0xFF); \
                                                   buffer[location+1] = (uint8)((value>>8)&0xFF); \
                                                   buffer[location+2] = (uint8)((value>>16)&0xFF); \
                                                   buffer[location+3] = (uint8)((value>>24)&0xFF); }
 
+// [비트] 16비트 값을 낮은 바이트부터 2바이트로 나누어 적는다
 #define SET_16BIT_WORD(buffer, location, value)    { buffer[location+0] = (uint8)((value)&0xFF); \
                                                   buffer[location+1] = (uint8)((value>>8)&0xFF); }
 

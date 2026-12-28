@@ -1,3 +1,8 @@
+/**
+ *  파일 : FS/smb.h
+ *
+ *  전체 기능 : 공유 폴더(SMB) 함수 선언
+ */
 #ifndef __FS_SMB_H__
 #define __FS_SMB_H__
 

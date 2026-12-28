@@ -1,3 +1,8 @@
+/**
+ *  파일 : FAT32/fat_cache.h
+ *
+ *  전체 기능 : FAT 라이브러리의 클러스터 캐시 함수 선언
+ */
 #ifndef __FAT_CACHE_H__
 #define __FAT_CACHE_H__
 
