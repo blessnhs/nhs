@@ -176,13 +176,13 @@ struct COMP { COMP* left; char comb; int n; SIMPLE* s; COMP* alt; };
 typedef struct DECL { struct DECL* next; int prop; const char* name; const char* val; u8 imp; } DECL;
 typedef struct CQ { struct CQ* up; const char *name, *a, *e; } CQ;       /* @container */
 typedef struct PROP { struct PROP* next; const char *name, *val; u8 inh; } PROP;      /* @property */
-typedef struct RULE { struct RULE* next; const CQ* cq; COMP* sel; DECL* decl; int spec, order; u8 pseudo; } RULE;
+typedef struct RULE { struct RULE* next; const CQ* cq; COMP* sel; DECL* decl; int spec, order; u8 pseudo; u8 nneed, need[4]; const char* key; } RULE;      /* need: names that an element around must have, see around_bit() */
 
 enum { C_TEXT, C_PASS, C_AREA, C_CHECK, C_RADIO, C_SELECT, C_SUBMIT, C_BUTTON, C_HIDDEN, C_RESET, C_RANGE, C_COLOR };
 typedef struct { u8 kind, on, disabled, set; NODE* node; int form, sel; const char* name; int caret, mark; char val[1024]; char* raw; u32 rawSum; } CTL;      /* mark..caret is selected; raw: see ctl_store() */
 typedef struct { const char* url; int state, w, h; u8* px; u8 alpha; u32 tint, sig; int noref; } IMG;     /* alpha: px is premultiplied */       /* state: 0 wanted, 1 asked for, 2 here, 3 failed */
 
-#define NHASH 1024
+#define NHASH 4096
 #define MAXCTL 400
 #define MAXANIM 300
 #define MAXFRAME 12
@@ -264,6 +264,8 @@ static char* pstr(CHUNK** m, const char* s, int n)
 }
 
 static u32 hash_ptr(const void* v) { unsigned long long x = (unsigned long long)v; return (u32)((x >> 3) * 2654435761ULL >> 14) % NHASH; }
+
+static u8 around_bit(const char* name) { unsigned long long x = (unsigned long long)name; return (u8)((x >> 3) * 2654435761ULL >> 20); }
 
 /* One pointer per distinct name, so names compare as pointers. fold: to lower case. */
 static const char* name_of(WL_PAGE* p, const char* s, int n, int fold)

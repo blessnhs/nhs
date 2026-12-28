@@ -1,6 +1,11 @@
 # 작업 내역
 
 ## 2026-12-28
+- **웹 브라우저: 네이버 뉴스 표시 수정, Gmail 새 메일 화면** (`webbrowser.c`, `web_view.h`, `web_gmail.h`, `web_layout*`): QEMU에서 실제 네이버 뉴스 홈, 정치 섹션, 기사 페이지를 Chromium과 비교. 문서 `Doc/JGOS_브라우저_네이버뉴스_Gmail.md`
+  - 페이지의 방문 기록 항목을 스크립트보다 먼저 만들어, `history.replaceState` 오류로 뉴스 스크립트 전체가 멈추던 것 수정
+  - 스크립트를 돌리기 전에 첫 그림들을 최대 1.5초 먼저 표시, CSS 규칙 비교에 조상 필터 추가
+  - 표 칸의 지정 너비가 좁아지지 않던 것, 높이와 `aspect-ratio`로 정해지는 너비 수정
+  - 로그인된 Gmail은 구글의 새 메일 피드로 읽지 않은 메일 목록을 표시. 실제 구글 계정으로는 미확인
 - **AI 비서 앱 추가** (`jgai.c`, `ai_json.h`, `ai_api.h`, `ai_tools.h`): Claude와 대화하며 파일, 빌드, 실행, 오류 분석을 맡긴다. 모든 일은 카드로 보여 주고 승인해야 진행(항상 허용 없음). 쓰기 허용 폴더, 비밀 파일 차단, 되돌리기, 승인 기록, 하루 비용 한도. 문서 `Doc/JGOS_AI_비서_사용법.md`
 - **상주 관리** (`jgai.c`, `Notify.c`, `backup.c`): 프로그램 오류 알림에서 오류 기록 열기, 디스크 정리, 백업 바로 시작(`backup.exe --go`), 정한 시각의 예약 작업(실행 전에 다시 승인)
 - **JG OS 안의 C 컴파일러** (`WinApps/tcc`, `tcc_src`, `tcc_build.sh`): TinyCC 이식. 문서 `Doc/JGOS_C_컴파일러.md`

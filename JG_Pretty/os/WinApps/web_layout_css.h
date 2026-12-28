@@ -657,6 +657,12 @@ static void parse_sheet(WL_PAGE* p, const char* s, const char* e, int origin, in
                     int k = sel->s[i].kind == S_ID ? 3 : sel->s[i].kind == S_CLASS ? 2 : sel->s[i].kind == S_TAG ? 1 : 0;
                     if (k > rank) { rank = k; key = sel->s[i].a; }
                 }
+                r->key = key; r->nneed = 0;
+                for (const COMP* c1 = sel; c1->left && r->nneed < 4; c1 = c1->left)
+                {
+                    if (c1->comb == '+' || c1->comb == '~') continue;
+                    for (int i = 0; i < c1->left->n && r->nneed < 4; ++i) { const SIMPLE* q = &c1->left->s[i]; if (q->kind == S_ID || q->kind == S_CLASS || q->kind == S_TAG) r->need[r->nneed++] = around_bit(q->a); }
+                }
                 RULE** at = key ? &p->bucket[hash_ptr(key)] : &p->any;
                 r->next = *at; *at = r;
             }
@@ -2199,16 +2205,29 @@ static int cq_ok(WL_PAGE* p, const NODE* n, const CQ* k)
     }
     return 1;
 }
+static void around_add(u32* f, const char* name) { u8 b = around_bit(name); f[b >> 5] |= 1u << (b & 31); }
 static int collect(WL_PAGE* p, NODE* n, RULE** out, int cap, int pseudo)
 {
-    int c = 0;
+    int c = 0, have = 0; u32 f[8];      /* the names of all elements around n, as bits */
     for (int i = -1; i < 2 + n->ncls; ++i)
     {
         const char* k = i < 0 ? 0 : i == 0 ? n->tag : i == 1 ? n->id : n->cls[i - 2];
         if (i >= 0 && !k) continue;
         for (RULE* r = i < 0 ? p->any : p->bucket[hash_ptr(k)]; r && c < cap; r = r->next)
         {
-            if (r->pseudo != pseudo || !match(p, n, r->sel) || (r->cq && !cq_ok(p, pseudo ? n : n->parent, r->cq))) continue;
+            if (r->pseudo != pseudo || (r->key && r->key != k)) continue;
+            if (r->nneed)       /* most rules end here, without a walk up the tree for each of them */
+            {
+                int j = 0;
+                if (!have)
+                {
+                    have = 1; memset(f, 0, sizeof(f));
+                    for (const NODE* q = n->parent; q; q = q->parent) { if (q->tag) around_add(f, q->tag); if (q->id) around_add(f, q->id); for (int x = 0; x < q->ncls; ++x) around_add(f, q->cls[x]); }
+                }
+                while (j < r->nneed && f[r->need[j] >> 5] >> (r->need[j] & 31) & 1) ++j;
+                if (j < r->nneed) continue;
+            }
+            if (!match(p, n, r->sel) || (r->cq && !cq_ok(p, pseudo ? n : n->parent, r->cq))) continue;
             int at = c, dup = 0;            /* two names can share a bucket */
             while (at && (out[at - 1]->spec > r->spec || (out[at - 1]->spec == r->spec && out[at - 1]->order > r->order))) --at;
             if (at && out[at - 1] == r) dup = 1;

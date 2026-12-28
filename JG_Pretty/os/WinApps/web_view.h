@@ -382,6 +382,21 @@ static int page_tick(TAB_STATE* t, DWORD now)
     return 1;
 }
 
+/* Before the scripts start, which may keep the page busy for seconds: up to 1.5 s for the first pictures.
+ * The script files are on their way in the same time. */
+static void page_first_pictures(TAB_STATE* t)
+{
+    DWORD t0 = GetTickCount(), now = t0; int kind = PAGE_IMG_KIND + (t->pageSerial & 0xFFFF);
+    do
+    {
+        if (page_tick(t, now)) paint_all();
+        if (!t->page || !par_has_active(t, kind)) break;
+        Sleep(2);
+        now = GetTickCount();
+    } while (now - t0 < 1500);
+    if (t->page && t->pageNews) { t->pageNews = 0; paint_all(); }
+}
+
 static void page_pos(const TAB_STATE* t, int mx, int my, int* x, int* y, int* vy)
 {
     *x = mx - g_rcView.left - 1; *vy = my - g_rcView.top - 1; *y = *vy + t->scrollY;

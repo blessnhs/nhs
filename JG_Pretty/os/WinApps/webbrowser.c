@@ -10015,6 +10015,8 @@ static void sync_url_bar_from_active(void)
     SetWindowTextA(g_hwnd, wt);
 }
 
+#include "web_gmail.h"
+static void page_first_pictures(TAB_STATE* t);
 static void tab_push_history(TAB_STATE* t, const char* url)
 {
     if (!url || !url[0]) return;
@@ -10087,6 +10089,8 @@ static void tab_load(TAB_STATE* t, const char* targetUrl, int pushHist, const ch
     }
     t->certHost[0] = '\0';
     t->driveApp = 0;
+    g_gmailWeb = s_ieq(clean, "about:gmail-web");
+    if (g_gmailWeb) s_copy(clean, GMAIL_PAGE, sizeof(clean));
     if (!s_istrstr(clean, "jgview=1") && !is_signin_url(clean)) drive_route(clean, clean, sizeof(clean));
     if (s_ieq(clean, "about:home"))      load_modern_home(t);
     else if (s_ieq(clean, "about:js") || s_ieq(clean, "about:video")) load_about_js(t);
@@ -10415,6 +10419,12 @@ fetch_page:;
         }
         else
         {
+            if (!postBody && resp->statusCode == 200 && gmail_is_app(resp->finalUrl))
+            {
+                int n = 0; char* own = g_gmailWeb ? 0 : gmail_page(&n);
+                g_gmailWeb = 0;
+                if (own) { if (resp->body) free(resp->body); resp->body = (BYTE*)own; resp->bodyLen = (DWORD)n; s_copy(resp->contentType, "text/html; charset=utf-8", sizeof(resp->contentType)); }
+            }
             if (t->rawBody) free(t->rawBody);
             t->rawBody = resp->body; t->rawLen = resp->bodyLen;
             t->httpStatus = resp->statusCode;
@@ -10466,8 +10476,12 @@ fetch_page:;
                 char metaRedir[MAX_URL];
                 /* On screen before the scripts and images of the line view are loaded */
                 t->scrollY = 0;
+                /* Before the scripts: history.replaceState() of the page belongs to its own entry, not to the last page */
+                int entry = t->histPos;
+                if (pushHist) tab_push_history(t, t->url);
+                entry = t->histPos != entry || t->histPos < 0;
                 page_open(t);
-                if (t == g_tabs[g_activeTab] && page_on(t)) paint_all();
+                if (t == g_tabs[g_activeTab] && page_on(t)) { paint_all(); page_first_pictures(t); }
                 parse_html_document(t, (const char*)t->rawBody, t->rawLen, metaRedir, sizeof(metaRedir));
                 /* <meta refresh>, or a script that set location while the page was loading */
                 if (!metaRedir[0] && t->jsPendingNav[0]) s_copy(metaRedir, t->jsPendingNav, sizeof(metaRedir));
@@ -10475,6 +10489,7 @@ fetch_page:;
                 if (metaRedir[0] && !s_ieq(metaRedir, t->url) && s_autoNavDepth < 5 && nav_allowed(t, metaRedir))
                 {
                     free(resp);
+                    if (entry && t->histPos >= 0) { t->histPos--; t->histCount = t->histPos + 1; }      /* a page that only leads on is no entry */
                     s_autoNavDepth++;
                     t->navFrom = 1;
                     tab_navigate_ex(t, metaRedir, pushHist, 0);

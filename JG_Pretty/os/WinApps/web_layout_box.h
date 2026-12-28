@@ -202,13 +202,22 @@ static void cell_overlap(const NODE* t, int* ox, int* oy)
     for (const NODE* q = r ? r->first : 0; q; q = q->next) if (q->tag && q->st && disp_of(q) == D_CELL) { ++k; x = mini(x, mini((int)q->st->bw[1], (int)q->st->bw[3])); y = mini(y, mini((int)q->st->bw[0], (int)q->st->bw[2])); }
     if (k) { *ox = x; *oy = y; }
 }
+/* The width of a cell is a wish: the column may become as narrow as the content (after minmax) */
+static int cell_min(const NODE* q, int a)
+{
+    const STYLE* s = q->st;
+    if (!s->w.set || s->w.p != 0) return a;
+    int m = q->minin;
+    if (s->minw.set && s->minw.p == 0) m = maxi(m, len_at(s->minw, 0) + (s->bbox ? 0 : edge_w(q)));
+    return m;
+}
 static void mm_row(WL_PAGE* p, NODE* r, int* cmn, int* cmx, int* nc)
 {
     int c = 0, a, b;
     for (NODE* q = r->first; q && c < 64; q = q->next)
     {
         if (!q->tag || skip_node(q) || is_abs(q)) continue;
-        int k = mini(q->colspan, 64 - c); minmax(p, q, &a, &b);
+        int k = mini(q->colspan, 64 - c); minmax(p, q, &a, &b); a = cell_min(q, a);
         for (int i = 0; i < k; ++i) { cmn[c + i] = maxi(cmn[c + i], a / k); cmx[c + i] = maxi(cmx[c + i], b / k); }
         c += k;
     }
@@ -301,6 +310,7 @@ static void minmax(WL_PAGE* p, NODE* n, int* mn, int* mx)
     if (!rep)
     {
         if (s->w.set && s->w.p == 0) a = b = spec_w(n, 0);
+        else if (!s->w.set && s->ratio > 0 && s->h.set && s->h.p == 0) a = b = (int)(len_at(s->h, 0) * s->ratio + 0.5f) + (s->bbox ? 0 : e);
         if (s->maxw.set && s->maxw.p == 0) { x = len_at(s->maxw, 0) + (s->bbox ? 0 : e); a = mini(a, x); b = mini(b, x); }
         if (s->minw.set && s->minw.p == 0) { x = len_at(s->minw, 0) + (s->bbox ? 0 : e); a = maxi(a, x); b = maxi(b, x); }
     }
@@ -1354,7 +1364,7 @@ static int lay_table(WL_PAGE* p, NODE* n, int cbh)
             }
             else if (q->colspan == 1)
             {
-                mn[c] = maxi(mn[c], a); mx[c] = maxi(mx[c], b);
+                mn[c] = maxi(mn[c], cell_min(q, a)); mx[c] = maxi(mx[c], b);
                 if (q->st->w.p > pc[c]) pc[c] = q->st->w.p;
                 else if (q->st->w.set && q->st->w.p == 0) sw[c] = maxi(sw[c], b);
             }
