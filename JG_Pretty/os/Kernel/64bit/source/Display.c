@@ -41,6 +41,8 @@ typedef struct
     BYTE  vbY[ DISPLAY_LINE_MAX ];
 } OUTPUT;
 
+#define FLUSH_LINES 16      // 돌린 모니터에 한꺼번에 돌려 놓는 줄의 수 (화면 메모리로 한 번에 나가는 64바이트 = 16점)
+
 static OUTPUT gs_vstOutput[ DISPLAY_MAX ];
 static int gs_iCount = 0;
 static int gs_iKind = 0;                        // 2번 모니터가 화면 메모리를 얻는 방법
@@ -147,17 +149,77 @@ static void SendToCard( const OUTPUT* o, int x1, int y1, int x2, int y2 )
 }
 
 /**
+ *  그림의 한 줄에서 모니터로 보낼 점들을 만들기 (돌리기 전의 순서)
+ *
+ *  기능   : 늘리거나 줄이는 모니터면 옆의 점, 아랫줄의 점과 섞는다
+ *  입력   : o (const OUTPUT*) - 모니터
+ *           pdwSource (const DWORD*) - 모니터가 맡은 그림의 첫 점
+ *           lStride (long) - 그림 한 줄의 점 수
+ *           y (int) - 줄 번호 (돌리기 전, 여백은 빼고)
+ *           x1, x2 (int) - 처음 점과 마지막 점
+ *           lStep (long) - 결과를 몇 칸씩 떨어뜨려 넣을지. 돌린 화면은 다음 점이 다음 줄이 된다
+ *  출력   : d (DWORD*) - 만든 색 (0x00RRGGBB)
+ *  콜스택 : … → Display_Flush() → FlushOutput() → MakePoints()
+ *  호출하는 곳 : FlushOutput()
+ *  호출하는 함수 : Mix()
+ */
+static inline void MakePoints( const OUTPUT* o, const DWORD* pdwSource, long lStride, int y, int x1, int x2, DWORD* d, long lStep )
+{
+    if( !o->bScaled )
+    {
+        const DWORD* s = pdwSource + y * lStride + x1;
+        for( int x = x1 ; x <= x2 ; x++, d += lStep ) *d = *s++;
+        return;
+    }
+    const DWORD* s0 = pdwSource + o->vwY[ y ] * lStride;
+    DWORD wy = o->vbY[ y ];
+    const DWORD* s1 = wy ? s0 + lStride : s0;       // 마지막 줄의 비율은 항상 0이다
+    for( int x = x1 ; x <= x2 ; x++, d += lStep )
+    {
+        int i = o->vwX[ x ];
+        DWORD wx = o->vbX[ x ];
+        DWORD c = wx ? Mix( s0[ i ], s0[ i + 1 ], wx ) : s0[ i ];
+        if( wy ) c = Mix( c, wx ? Mix( s1[ i ], s1[ i + 1 ], wx ) : s1[ i ], wy );
+        *d = c;
+    }
+}
+
+/**
+ *  모니터의 한 줄에 점들을 왼쪽부터 차례로 쓰기
+ *
+ *  입력   : o (const OUTPUT*) - 모니터
+ *           iRow, iColumn (int) - 모니터의 줄과 칸
+ *           s (const DWORD*) - 색
+ *           iCount (int) - 점의 수
+ *  콜스택 : … → Display_Flush() → FlushOutput() → PutRow()
+ *  호출하는 곳 : FlushOutput()
+ *  호출하는 함수 : CopyRowToFB(), PutPoint()
+ */
+static void PutRow( const OUTPUT* o, int iRow, int iColumn, const DWORD* s, int iCount )
+{
+    QWORD qwPoint = ( QWORD ) iRow * o->dwStride + iColumn;
+    if( o->dwBits == 32 && o->dwFormat != UEFI_PIXELFORMAT_RGBX8888 )
+        CopyRowToFB( ( DWORD* ) o->qwMemory + qwPoint, s, iCount * 4 );
+    else
+        for( int i = 0 ; i < iCount ; i++ ) PutPoint( o, qwPoint + i, s[ i ] );
+}
+
+/**
  *  큰 그림에서 바뀐 부분을 모니터 하나로 보내기
  *
+ *  기능   : 화면 메모리에는 언제나 한 줄씩 차례로 쓴다. 그래야 CPU가 여러 점을 모아서 한 번에 보낸다
+ *           90도나 270도 돌린 모니터는 그림의 세로줄이 모니터의 가로줄이 된다. 점마다 다른 줄에 쓰면
+ *           모아서 보내지 못해 매우 느리므로, 16줄씩 보통 메모리에 돌려 놓은 뒤 보낸다
  *  입력   : o (const OUTPUT*) - 모니터
  *           pstArea (const RECT*) - 바뀐 부분
  *  반환   : 없음
  *  콜스택 : 부트로더 → START → Main() → StartWindowManager() → MoveCursor() → RedrawWindowByArea() → Display_Flush() → FlushOutput()
- *  호출하는 곳 : Display_Flush()
- *  호출하는 함수 : GetOverlappedRectangle(), CopyRowToFB(), Mix(), PutPoint()
+ *  호출하는 곳 : Display_Flush(), MeasureFlush(). 창 관리자의 잠금을 잡고 부른다 (줄을 모으는 곳이 하나다)
+ *  호출하는 함수 : GetOverlappedRectangle(), CopyRowToFB(), MakePoints(), PutRow(), SendToCard()
  */
 static void FlushOutput( const OUTPUT* o, const RECT* pstArea )
 {
+    static DWORD s_vdwLine[ FLUSH_LINES ][ DISPLAY_LINE_MAX + 16 ];     // 16점을 더해 줄마다 캐시의 다른 자리를 쓰게 한다
     const WINDOWMANAGER* wm = GetWindowManager();
     RECT r;
     if( !o->bOn || o->qwMemory == 0 || !GetOverlappedRectangle( &o->stSource, pstArea, &r ) ) return;
@@ -189,34 +251,30 @@ static void FlushOutput( const OUTPUT* o, const RECT* pstArea )
         if( y2 >= o->iDown ) y2 = o->iDown - 1;
     }
 
-    // 돌리기 전의 점 (u, v)가 모니터의 몇 번째 점이 되는지: 처음 자리 + u * lRight + v * lDown
-    long lScan = ( long ) o->dwStride, lStart, lRight, lDown;
-    switch( o->iRotation )
+    int iAcross = x2 - x1 + 1, iDown = y2 - y1 + 1;
+    // [비트] 짝수(0도, 180도)면 그림의 줄이 그대로 모니터의 줄이다. 180도는 줄도 점도 거꾸로 간다
+    if( ( o->iRotation & 1 ) == 0 )
     {
-    case 1:  lStart = o->iWidth - 1;                               lRight = lScan;  lDown = -1;     break;
-    case 2:  lStart = ( o->iHeight - 1 ) * lScan + o->iWidth - 1;  lRight = -1;     lDown = -lScan; break;
-    case 3:  lStart = ( o->iHeight - 1 ) * lScan;                  lRight = -lScan; lDown = 1;      break;
-    default: lStart = 0;                                           lRight = 1;      lDown = lScan;  break;
-    }
-    for( int y = y1 ; y <= y2 ; y++ )
-    {
-        long lPoint = lStart + ( long )( o->iLeft + x1 ) * lRight + ( long )( o->iTop + y ) * lDown;
-        if( !o->bScaled )
+        BOOL bTurn = o->iRotation == 2;
+        for( int y = y1 ; y <= y2 ; y++ )
         {
-            const DWORD* s = pdwSource + y * lStride + x1;
-            for( int x = x1 ; x <= x2 ; x++, lPoint += lRight ) PutPoint( o, ( QWORD ) lPoint, *s++ );
-            continue;
+            MakePoints( o, pdwSource, lStride, y, x1, x2, s_vdwLine[ 0 ] + ( bTurn ? iAcross - 1 : 0 ), bTurn ? -1 : 1 );
+            if( bTurn ) PutRow( o, o->iHeight - 1 - ( o->iTop + y ), o->iWidth - 1 - ( o->iLeft + x2 ), s_vdwLine[ 0 ], iAcross );
+            else        PutRow( o, o->iTop + y, o->iLeft + x1, s_vdwLine[ 0 ], iAcross );
         }
-        const DWORD* s0 = pdwSource + o->vwY[ y ] * lStride;
-        DWORD wy = o->vbY[ y ];
-        const DWORD* s1 = wy ? s0 + lStride : s0;       // 마지막 줄의 비율은 항상 0이다
-        for( int x = x1 ; x <= x2 ; x++, lPoint += lRight )
+    }
+    else
+    {
+        // 그림의 점 (u, v)는 90도면 모니터의 u번째 줄, 오른쪽에서 v번째 칸이고 270도면 아래에서 u번째 줄, v번째 칸이다
+        BOOL bRight = o->iRotation == 1;
+        int iColumn = bRight ? o->iWidth - 1 - ( o->iTop + y2 ) : o->iTop + y1;
+        for( int x = x1 ; x <= x2 ; x += FLUSH_LINES )
         {
-            int i = o->vwX[ x ];
-            DWORD wx = o->vbX[ x ];
-            DWORD c = wx ? Mix( s0[ i ], s0[ i + 1 ], wx ) : s0[ i ];
-            if( wy ) c = Mix( c, wx ? Mix( s1[ i ], s1[ i + 1 ], wx ) : s1[ i ], wy );
-            PutPoint( o, ( QWORD ) lPoint, c );
+            int iLast = x + FLUSH_LINES - 1 < x2 ? x + FLUSH_LINES - 1 : x2;
+            for( int y = y1 ; y <= y2 ; y++ )
+                MakePoints( o, pdwSource, lStride, y, x, iLast, s_vdwLine[ 0 ] + ( bRight ? y2 - y : y - y1 ), DISPLAY_LINE_MAX + 16 );
+            for( int i = x ; i <= iLast ; i++ )
+                PutRow( o, bRight ? o->iLeft + i : o->iHeight - 1 - ( o->iLeft + i ), iColumn, s_vdwLine[ i - x ], iDown );
         }
     }
     SendToCard( o, x1, y1, x2, y2 );
@@ -696,6 +754,40 @@ static BOOL SwitchOutput( int iIndex, int iMode )
 }
 
 /**
+ *  모니터마다 화면 전체를 한 번 보내는 시간을 재어 로그에 남기기
+ *
+ *  기능   : 화면이 느린 컴퓨터를 로그만 보고 알 수 있게 한다. 모니터마다 20ms쯤 걸린다
+ *  입력   : 없음
+ *  반환   : 없음
+ *  콜스택 : Win32 앱 → [gs_vWin32Exports] w32_JG_SetDisplayLayout() → Display_SetLayout() → MeasureFlush()
+ *  호출하는 곳 : Display_SetLayout()
+ *  호출하는 함수 : Lock(), GetTickCount(), FlushOutput(), Unlock(), DebugLog_Write()
+ */
+static void MeasureFlush( void )
+{
+    WINDOWMANAGER* wm = GetWindowManager();
+    if( !wm->bScaledDisplay ) return;
+    for( int i = 0 ; i < gs_iCount ; i++ )
+    {
+        const OUTPUT* o = &gs_vstOutput[ i ];
+        if( !o->bOn || o->qwMemory == 0 ) continue;
+        int iTimes = 0;
+        Lock( &wm->stLock );
+        QWORD qwStart = GetTickCount(), qwTime;
+        do
+        {
+            FlushOutput( o, &o->stSource );
+            __asm__ volatile( "sfence" ::: "memory" );
+            iTimes++;
+            qwTime = GetTickCount() - qwStart;
+        } while( qwTime < 20 && iTimes < 1000 );
+        Unlock( &wm->stLock );
+        DebugLog_Write( "DISPLAY", "monitor %d: whole screen in %dus (rotation=%d scaled=%d)",
+                        i + 1, ( int )( qwTime * 1000 / iTimes ), o->iRotation, o->bScaled );
+    }
+}
+
+/**
  *  배치, 회전, 해상도 바꾸기
  *
  *  기능   : 모니터마다 맡을 부분을 정하고 큰 그림을 새로 만든 뒤, 바탕화면과 작업 표시줄을 다시 놓는다
@@ -704,7 +796,7 @@ static BOOL SwitchOutput( int iIndex, int iMode )
  *  반환   : BOOL - 성공이면 TRUE, 값이 틀리거나 메모리가 모자라거나 모니터를 나누지 못하면 FALSE (화면은 그대로)
  *  콜스택 : Win32 앱 → [gs_vWin32Exports] w32_JG_SetDisplayLayout() → Display_SetLayout()
  *  호출하는 곳 : SetDisplayResolution(), Display_ApplySaved(), w32_JG_SetDisplayLayout()
- *  호출하는 함수 : AllocateMemory(), DisplaySplit_Enable(), Lock(), SetupOutput(), Blacken(), Unlock(), FreeMemory(), ResizeWindow(), PlaceSecondBackground(), DrawBackgroundImage(), Panel_OnResolutionChanged(), MoveWindowsInside(), RedrawWindowByArea()
+ *  호출하는 함수 : AllocateMemory(), DisplaySplit_Enable(), Lock(), SetupOutput(), Blacken(), Unlock(), FreeMemory(), ResizeWindow(), PlaceSecondBackground(), DrawBackgroundImage(), Panel_OnResolutionChanged(), MoveWindowsInside(), RedrawWindowByArea(), MeasureFlush()
  */
 BOOL Display_SetLayout( const DISPLAYLAYOUT* pstLayout )
 {
@@ -862,6 +954,7 @@ BOOL Display_SetLayout( const DISPLAYLAYOUT* pstLayout )
     Panel_UnlockDesktop();
     MoveWindowsInside();
     RedrawWindowByArea( &stAll, WINDOW_INVALIDID );
+    MeasureFlush();
     gs_bChanging = FALSE;
     return TRUE;
 }

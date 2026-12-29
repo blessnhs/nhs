@@ -415,6 +415,43 @@ static char dbg_find_target_drive(void)
 }
 
 /**
+ *  지금 CPU가 기본 속도의 몇 %로 도는지 재기
+ *
+ *  기능   : 펌웨어가 CPU를 느린 상태로 넘겨주었는지 로그로 알기 위한 것이다. 바꾸지는 않는다. 1ms쯤 걸린다
+ *  입력   : 없음
+ *  반환   : int - %. CPU가 알려 주지 않으면 0 (QEMU 등)
+ *  콜스택 : 부트로더 → START → Main() → BootDevices() → DebugLog_Init() → dbg_cpu_speed()
+ *  호출하는 곳 : DebugLog_Init()
+ *  호출하는 함수 : SetInterruptFlag(), ReadTSC()
+ */
+static int dbg_cpu_speed(void)
+{
+    DWORD a, b, c, d, lo, hi, v[4][2];
+    __asm__ volatile("cpuid" : "=a"(a), "=b"(b), "=c"(c), "=d"(d) : "a"(0), "c"(0));
+    if (a < 6) return 0;
+    __asm__ volatile("cpuid" : "=a"(a), "=b"(b), "=c"(c), "=d"(d) : "a"(6), "c"(0));
+    // [비트] 비트 0 = MPERF(0xE7, 기본 속도로 센다)와 APERF(0xE8, 실제 속도로 센다)가 있다
+    if (!(c & 1)) return 0;
+    BOOL previous = SetInterruptFlag(FALSE);    // 재는 동안 다른 코어로 옮겨지지 않게 한다
+    for (int i = 0; i < 2; i++)
+    {
+        for (int k = 0; k < 2; k++)
+        {
+            __asm__ volatile("rdmsr" : "=a"(lo), "=d"(hi) : "c"(0xE7 + k));
+            v[i * 2 + k][0] = lo;
+            v[i * 2 + k][1] = hi;
+        }
+        if (i == 0)
+            for (QWORD start = ReadTSC(); ReadTSC() - start < 3000000ULL; ) __asm__ volatile("pause");
+    }
+    SetInterruptFlag(previous);
+    // [비트] 위 32비트와 아래 32비트를 합쳐 64비트 값으로 만든다
+    QWORD base = (((QWORD)v[2][1] << 32) | v[2][0]) - (((QWORD)v[0][1] << 32) | v[0][0]);
+    QWORD real = (((QWORD)v[3][1] << 32) | v[3][0]) - (((QWORD)v[1][1] << 32) | v[1][0]);
+    return base ? (int)(real * 100 / base) : 0;
+}
+
+/**
  *  로그 파일 준비
  *
  *  기능   : 64KB 파일을 새로 만들고 섹터 번호를 알아 둔다. 저장할 드라이브가 아직 없으면 그냥 돌아오고 나중에 다시 시도한다
@@ -498,6 +535,11 @@ void DebugLog_Init(void)
         DebugLog_Write("BOOT", "MEMORY installed=%luMB, for programs below 4GB=%luMB, above 4GB=%luMB",
                        // [비트] 바이트를 20칸 밀어 MB로 바꾼다
                        GetInstalledRAMSize(), dynTotal >> 20, highTotal >> 20);
+    }
+    {
+        int speed = dbg_cpu_speed();
+        if (speed > 0)
+            DebugLog_Write("BOOT", "CPU runs at %d%% of its base speed", speed);
     }
     {
         char apicBuf[96];

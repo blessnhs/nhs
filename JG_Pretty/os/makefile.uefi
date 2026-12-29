@@ -133,6 +133,7 @@ run: image
 	fi
 	@if [ -n "$(OVMF_VARS)" ]; then rm -f "$(OVMF_VARS_COPY)" && cp "$(OVMF_VARS)" "$(OVMF_VARS_COPY)"; fi
 	@echo "[QEMU] Accel/CPU flags: $(QEMU_ACCEL_ARGS)"
+	@case "$(QEMU_ACCEL_ARGS)" in *kvm*) ;; *) echo "[QEMU] WARNING: /dev/kvm cannot be used, so JG OS runs by software emulation and is very slow. See Doc/JGOS_느릴때.md";; esac
 	$(QEMU_WSLG_ENV) qemu-system-x86_64 \
 		-machine pc \
 		$(QEMU_ACCEL_ARGS) \

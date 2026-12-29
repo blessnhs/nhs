@@ -3589,7 +3589,7 @@ static BOOL w32_poll_jg_events(WIN32_PROCESS* pProc, W32_MSG* outMsg, BOOL bRemo
 /**
  *  다음 메시지가 올 때까지 기다리기
  *
- *  기능   : 4밀리초마다 확인한다. 만들었던 창이 모두 닫혔으면 WM_QUIT을 만들어 프로그램이 끝나게 한다.
+ *  기능   : 1밀리초마다 확인한다 (키와 마우스에 바로 반응하게). 만들었던 창이 모두 닫혔으면 WM_QUIT을 만들어 프로그램이 끝나게 한다.
  *  입력   : hwnd (W32_HWND) - 창 핸들 (받기만 하고 쓰지 않는다)
  *           minF (W32_UINT) - 받을 메시지 번호의 범위 (받기만 하고 쓰지 않는다)
  *           maxF (W32_UINT) - 받을 메시지 번호의 범위 (받기만 하고 쓰지 않는다)
@@ -3629,7 +3629,7 @@ static W32_BOOL WIN32_ABI w32_GetMessageA(W32_MSG* lpMsg, W32_HWND hwnd, W32_UIN
                 return 0;
             }
         }
-        Sleep(4);
+        Sleep(1);
     }
 }
 

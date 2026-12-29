@@ -1452,7 +1452,9 @@ BOOL RedrawWindowByArea( const RECT* pstArea, QWORD qwDrawWindowID )
 
             for( int y = 0 ; y < iCopyH ; y++ )
             {
-                CopyRowToFB( pdwFB, pstSrc, iRowBytes );
+                // 큰 그림이 따로 있으면 받는 곳이 보통 메모리다. 바로 뒤에 Display_Flush()가 다시 읽으므로 캐시에 남긴다
+                if( gs_stWindowManager.bScaledDisplay ) memcpy( pdwFB, pstSrc, iRowBytes );
+                else CopyRowToFB( pdwFB, pstSrc, iRowBytes );
                 pdwFB += iScrStride;
                 pstSrc += iWinW;
             }

@@ -114,7 +114,7 @@ wsl.exe -u root --cd "C:\work\nhs\nhs\JG_Pretty\os" --exec make -f makefile.uefi
 | `make`, `clang` 등을 찾을 수 없다 | 4단계를 다시 한다. 다른 배포판에 설치했을 수 있으니 `wsl -l -v`의 `*`도 본다 |
 | `[ERROR] OVMF firmware not found` | 4단계를 다시 한다 |
 | QEMU 창이 뜨지 않거나 `gtk initialization failed`가 나온다 | `wsl --update`, `wsl --shutdown`을 차례로 실행한 뒤 다시 한다 |
-| QEMU가 매우 느리다 | 실행할 때 나오는 `Accel/CPU flags`에 `-enable-kvm`이 있는지 본다. 없으면 가상화 가속 없이 도는 것이다. Windows 11인지, BIOS의 가상화가 켜져 있는지 확인한다 |
+| QEMU가 매우 느리다 | 실행할 때 나오는 `Accel/CPU flags`에 `-enable-kvm`이 있는지 본다. 없으면 가상화 가속 없이 도는 것이다. Windows 11인지, BIOS의 가상화가 켜져 있는지 확인한다(`JGOS_느릴때.md`) |
 | `git pull`이 로컬 변경 때문에 멈춘다 | 빌드가 저장소에 있는 `.exe`, `.obj`를 새로 만들기 때문이다. `git stash`로 치워 둔 뒤 `git pull`을 하고 다시 빌드한다. 직접 고친 소스도 함께 치워지므로, 있었다면 `git stash pop`으로 되돌린다 |
 
 ## 확인한 것과 확인하지 못한 것
