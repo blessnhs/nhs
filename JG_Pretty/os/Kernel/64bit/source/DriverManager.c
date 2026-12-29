@@ -20,6 +20,7 @@
  */
 
 #include "DriverKernel.h"
+#include "DriverGuard.h"
 #include "DriverInf.h"
 #include "DebugLog.h"
 #include "DynamicMemory.h"
@@ -79,6 +80,7 @@ typedef struct { INF_MATCH match; const char* infPath; const char* infText; } DM
 typedef struct
 {
     volatile int state;                 // 0 빈 칸, 1 작성 중, 2 요청, 3 완료
+    int          op;                    // DRIVER_CONTROL_..., 0 = 설치 또는 다시 찾기
     char         path[ 128 ];           // 빈 문자열이면 다시 찾기만 한다
     char         message[ 256 ];
     BOOL         ok;
@@ -920,9 +922,12 @@ static BOOL dm_stop_file( DM_NODE* node, BOOL unplugged )
         return FALSE;
     }
     node->image = NULL;
+    if( image->users == 1 ) DriverGuard_Stopped( image->path );
     DriverKernel_Release( image );
     return TRUE;
 }
+
+static BOOL dm_run_file( DM_NODE* node, const DM_CANDIDATE* c, DRIVER_STATUS* status );
 
 /**
  *  드라이버 파일로 장치 시작하기
@@ -938,8 +943,31 @@ static BOOL dm_stop_file( DM_NODE* node, BOOL unplugged )
  */
 static BOOL dm_start_file( DM_NODE* node, const DM_CANDIDATE* c, DRIVER_STATUS* status )
 {
-    CM_RESOURCE_LIST resources;
     dm_sys_path( c, status->sysPath, sizeof( status->sysPath ) );
+    if( !DriverGuard_Begin( status->sysPath, status->detail, sizeof( status->detail ) ) )
+    {
+        status->problem = DRIVER_PROBLEM_DISABLED;
+        return FALSE;
+    }
+    BOOL started = dm_run_file( node, c, status );
+    DriverGuard_End( status->sysPath, started );
+    return started;
+}
+
+/**
+ *  드라이버 파일을 적재하고 장치를 시작하기
+ *
+ *  입력   : node (DM_NODE*) - 장치
+ *           c (const DM_CANDIDATE*) - 고른 INF
+ *           status (DRIVER_STATUS*) - sysPath가 채워져 있다
+ *  출력   : status - 실패한 이유
+ *  반환   : BOOL - 시작했으면 TRUE
+ *  콜스택 : … → dm_bind() → dm_start_file() → dm_run_file()
+ *  호출하는 함수 : DriverKernel_Load(), DriverKernel_AddDevice(), DriverKernel_CallPnp(), dm_pci_enable(), dm_pci_resources(), dm_stop_file()
+ */
+static BOOL dm_run_file( DM_NODE* node, const DM_CANDIDATE* c, DRIVER_STATUS* status )
+{
+    CM_RESOURCE_LIST resources;
     DRIVER_IMAGE* image = DriverKernel_Load( status->sysPath, c->match.service, status );
     if( !image ) return FALSE;
     if( !image->extension.AddDevice )
@@ -1445,6 +1473,13 @@ static BOOL dm_install( DM_REQUEST* r )
         return FALSE;
     }
 
+    // 새로 설치하면 전에 막았거나 끈 기록을 지우고 다시 시험한다
+    for( int i = 0 ; i < count ; i++ )
+        if( dm_has_extension( files[ i ], ".sys" ) )
+        {
+            sprintf( from, "%s/%s", inside ? folder : gs_folders[ 0 ], files[ i ] );
+            DriverGuard_Set( from, TRUE );
+        }
     DebugLog_Write( "DRIVER", "INSTALL %s", to );
     dm_update( to );
     n = sprintf( r->message, "Installed %s", to );
@@ -1461,6 +1496,83 @@ static BOOL dm_install( DM_REQUEST* r )
 }
 
 /**
+ *  드라이버 켜기, 끄기, 지우기 (dm_task에서)
+ *
+ *  기능   : .inf가 말하는 .sys를 쓰는 장치를 모두 멈춘다. 그 장치는 다른 드라이버(커널의 드라이버도)가 맡을 수 있다
+ *             - 지울 때 다른 .inf도 쓰는 파일은 남긴다
+ *  입력   : r (DM_REQUEST*) - op와 .inf의 경로
+ *  출력   : r->message - 결과를 설명하는 글
+ *  반환   : BOOL - 성공 여부
+ *  콜스택 : (태스크) dm_task() → dm_run_request() → dm_control()
+ *  호출하는 함수 : dm_load_infs(), Inf_ListFiles(), dm_stop_file(), DriverGuard_Set(), VFS_DeleteFile(), dm_update()
+ */
+static BOOL dm_control( DM_REQUEST* r )
+{
+    char ( *files )[ 64 ] = ( char ( * )[ 64 ] )AllocateMemory( DM_MAX_FILES * 64 * 2 );
+    char path[ 200 ];
+    int slash = 0, count = 0, drivers = 0, n = 0;
+    BOOL stuck = FALSE;
+    DM_INFS infs;
+    if( !files ) return FALSE;
+    for( char* p = r->path ; *p ; p++ )
+    {
+        if( *p == '\\' ) *p = '/';
+        if( *p == '/' ) slash = ( int )( p - r->path ) + 1;
+    }
+    dm_load_infs( &infs );
+    const DM_INF* inf = NULL;
+    for( int i = 0 ; i < infs.count && !inf ; i++ )
+        if( Inf_CompareText( infs.inf[ i ].path, r->path ) == 0 ) inf = &infs.inf[ i ];
+    if( !inf )
+    {
+        sprintf( r->message, "%s is not an installed driver (.inf).", r->path );
+        dm_free_infs( &infs );
+        FreeMemory( files );
+        return FALSE;
+    }
+    count = Inf_ListFiles( inf->text, files, DM_MAX_FILES );
+    r->path[ slash ? slash - 1 : 0 ] = '\0';           // 이제 폴더다
+    for( int i = 0 ; i < count ; i++ )
+    {
+        if( !dm_has_extension( files[ i ], ".sys" ) ) continue;
+        drivers++;
+        sprintf( path, "%s/%s", r->path, files[ i ] );
+        for( int k = 0 ; r->op != DRIVER_CONTROL_ENABLE && k < DM_MAX_NODES ; k++ )
+            if( gs_nodes[ k ] && gs_nodes[ k ]->image && Inf_CompareText( gs_nodes[ k ]->image->path, path ) == 0 &&
+                !dm_stop_file( gs_nodes[ k ], FALSE ) ) stuck = TRUE;
+        DriverGuard_Set( path, r->op != DRIVER_CONTROL_DISABLE );
+    }
+    BOOL ok = drivers > 0;
+    if( !ok ) sprintf( r->message, "%s names no driver file.", inf->path );
+    else if( r->op == DRIVER_CONTROL_REMOVE )
+    {
+        for( int i = 0 ; i < count ; i++ )
+        {
+            BOOL shared = FALSE;
+            for( int k = 0 ; k < infs.count && !shared ; k++ )
+            {
+                // 같은 폴더의 다른 .inf
+                if( &infs.inf[ k ] == inf || memcmp( infs.inf[ k ].path, inf->path, slash ) != 0 ) continue;
+                int others = Inf_ListFiles( infs.inf[ k ].text, files + DM_MAX_FILES, DM_MAX_FILES );
+                for( int m = 0 ; m < others ; m++ )
+                    if( Inf_CompareText( files[ DM_MAX_FILES + m ], files[ i ] ) == 0 ) shared = TRUE;
+            }
+            sprintf( path, "%s/%s", r->path, files[ i ] );
+            if( !shared && VFS_GetFileSize( path ) > 0 ) VFS_DeleteFile( path );
+        }
+        ok = VFS_DeleteFile( inf->path );
+        n = sprintf( r->message, ok ? "Removed %s." : "Cannot delete %s.", inf->path );
+    }
+    else n = sprintf( r->message, r->op == DRIVER_CONTROL_DISABLE ? "Turned off %s." : "Turned on %s.", inf->path );
+    if( stuck ) sprintf( r->message + n, " The driver did not stop: restart the computer." );
+    DebugLog_Write( "DRIVER", "CONTROL %s", r->message );
+    dm_free_infs( &infs );
+    FreeMemory( files );
+    dm_update( NULL );
+    return ok;
+}
+
+/**
  *  앱의 요청 하나 처리하기 (경로가 비었으면 다시 찾기)
  *
  *  입력   : r (DM_REQUEST*) - 요청. 끝나면 state가 3이 된다
@@ -1472,7 +1584,8 @@ static BOOL dm_install( DM_REQUEST* r )
  */
 static void dm_run_request( DM_REQUEST* r )
 {
-    if( r->path[ 0 ] ) r->ok = dm_install( r );
+    if( r->op ) r->ok = dm_control( r );
+    else if( r->path[ 0 ] ) r->ok = dm_install( r );
     else
     {
         dm_update( NULL );
@@ -1496,12 +1609,13 @@ static void dm_run_request( DM_REQUEST* r )
  *  호출하는 곳 : DriverManager_InstallInf(), DriverManager_Rescan()
  *  호출하는 함수 : Inf_CopyText(), GetTickCount(), Sleep()
  */
-static BOOL dm_request( const char* path, char* message, int capacity )
+static BOOL dm_request( int op, const char* path, char* message, int capacity )
 {
     for( int i = 0 ; i < 4 ; i++ )
     {
         DM_REQUEST* r = &gs_requests[ i ];
         if( !__sync_bool_compare_and_swap( &r->state, 0, 1 ) ) continue;
+        r->op = op;
         Inf_CopyText( r->path, path, sizeof( r->path ) );
         r->message[ 0 ] = '\0';
         __atomic_store_n( &r->state, 2, __ATOMIC_RELEASE );
@@ -1542,7 +1656,27 @@ BOOL DriverManager_InstallInf( const char* path, char* message, int capacity )
         Inf_CopyText( message, "The path is empty or too long.", capacity );
         return FALSE;
     }
-    return dm_request( path, message, capacity );
+    return dm_request( 0, path, message, capacity );
+}
+
+/**
+ *  설치한 드라이버를 켜거나, 끄거나, 지우기
+ *
+ *  입력   : op (int) - DRIVER_CONTROL_...
+ *           infPath (const char*) - 드라이버 폴더 안의 .inf
+ *           capacity (int) - message의 크기
+ *  출력   : message (char*) - 결과를 설명하는 글
+ *  반환   : BOOL - 성공 여부
+ *  콜스택 : Win32 앱 → [gs_vWin32Exports] w32_JG_DriverControl() → DriverManager_Control() → dm_request() → (dm_task) dm_control()
+ */
+BOOL DriverManager_Control( int op, const char* infPath, char* message, int capacity )
+{
+    if( op < DRIVER_CONTROL_ENABLE || op > DRIVER_CONTROL_REMOVE || !infPath || !infPath[ 0 ] || strlen( infPath ) >= sizeof( gs_requests[ 0 ].path ) )
+    {
+        Inf_CopyText( message, "The request is not valid.", capacity );
+        return FALSE;
+    }
+    return dm_request( op, infPath, message, capacity );
 }
 
 /**
@@ -1556,7 +1690,7 @@ BOOL DriverManager_InstallInf( const char* path, char* message, int capacity )
  *  호출하는 곳 : Click(), w32_JG_RescanDrivers()
  *  호출하는 함수 : dm_request()
  */
-BOOL DriverManager_Rescan( char* message, int capacity ) { return dm_request( "", message, capacity ); }
+BOOL DriverManager_Rescan( char* message, int capacity ) { return dm_request( 0, "", message, capacity ); }
 
 /**
  *  장치의 드라이버 상태 얻기
@@ -1713,6 +1847,7 @@ BOOL DriverManager_IsBootBindingDone( void ) { return gs_bootBound; }
 void DriverManager_Boot( void )
 {
     DriverKernel_Initialize();
+    DriverGuard_Start();
     gs_busDriver.Type = 4;
     gs_busDriver.Size = sizeof( gs_busDriver );
     for( int i = 0 ; i <= IRP_MJ_MAXIMUM_FUNCTION ; i++ ) gs_busDriver.MajorFunction[ i ] = dm_bus_dispatch;

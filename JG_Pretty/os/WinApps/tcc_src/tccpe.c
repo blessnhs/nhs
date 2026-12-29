@@ -1865,6 +1865,22 @@ static void pe_add_runtime(TCCState *s1, struct pe_info *pe)
     int pe_type = 0;
     int unicode_entry = 0;
 
+    /* JG OS: -Wl,-subsystem=native makes a driver (.sys) from only the functions of the kernel */
+    if (s1->pe_subsystem == 1 && TCC_OUTPUT_MEMORY != s1->output_type) {
+        static const char *kernel_libs[] = { "ntoskrnl", "jgos", NULL };
+        const char **pp;
+        pe->start_symbol = "DriverEntry";
+        set_global_sym(s1, pe->start_symbol, NULL, 0);
+        if (0 == s1->nostdlib) {
+            tcc_add_support(s1, TCC_LIBTCC1);
+            for (pp = kernel_libs; *pp; ++pp)
+                tcc_add_library_err(s1, *pp);
+        }
+        s1->output_type = TCC_OUTPUT_EXE;
+        pe->type = PE_DLL;
+        return;
+    }
+
     if (find_elf_sym(symtab_section, PE_STDSYM("WinMain","@16")))
         pe_type = PE_GUI;
     else
@@ -1967,13 +1983,9 @@ static void pe_set_options(TCCState * s1, struct pe_info *pe)
         pe->subsystem = s1->pe_subsystem;
 
     /* set default file/section alignment */
-    if (pe->subsystem == 1) {
-        pe->section_align = 0x20;
-        pe->file_align = 0x20;
-    } else {
-        pe->section_align = 0x1000;
-        pe->file_align = 0x200;
-    }
+    /* JG OS: drivers too. With steps of 0x20 the first section lay on top of the header */
+    pe->section_align = 0x1000;
+    pe->file_align = 0x200;
 
     if (s1->section_align != 0)
         pe->section_align = s1->section_align;

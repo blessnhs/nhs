@@ -24,6 +24,7 @@ DWORD HDA_GetFramesPlayed(void);
 const char* HDA_GetCodecInfo(void);
 void HDA_SetVolume(int pct);
 int  HDA_GetVolume(void);
+int  HDA_GetGain256(void);       // 음량을 0~256으로. 소리에 곱한다
 void HDA_SetMute(BOOL mute);
 BOOL HDA_IsMuted(void);
 

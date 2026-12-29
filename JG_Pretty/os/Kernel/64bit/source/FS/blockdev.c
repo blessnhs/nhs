@@ -16,6 +16,7 @@
 #include "../DynamicMemory.h"
 #include "../Utility.h"
 #include "../Synchronization.h"
+#include "../DriverClass.h"
 
 extern array(disk_t*) disks;
 
@@ -41,6 +42,7 @@ const char* BlockDev_BusName(BLOCKDEV_BUS bus)
         case BLOCKDEV_BUS_USB:  return "USB";
         case BLOCKDEV_BUS_NVME: return "NVMe";
         case BLOCKDEV_BUS_NET:  return "Network";
+        case BLOCKDEV_BUS_DRIVER: return "Driver";
         default:                return "DISK";
     }
 }
@@ -368,6 +370,13 @@ void BlockDev_ScanAll(void)
         bd.writeSectors = usb_write;
         addBlockDev(&bd);
         usbIdx++;
+    }
+
+    // 4. Disks of driver files
+    for (i = 0; i < DriverClass_GetMaxDisks(); i++)
+    {
+        BLOCKDEV bd;
+        if (DriverClass_GetDisk(i, &bd)) addBlockDev(&bd);
     }
 }
 

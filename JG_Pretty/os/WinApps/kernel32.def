@@ -45,6 +45,8 @@ EXPORTS
     JG_EnumHardwareDevicesEx
     JG_InstallDriver
     JG_RescanDrivers
+    JG_DriverControl
+    JG_DriverCall
     JG_GetDisplayInfo
     JG_SetDisplayResolution
     JG_GetDisplayLayout

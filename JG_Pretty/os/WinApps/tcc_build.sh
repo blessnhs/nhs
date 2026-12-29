@@ -10,6 +10,7 @@ gcc -O1 -w $FLAGS -DCONFIG_TCCDIR="\"$OUT\"" "$SRC/tcc.c" -o "$TMP/xtcc" -ldl -l
 # 2. headers and libraries
 rm -rf "$OUT/include" "$OUT/lib"; mkdir -p "$OUT/include" "$OUT/lib"
 cp -r "$SRC"/win32/include/. "$OUT/include"; cp -r "$SRC"/include/. "$OUT/include"; cp "$SRC"/jg/include/* "$OUT/include"
+cp ../Kernel/64bit/source/DriverKit.h "$OUT/include"      # drivers (.sys) and the kernel use the same definitions
 python3 "$SRC/jg/mkdefs.py" "$OUT/lib"
 X="$TMP/xtcc -B$OUT"
 for f in jg/jgcrt.c jg/jgstart.c jg/jgwincrt.c jg/jgmath.c jg/jgextra.c jg/jgold.c jg/jggetc.c jg/jgjump.S win32/lib/libtcc1.c win32/lib/alloca86_64.S win32/lib/chkstk.S; do
@@ -20,4 +21,5 @@ done
 $X $FLAGS "$SRC/tcc.c" "$SRC/jg/jgtcc.c" -o "$OUT/tcc.exe"
 rm -f "$OUT/tcc.def"
 cp "$SRC/COPYING" "$OUT/COPYING"
+rm -rf "$OUT/examples"; cp -r "$SRC/jg/examples" "$OUT/examples"
 ls -l "$OUT/tcc.exe" "$OUT/lib/libtcc1.a"

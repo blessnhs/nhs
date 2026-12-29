@@ -25,6 +25,17 @@ used = set().union(*libs.values())
 libs['user32'] = ((names('user32') | kern['gui']) & have) - used
 used |= libs['user32']
 libs['kernel32'] = {n for n in have if n[0].isupper()} - used
+# drivers (.sys): the names that the kernel gives to a driver file
+src = osdir + '/Kernel/64bit/source/'
+dk = rd(src + 'DriverKernel.c')
+def table(text, name): return re.search(r'\b%s\[\]\s*=\s*\{(.*?)\n\};' % name, text, re.S).group(1)
+entry = r'DK_EXPORT\(\s*(\w+)\s*\)|\{\s*"(\w+)"|NT_AS\(\s*"?(\w+)|\bNT\(\s*(\w+)'
+def entries(text): return {next(g for g in m.groups() if g) for m in re.finditer(entry, text)}
+drv = {'jgos': entries(table(dk, 'gs_jgExports')) | entries(table(rd(src + 'DriverClass.c'), 'gs_classExports')),
+       'ntoskrnl': entries(table(dk, 'gs_ntExports')) | entries(table(rd(src + 'DriverNtos.c'), 'gs_exports'))}
+for l, v in drv.items():
+    open('%s/%s.def' % (out, l), 'w', newline='\n').write('LIBRARY %s\n\nEXPORTS\n' % {'jgos': 'jgos.sys', 'ntoskrnl': 'ntoskrnl.exe'}[l] + ''.join(n + '\n' for n in sorted(v)))
+    print(l, len(v))
 for l, v in libs.items():
     open('%s/%s.def' % (out, l), 'w', newline='\n').write('LIBRARY %s.dll\n\nEXPORTS\n' % l + ''.join(n + '\n' for n in sorted(v)))
     print(l, len(v))

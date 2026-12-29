@@ -11,3 +11,19 @@ EXPORTS
     JgWlanRegisterAdapter
     JgWlanUnregisterAdapter
     JgWlanIndicateReceive
+    JgDisplayRegisterAdapter
+    JgDisplayUnregisterAdapter
+    JgAudioRegisterAdapter
+    JgAudioUnregisterAdapter
+    JgAudioRead
+    JgInputKey
+    JgInputMouse
+    JgInputPointer
+    JgDiskRegister
+    JgDiskUnregister
+    JgDeviceRegister
+    JgDeviceUnregister
+    JgPciReadConfig
+    JgPciWriteConfig
+    JgUsbStartInterrupt
+    JgUsbStopInterrupt

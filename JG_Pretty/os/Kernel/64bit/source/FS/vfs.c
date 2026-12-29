@@ -514,7 +514,7 @@ void VFS_RescanAll(void)
                 v->info.fsTypeName = (v->info.fsType != VFS_FS_EXT) ? vfs_fstype_name(v->info.fsType)
                                      : (v->fs.ext.version == 4) ? "ext4" : (v->fs.ext.version == 3) ? "ext3" : "ext2";
                 v->info.bus = dev->bus;
-                v->usbDisk = (dev->bus == BLOCKDEV_BUS_USB) ? dev->ctx : NULL;
+                v->usbDisk = (dev->bus == BLOCKDEV_BUS_USB || dev->bus == BLOCKDEV_BUS_DRIVER) ? dev->ctx : NULL;
                 v->info.busName = BlockDev_BusName(dev->bus);
                 memcpy(v->info.devName, dev->name, sizeof(v->info.devName));
                 v->info.startLBA = parts[p].startLBA;
@@ -540,9 +540,21 @@ void VFS_RescanAll(void)
         sorted++;
     }
 
+    // Disks of driver files come after those: a new driver does not move the letters of the other disks
+    int firstDriver = g_volumeCount;
+    for (i = 0; i < firstDriver; )
+    {
+        int k;
+        if (g_volumes[i].info.bus != BLOCKDEV_BUS_DRIVER) { i++; continue; }
+        VFS_VOLUME tmp = g_volumes[i];
+        for (k = i; k < g_volumeCount - 1; k++) g_volumes[k] = g_volumes[k + 1];
+        g_volumes[g_volumeCount - 1] = tmp;
+        firstDriver--;
+    }
+
     // Prioritize first NTFS volume as default drive C: (system default filesystem = NTFS)
     int firstNtfs = -1;
-    for (i = 0; i < g_volumeCount; i++)
+    for (i = 0; i < firstDriver; i++)
     {
         if (g_volumes[i].info.fsType == VFS_FS_NTFS)
         {
@@ -638,6 +650,21 @@ void VFS_DetachUSBDisk(disk_t* disk)
 }
 
 /**
+ *  드라이버 파일이 등록했던 디스크의 드라이브 없애기
+ *
+ *  입력   : disk (const void*) - 디스크 (BLOCKDEV.ctx)
+ *  콜스택 : 드라이버(.sys) → dk_JgDiskUnregister() → VFS_DetachDriverDisk()
+ *  호출하는 함수 : vfs_lock(), vfs_remove_usb_volumes(), BlockDev_DropCache(), vfs_unlock()
+ */
+void VFS_DetachDriverDisk(const void* disk)
+{
+    vfs_lock();
+    vfs_remove_usb_volumes((disk_t*)disk);
+    BlockDev_DropCache();
+    vfs_unlock();
+}
+
+/**
  *  USB 디스크를 안전하게 빼기
  *
  *  기능   : 디스크 안의 캐시까지 저장하고 드라이브를 없앤다
@@ -654,7 +681,7 @@ BOOL VFS_EjectUSB(char drive)
     for (int i = 0; i < g_volumeCount; i++)
     {
         disk_t* disk = g_volumes[i].usbDisk;
-        if (g_volumes[i].info.letter != vfs_toupper(drive) || !disk) continue;
+        if (g_volumes[i].info.letter != vfs_toupper(drive) || !disk || g_volumes[i].info.bus != BLOCKDEV_BUS_USB) continue;
         DebugLog_DetachUSBDisk(disk);
         if (USB_MSD_Flush(disk))
         {

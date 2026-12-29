@@ -1,0 +1,39 @@
+; Standard VGA of QEMU - example of an .inf file: which device the driver is for, and its file
+[Version]
+Signature   = "$Windows NT$"
+Class       = Display
+ClassGUID   = {4d36e968-e325-11ce-bfc1-08002be10318}
+Provider    = %Provider%
+DriverVer   = 12/29/2026,1.0.0.0
+
+[Manufacturer]
+%Provider% = Models, NTamd64
+
+[Models.NTamd64]
+%Device% = Device_Install, PCI\VEN_1234&DEV_1111
+
+[DestinationDirs]
+DefaultDestDir = 12
+
+[SourceDisksFiles]
+bochsvga.sys = 1
+
+[Device_Install]
+CopyFiles = Driver_Files
+
+[Driver_Files]
+bochsvga.sys
+
+[Device_Install.Services]
+AddService = bochsvga, 2, Service_Install
+
+[Service_Install]
+DisplayName   = %Device%
+ServiceType   = 1
+StartType     = 3
+ErrorControl  = 1
+ServiceBinary = %12%\bochsvga.sys
+
+[Strings]
+Provider = "JG OS example"
+Device   = "Standard VGA of QEMU"

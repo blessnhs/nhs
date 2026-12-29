@@ -17,7 +17,8 @@ typedef enum
     BLOCKDEV_BUS_IDE  = 1,
     BLOCKDEV_BUS_USB  = 2,
     BLOCKDEV_BUS_NVME = 3,
-    BLOCKDEV_BUS_NET  = 4
+    BLOCKDEV_BUS_NET  = 4,
+    BLOCKDEV_BUS_DRIVER = 5     // a disk that a driver file (.sys) registered
 } BLOCKDEV_BUS;
 
 typedef struct tagBlockDev

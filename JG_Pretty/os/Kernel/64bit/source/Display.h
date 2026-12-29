@@ -10,6 +10,7 @@
 #include "Graphics.h"
 
 #define DISPLAY_MAX             2
+#define DISPLAY_LINE_MAX        4096    // 모니터의 가로, 세로로 쓸 수 있는 가장 큰 값
 
 // 배치
 #define DISPLAY_FIRST           0       // 1번 모니터만
@@ -38,6 +39,18 @@ typedef struct
     int iHeight;
 } DISPLAYLAYOUT;
 
+// 드라이버 파일(.sys)이 맡은 모니터 (DriverClass.c)
+typedef struct { int iWidth, iHeight; } DISPLAYMODE;
+typedef struct { QWORD qwMemory; DWORD dwStride, dwFormat, dwBits; } DISPLAYSURFACE;    // dwStride = 한 줄의 픽셀 수
+typedef struct
+{
+    const DISPLAYMODE* pstModes;    // 첫 번째가 모니터에 가장 맞는 해상도
+    int   iModeCount;
+    void* pvContext;
+    BOOL  ( *pfSetMode )( void* pvContext, const DISPLAYMODE* pstMode, DISPLAYSURFACE* pstSurface );   // 실패하면 전의 해상도 그대로다
+    void  ( *pfFlush )( void* pvContext, int iX, int iY, int iWidth, int iHeight );     // 쓰기만 하면 보이는 카드는 NULL
+} DISPLAYDRIVER;
+
 void Display_Init( void );                                  // 창 시스템을 준비할 때 한 번
 int  Display_GetCount( void );
 int  Display_GetKind( void );                               // 2번 모니터의 DISPLAY_KIND_..., 없으면 0
@@ -50,10 +63,14 @@ void Display_Flush( const RECT* pstArea );                  // 바뀐 곳을 모
 void Display_GetMonitorArea( int iX, int iY, RECT* pstArea );   // 그 자리의 (없으면 가장 가까운) 모니터
 void Display_ClampCursor( int iFromX, int iFromY, int* piX, int* piY );    // 마우스 커서를 모니터 안에 두고, 옆 모니터로 넘긴다
 void Display_PaintSecondBackground( void );
+int  Display_FindFirmware( QWORD qwBase, QWORD qwSize );    // 펌웨어가 켠 화면의 메모리가 이 안에 있는 모니터 번호, 없으면 -1
+BOOL Display_AttachDriver( int iIndex, const DISPLAYDRIVER* pstDriver );
+void Display_DetachDriver( int iIndex );
 void Display_Identify( void );                              // 모니터마다 번호를 잠깐 보인다
 
 // GPU/display_split.c : 펌웨어가 같은 화면을 두 모니터로 보내고 있을 때
 int   DisplaySplit_Find( QWORD qwScreen, DWORD dwStride, int iWidth, int iHeight );     // DISPLAY_KIND_... 또는 0
+void  DisplaySplit_MapWriteCombining( QWORD qwBase, QWORD qwSize );  // 화면 메모리를 "모아서 쓰기"로 연결한다
 QWORD DisplaySplit_Enable( BOOL bSplit );                   // 나누면 새 화면 메모리의 주소, 실패하면 0
 
 #endif

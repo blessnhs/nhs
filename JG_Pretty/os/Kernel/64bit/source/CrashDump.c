@@ -12,6 +12,7 @@
  *       CrashDump_Enter()가 알아채고 짧은 기록만 남긴다.
  */
 #include "CrashDump.h"
+#include "DriverGuard.h"
 #include "DebugLog.h"
 #include "DriverManager.h"
 #include "MultiProcessor.h"
@@ -535,6 +536,7 @@ void CrashDump_Report( int vector, const char* name, QWORD err, const CRASH_REGS
         sprintf( line, "Backtrace (= sure, ? maybe stale)  RSP is outside the task stack" );
     cd_line( line );
     cd_backtrace( r, ( high > low && r->rsp >= low && r->rsp < high ) ? high : 0 );
+    DriverGuard_NoteCrash( r->rip, CrashDump_SureCaller( r ) );
 
     Win32_FormatActiveApps( apps, sizeof( apps ) );
     DebugLog_GetStage( stage, sizeof( stage ), path, sizeof( path ) );

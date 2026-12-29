@@ -158,7 +158,7 @@ try {
     # C 컴파일러(AI 비서가 앱을 만들 때 쓴다)의 헤더와 라이브러리
     if (Test-Path "$src\WinApps\tcc\tcc.exe") {
         Copy-Item -Force "$src\WinApps\tcc\COPYING" "$usb\WinApps\tcc\"
-        Copy-Item -Force -Recurse "$src\WinApps\tcc\include", "$src\WinApps\tcc\lib" "$usb\WinApps\tcc\"
+        Copy-Item -Force -Recurse "$src\WinApps\tcc\include", "$src\WinApps\tcc\lib", "$src\WinApps\tcc\examples" "$usb\WinApps\tcc\"
     }
     Copy-Item -Force "$src\WinApps\jgrt.dll" "$usb\WinApps\"
     New-Item -ItemType Directory -Force "$usb\WinApps\SysWOW64" | Out-Null

@@ -49,6 +49,7 @@
 #include "../HangulIME.h"
 #include "../AssemblyUtility.h"
 #include "../AUDIO/hda.h"
+#include "../DriverClass.h"
 #include "../DriverManager.h"
 #include "../NETWORK/rtl8169.h"
 
@@ -6814,6 +6815,44 @@ static int WIN32_ABI w32_JG_InstallDriver(const char* infPath, char* message, DW
 }
 
 /**
+ *  설치한 드라이버 켜기(1), 끄기(2), 지우기(3)
+ *
+ *  입력   : op (int) - DRIVER_CONTROL_...
+ *           infPath (const char*) - 드라이버 폴더 안의 .inf
+ *           messageCap (DWORD) - message 버퍼의 크기
+ *  출력   : message (char*) - 결과를 설명하는 글
+ *  반환   : int - 성공하면 1
+ *  콜스택 : Win32 앱 → [gs_vWin32Exports] w32_JG_DriverControl()
+ *  등록된 표 : gs_vWin32Exports
+ *  호출하는 함수 : Win32_NormalizePath(), DriverManager_Control()
+ */
+static int WIN32_ABI w32_JG_DriverControl(int op, const char* infPath, char* message, DWORD messageCap)
+{
+    char path[256];
+    if (!infPath || !message || messageCap == 0) return 0;
+    Win32_NormalizePath(infPath, path, sizeof(path));
+    return DriverManager_Control(op, path, message, (int)messageCap) ? 1 : 0;
+}
+
+/**
+ *  드라이버가 JgDeviceRegister()로 등록한 장치를 부르기
+ *
+ *  입력   : name (const char*) - 드라이버가 정한 이름
+ *           code (DWORD) - 드라이버가 정한 명령
+ *           in, inLen, outCap - 주는 자료와 받을 버퍼의 크기
+ *  출력   : out, returned - 받은 자료와 그 크기
+ *  반환   : int - 드라이버의 NTSTATUS (0 이상이면 성공), 그런 장치가 없으면 0xC000000E
+ *  콜스택 : Win32 앱 → [gs_vWin32Exports] w32_JG_DriverCall()
+ *  등록된 표 : gs_vWin32Exports
+ *  호출하는 함수 : DriverClass_Call()
+ */
+static int WIN32_ABI w32_JG_DriverCall(const char* name, DWORD code, const void* in, DWORD inLen, void* out, DWORD outCap, DWORD* returned)
+{
+    if (!name) return (int)0xC000000D;
+    return DriverClass_Call(name, code, in, inLen, out, outCap, returned);
+}
+
+/**
  *  Drivers 폴더를 다시 읽어 새 드라이버를 찾기
  *
  *  입력   : messageCap (DWORD) - message 버퍼의 크기
@@ -10321,6 +10360,8 @@ static const WIN32_EXPORT_ENTRY gs_vWin32Exports[] = {
     { "JG_EnumHardwareDevicesEx",  (void*)w32_JG_EnumHardwareDevicesEx },
     { "JG_InstallDriver",          (void*)w32_JG_InstallDriver },
     { "JG_RescanDrivers",          (void*)w32_JG_RescanDrivers },
+    { "JG_DriverControl",          (void*)w32_JG_DriverControl },
+    { "JG_DriverCall",             (void*)w32_JG_DriverCall },
     { "JG_GetDisplayInfo",         (void*)w32_JG_GetDisplayInfo },
     { "JG_SetDisplayResolution",   (void*)w32_JG_SetDisplayResolution },
     { "JG_GetDisplayLayout",       (void*)w32_JG_GetDisplayLayout },

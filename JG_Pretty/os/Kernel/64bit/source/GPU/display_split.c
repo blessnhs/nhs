@@ -50,11 +50,11 @@ static QWORD gs_qwNew = 0;          // CPU가 쓰는 새 화면 메모리의 주
  *  입력   : qwBase (QWORD) - 물리 주소
  *           qwSize (QWORD) - 크기
  *  반환   : 없음
- *  콜스택 : Win32 앱 → [gs_vWin32Exports] w32_JG_SetDisplayLayout() → Display_SetLayout() → DisplaySplit_Enable() → MapWriteCombining()
- *  호출하는 곳 : DisplaySplit_Enable()
+ *  콜스택 : Win32 앱 → [gs_vWin32Exports] w32_JG_SetDisplayLayout() → Display_SetLayout() → DisplaySplit_Enable() → DisplaySplit_MapWriteCombining()
+ *  호출하는 곳 : DisplaySplit_Enable(), SwitchOutput()
  *  호출하는 함수 : pci_mapMMIO(), ReadCr3()
  */
-static void MapWriteCombining( QWORD qwBase, QWORD qwSize )
+void DisplaySplit_MapWriteCombining( QWORD qwBase, QWORD qwSize )
 {
     pci_mapMMIO( ( uintptr_t ) qwBase, ( size_t ) qwSize );
     // [비트] 비트 51~12가 표의 주소다
@@ -189,7 +189,7 @@ int DisplaySplit_Find( QWORD qwScreen, DWORD dwStride, int iWidth, int iHeight )
  *  반환   : QWORD - 나눴으면 CPU가 쓸 주소, 실패하거나 되돌렸으면 0
  *  콜스택 : Win32 앱 → [gs_vWin32Exports] w32_JG_SetDisplayLayout() → Display_SetLayout() → DisplaySplit_Enable()
  *  호출하는 곳 : Display_SetLayout()
- *  호출하는 함수 : MapWriteCombining(), AMD_SI_Write32(), AMD_SI_Read32(), I915_KBL_GGTTWrite(), I915_KBL_Write32(), I915_KBL_Read32(), AllocateMemory(), memset()
+ *  호출하는 함수 : DisplaySplit_MapWriteCombining(), AMD_SI_Write32(), AMD_SI_Read32(), I915_KBL_GGTTWrite(), I915_KBL_Write32(), I915_KBL_Read32(), AllocateMemory(), memset()
  */
 QWORD DisplaySplit_Enable( BOOL bSplit )
 {
@@ -204,7 +204,7 @@ QWORD DisplaySplit_Enable( BOOL bSplit )
         if( bSplit && gs_qwNew == 0 )
         {
             gs_qwNew = st->vramPhys + AMD_SECOND;
-            MapWriteCombining( gs_qwNew, gs_qwBytes );
+            DisplaySplit_MapWriteCombining( gs_qwNew, gs_qwBytes );
         }
     }
     else if( bSplit && gs_qwNew == 0 )
@@ -217,7 +217,7 @@ QWORD DisplaySplit_Enable( BOOL bSplit )
         for( QWORD i = 0 ; i < ( gs_qwBytes + 4095ULL ) / 4096ULL ; i++ )
             I915_KBL_GGTTWrite( ( DWORD )( ( KBL_SECOND_VA >> 12 ) + i ), qwPage + i * 4096ULL, I915_GGTT_PTE_PRESENT );
         gs_qwNew = I915_KBL_GetState()->bar2Phys + KBL_SECOND_VA;
-        MapWriteCombining( gs_qwNew, gs_qwBytes );
+        DisplaySplit_MapWriteCombining( gs_qwNew, gs_qwBytes );
     }
     if( bSplit ) memset( ( void* ) gs_qwNew, 0, gs_qwBytes );
     else qwCard = gs_qwOldSurface;

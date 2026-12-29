@@ -17,8 +17,6 @@
 #include "UserSettings.h"
 #include "UEFIBootInfo.h"
 
-#define DISPLAY_LINE_MAX    4096        // 모니터의 가로, 세로로 쓸 수 있는 가장 큰 값
-
 typedef struct
 {
     QWORD qwMemory;         // 화면 메모리. 0이면 아직 나누지 않은 모니터
@@ -50,6 +48,11 @@ static BOOL gs_bSplit = FALSE;                  // 펌웨어의 복사 화면을
 static DISPLAYLAYOUT gs_stLayout = { DISPLAY_FIRST, DISPLAY_RIGHT, { 0, 0 }, 0, 0, 0 };
 static QWORD gs_qwSecondBackground = WINDOW_INVALIDID;
 static volatile BOOL gs_bChanging = FALSE;
+
+static const DISPLAYDRIVER* volatile gs_vpstDriver[ DISPLAY_MAX ];     // 모니터를 맡은 드라이버 파일. NULL이면 펌웨어가 켠 화면
+static int  gs_viMode[ DISPLAY_MAX ] = { -1, -1 };                      // 지금 켜져 있는 드라이버의 해상도 번호. -1 = 펌웨어의 화면
+static BOOL gs_bReady = FALSE;                                          // 저장한 배치까지 읽었다. 그전에 온 드라이버는 그때 시작한다
+static struct { BOOL bSaved; QWORD qwMemory, qwSecond; DWORD dwStride, dwFormat, dwBits; int iWidth, iHeight; } gs_stFirmware;
 
 /**
  *  두 색을 섞기
@@ -121,6 +124,29 @@ static inline void PutPoint( const OUTPUT* o, QWORD qwPoint, DWORD c )
 }
 
 /**
+ *  화면 메모리에 쓴 곳을 드라이버에게 알리기
+ *
+ *  입력   : o (const OUTPUT*) - 모니터
+ *           x1, y1, x2, y2 (int) - 돌리기 전의 자리 (여백은 빼고)
+ *  콜스택 : … → Display_Flush() → FlushOutput() → SendToCard() → [DISPLAYDRIVER] dc_display_flush()
+ */
+static void SendToCard( const OUTPUT* o, int x1, int y1, int x2, int y2 )
+{
+    int i = ( int )( o - gs_vstOutput );
+    const DISPLAYDRIVER* d = gs_viMode[ i ] >= 0 ? gs_vpstDriver[ i ] : NULL;
+    if( d == NULL || d->pfFlush == NULL || x2 < x1 || y2 < y1 ) return;
+    x1 += o->iLeft; x2 += o->iLeft; y1 += o->iTop; y2 += o->iTop;
+    int x = x1, y = y1, w = x2 - x1 + 1, h = y2 - y1 + 1, t;
+    if( o->iRotation == 1 )      { x = o->iWidth - 1 - y2; y = x1; }
+    else if( o->iRotation == 2 ) { x = o->iWidth - 1 - x2; y = o->iHeight - 1 - y2; }
+    else if( o->iRotation == 3 ) { x = y1; y = o->iHeight - 1 - x2; }
+    // [비트] 홀수(90도, 270도)면 가로와 세로가 바뀐다
+    if( o->iRotation & 1 ) { t = w; w = h; h = t; }
+    __asm__ volatile( "sfence" ::: "memory" );
+    d->pfFlush( d->pvContext, x, y, w, h );
+}
+
+/**
  *  큰 그림에서 바뀐 부분을 모니터 하나로 보내기
  *
  *  입력   : o (const OUTPUT*) - 모니터
@@ -146,6 +172,7 @@ static void FlushOutput( const OUTPUT* o, const RECT* pstArea )
         for( int y = y1 ; y <= y2 ; y++ )
             CopyRowToFB( ( DWORD* ) o->qwMemory + ( QWORD )( o->iTop + y ) * o->dwStride + o->iLeft + x1,
                          pdwSource + y * lStride + x1, ( x2 - x1 + 1 ) * 4 );
+        SendToCard( o, x1, y1, x2, y2 );
         return;
     }
 
@@ -192,6 +219,7 @@ static void FlushOutput( const OUTPUT* o, const RECT* pstArea )
             PutPoint( o, ( QWORD ) lPoint, c );
         }
     }
+    SendToCard( o, x1, y1, x2, y2 );
 }
 
 /**
@@ -230,6 +258,9 @@ static void Blacken( const OUTPUT* o )
     if( o->qwMemory == 0 ) return;
     for( int y = 0 ; y < o->iHeight ; y++ )
         memset( ( void* )( o->qwMemory + ( QWORD ) y * o->dwStride * ( o->dwBits / 8 ) ), 0, o->iWidth * ( o->dwBits / 8 ) );
+    int i = ( int )( o - gs_vstOutput );
+    const DISPLAYDRIVER* d = gs_viMode[ i ] >= 0 ? gs_vpstDriver[ i ] : NULL;
+    if( d != NULL && d->pfFlush != NULL ) d->pfFlush( d->pvContext, 0, 0, o->iWidth, o->iHeight );
 }
 
 /**
@@ -350,6 +381,13 @@ int Display_GetKind( void )
  */
 void Display_GetSize( int iIndex, int* piWidth, int* piHeight )
 {
+    // 드라이버가 맡은 모니터는 해상도를 바꾼 뒤에도 모니터에 맞는 해상도를 알려 준다
+    if( iIndex >= 0 && iIndex < gs_iCount && gs_viMode[ iIndex ] >= 0 )
+    {
+        *piWidth = gs_vpstDriver[ iIndex ]->pstModes[ 0 ].iWidth;
+        *piHeight = gs_vpstDriver[ iIndex ]->pstModes[ 0 ].iHeight;
+        return;
+    }
     BOOL bOk = iIndex >= 0 && iIndex < gs_iCount;
     *piWidth = bOk ? gs_vstOutput[ iIndex ].iWidth : 0;
     *piHeight = bOk ? gs_vstOutput[ iIndex ].iHeight : 0;
@@ -545,6 +583,119 @@ void Display_PaintSecondBackground( void )
 }
 
 /**
+ *  펌웨어가 켜 둔 화면의 주소와 크기를 기억하기. 드라이버를 떼면 이리로 돌아온다
+ *
+ *  콜스택 : … → Display_ApplySaved() → SaveFirmware()
+ *  호출하는 곳 : Display_ApplySaved(), Display_AttachDriver(), Display_FindFirmware()
+ */
+static void SaveFirmware( void )
+{
+    const UEFIBOOTINFO* b = GetUEFIBootInfo();
+    // [비트] 비트 0 = 화면 정보가 있다
+    if( gs_stFirmware.bSaved || b == NULL || !( b->dwFlags & UEFI_BOOTFLAG_GOP_VALID ) ) return;
+    gs_stFirmware.qwMemory = b->qwFramebufferBase;
+    gs_stFirmware.qwSecond = b->dwVersion >= 3 ? b->qwSecondBase : 0;
+    gs_stFirmware.dwStride = b->dwPixelsPerScanLine;
+    gs_stFirmware.dwFormat = b->dwPixelFormat;
+    gs_stFirmware.dwBits = b->dwBitsPerPixel;
+    gs_stFirmware.iWidth = ( int ) b->dwHorizontalResolution;
+    gs_stFirmware.iHeight = ( int ) b->dwVerticalResolution;
+    gs_stFirmware.bSaved = TRUE;
+}
+
+int Display_FindFirmware( QWORD qwBase, QWORD qwSize )
+{
+    SaveFirmware();
+    if( !gs_stFirmware.bSaved ) return -1;
+    if( gs_stFirmware.qwMemory >= qwBase && gs_stFirmware.qwMemory < qwBase + qwSize ) return 0;
+    if( gs_stFirmware.qwSecond != 0 && gs_stFirmware.qwSecond >= qwBase && gs_stFirmware.qwSecond < qwBase + qwSize ) return 1;
+    return -1;
+}
+
+/**
+ *  고른 해상도에 맞는 드라이버의 해상도 번호. 없으면 모니터에 맞는 것(0), 드라이버가 없으면 -1
+ *
+ *  입력   : iIndex (int) - 모니터 번호
+ *           w, h (int) - 고른 해상도, 0 = 모니터 그대로
+ */
+static int PickMode( int iIndex, int w, int h )
+{
+    const DISPLAYDRIVER* d = gs_vpstDriver[ iIndex ];
+    if( d == NULL || ( iIndex == 1 && gs_iCount < 2 ) ) return -1;
+    for( int i = 0 ; i < d->iModeCount ; i++ )
+        if( d->pstModes[ i ].iWidth == w && d->pstModes[ i ].iHeight == h ) return i;
+    return 0;
+}
+
+static void ModeSize( int iIndex, int iMode, int* w, int* h )
+{
+    BOOL bFirmware = iMode < 0 && gs_viMode[ iIndex ] >= 0;     // 드라이버를 떼는 중이다
+    *w = iMode >= 0 ? gs_vpstDriver[ iIndex ]->pstModes[ iMode ].iWidth : bFirmware ? gs_stFirmware.iWidth : gs_vstOutput[ iIndex ].iWidth;
+    *h = iMode >= 0 ? gs_vpstDriver[ iIndex ]->pstModes[ iMode ].iHeight : bFirmware ? gs_stFirmware.iHeight : gs_vstOutput[ iIndex ].iHeight;
+}
+
+/**
+ *  모니터의 해상도와 화면 메모리 바꾸기. 창 관리자의 잠금을 잡고 부른다
+ *
+ *  기능   : 1번 모니터는 창 관리자와, 커널 오류 화면이 쓰는 부팅 정보도 함께 바꾼다
+ *  입력   : iIndex (int) - 모니터 번호
+ *           iMode (int) - 드라이버의 해상도 번호, -1 = 펌웨어의 화면
+ *  반환   : BOOL - 바꿨거나 그대로면 TRUE. 실패하면 전의 화면 그대로다
+ *  콜스택 : … → Display_SetLayout() → SwitchOutput() → [DISPLAYDRIVER] dc_display_mode() → 드라이버의 SetMode
+ *  호출하는 함수 : DisplaySplit_MapWriteCombining(), GetUEFIBootInfo()
+ */
+static BOOL SwitchOutput( int iIndex, int iMode )
+{
+    OUTPUT* o = &gs_vstOutput[ iIndex ];
+    const DISPLAYDRIVER* d = gs_vpstDriver[ iIndex ];
+    DISPLAYSURFACE s;
+    int w, h;
+    if( iMode == gs_viMode[ iIndex ] ) return TRUE;
+    ModeSize( iIndex, iMode, &w, &h );
+    if( iMode < 0 )
+    {
+        if( iIndex != 0 || !gs_stFirmware.bSaved ) return FALSE;
+        s.qwMemory = gs_stFirmware.qwMemory;
+        s.dwStride = gs_stFirmware.dwStride;
+        s.dwFormat = gs_stFirmware.dwFormat;
+        s.dwBits = gs_stFirmware.dwBits;
+    }
+    else
+    {
+        if( d == NULL || !d->pfSetMode( d->pvContext, &d->pstModes[ iMode ], &s ) ) return FALSE;
+        if( d->pfFlush == NULL ) DisplaySplit_MapWriteCombining( s.qwMemory, ( QWORD ) s.dwStride * h * ( s.dwBits / 8 ) );
+    }
+    o->qwMemory = s.qwMemory;
+    o->dwStride = s.dwStride;
+    o->dwFormat = s.dwFormat;
+    o->dwBits = s.dwBits;
+    o->iWidth = w;
+    o->iHeight = h;
+    gs_viMode[ iIndex ] = iMode;
+    if( iIndex != 0 ) return TRUE;
+
+    WINDOWMANAGER* wm = GetWindowManager();
+    wm->qwPhysVideoMemoryAddress = s.qwMemory;
+    wm->dwPhysPixelsPerScanLine = s.dwStride;
+    wm->dwPhysPixelFormat = s.dwFormat;
+    wm->dwPhysBitsPerPixel = s.dwBits;
+    wm->iPhysWidth = w;
+    wm->iPhysHeight = h;
+    UEFIBOOTINFO* b = GetUEFIBootInfo();
+    if( b != NULL )
+    {
+        b->qwFramebufferBase = s.qwMemory;
+        b->qwFramebufferSize = ( QWORD ) s.dwStride * h * ( s.dwBits / 8 );
+        b->dwHorizontalResolution = ( DWORD ) w;
+        b->dwVerticalResolution = ( DWORD ) h;
+        b->dwPixelsPerScanLine = s.dwStride;
+        b->dwBitsPerPixel = s.dwBits;
+        b->dwPixelFormat = s.dwFormat;
+    }
+    return TRUE;
+}
+
+/**
  *  배치, 회전, 해상도 바꾸기
  *
  *  기능   : 모니터마다 맡을 부분을 정하고 큰 그림을 새로 만든 뒤, 바탕화면과 작업 표시줄을 다시 놓는다
@@ -572,9 +723,16 @@ BOOL Display_SetLayout( const DISPLAYLAYOUT* pstLayout )
     int iOther = 1 - iMain;
     OUTPUT* a = &gs_vstOutput[ iMain ];
     OUTPUT* b = &gs_vstOutput[ iOther ];
-    int w = l.iWidth ? l.iWidth : a->iWidth, h = l.iHeight ? l.iHeight : a->iHeight;
-    if( w == a->iWidth && h == a->iHeight ) l.iWidth = l.iHeight = 0;
-    else if( w < 640 || w > 2560 || h < 480 || h > 1600 ) return FALSE;
+    // 드라이버가 맡은 모니터는 고른 해상도로 카드를 바꾼다. 카드에 없는 해상도는 그림을 늘리거나 줄인다
+    int iNewMain = PickMode( iMain, l.iWidth, l.iHeight ), iNewOther = PickMode( iOther, 0, 0 );
+    int mw, mh, ow, oh, nw, nh;
+    ModeSize( iMain, iNewMain, &mw, &mh );
+    ModeSize( iOther, iNewOther, &ow, &oh );
+    ModeSize( iMain, PickMode( iMain, 0, 0 ), &nw, &nh );
+    int w = l.iWidth ? l.iWidth : mw, h = l.iHeight ? l.iHeight : mh;
+    BOOL bNative = w == mw && h == mh;
+    if( w == nw && h == nh ) l.iWidth = l.iHeight = 0;
+    if( !bNative && ( w < 640 || w > 2560 || h < 480 || h > 1600 ) ) return FALSE;
     // [비트] 홀수(90도, 270도)면 가로와 세로가 바뀐다
     if( l.viRotation[ iMain ] & 1 ) { int t = w; w = h; h = t; }
 
@@ -590,8 +748,8 @@ BOOL Display_SetLayout( const DISPLAYLAYOUT* pstLayout )
     stAll = stOther = stMain;
     if( bOther && l.iMode == DISPLAY_EXTEND )
     {
-        int bw = ( l.viRotation[ iOther ] & 1 ) ? b->iHeight : b->iWidth;
-        int bh = ( l.viRotation[ iOther ] & 1 ) ? b->iWidth : b->iHeight;
+        int bw = ( l.viRotation[ iOther ] & 1 ) ? oh : ow;
+        int bh = ( l.viRotation[ iOther ] & 1 ) ? ow : oh;
         int x = l.iSide == DISPLAY_RIGHT ? w : l.iSide == DISPLAY_LEFT ? -bw : 0;
         int y = l.iSide == DISPLAY_BELOW ? h : l.iSide == DISPLAY_ABOVE ? -bh : 0;
         SetRectangleData( x, y, x + bw - 1, y + bh - 1, &stOther );
@@ -601,7 +759,8 @@ BOOL Display_SetLayout( const DISPLAYLAYOUT* pstLayout )
         if( stOther.iY2 > stAll.iY2 ) stAll.iY2 = stOther.iY2;
     }
     QWORD qwAcross = GetRectangleWidth( &stAll ), qwDown = GetRectangleHeight( &stAll );
-    BOOL bDirect = iMain == 0 && !bOther && l.viRotation[ 0 ] == 0 && l.iWidth == 0;
+    BOOL bDirect = iMain == 0 && !bOther && l.viRotation[ 0 ] == 0 && bNative &&
+                   ( iNewMain < 0 || gs_vpstDriver[ 0 ]->pfFlush == NULL );
 
     // 두 프로그램이 한꺼번에 바꾸지 않게 한다
     if( __sync_lock_test_and_set( &gs_bChanging, TRUE ) ) return FALSE;
@@ -628,6 +787,17 @@ BOOL Display_SetLayout( const DISPLAYLAYOUT* pstLayout )
     if( pdwPicture != NULL ) memset( pdwPicture, 0, qwAcross * qwDown * sizeof( DWORD ) );
 
     Lock( &wm->stLock );
+    // 그림을 새로 그리기 바로 전에 카드의 해상도를 바꾼다. 하나라도 안 되면 모두 그대로 둔다
+    int iOldOther = gs_viMode[ iOther ];
+    if( !SwitchOutput( iOther, bOther ? iNewOther : iOldOther ) || !SwitchOutput( iMain, iNewMain ) )
+    {
+        SwitchOutput( iOther, iOldOther );
+        Unlock( &wm->stLock );
+        FreeMemory( pbBitmap );
+        FreeMemory( pdwPicture );
+        gs_bChanging = FALSE;
+        return FALSE;
+    }
     BYTE* pbOldBitmap = wm->pbDrawBitmap;
     DWORD* pdwOldPicture = wm->pdwLogicalFB;
     wm->pbDrawBitmap = pbBitmap;
@@ -721,6 +891,62 @@ void Display_Save( void )
     u->iDisplayHeight = gs_stLayout.iHeight;
 }
 
+static void SavedLayout( DISPLAYLAYOUT* l )
+{
+    const USERSETTINGS* u = &g_stUserSettings;
+    DISPLAYLAYOUT stSaved = { u->iDisplayMode, u->iDisplaySide, { u->iDisplayRotate1, u->iDisplayRotate2 }, u->iDisplayMain,
+                              u->iDisplayWidth, u->iDisplayHeight };
+    *l = stSaved;
+}
+
+// 다른 프로그램이 배치를 바꾸고 있으면 끝나기를 기다렸다가 바꾼다
+static BOOL SetLayoutWait( const DISPLAYLAYOUT* l )
+{
+    for( int i = 0 ; i < 100 && gs_bChanging ; i++ ) Sleep( 50 );
+    return Display_SetLayout( l );
+}
+
+/**
+ *  맡은 드라이버로 모니터 켜기
+ *
+ *  입력   : iIndex (int) - 모니터 번호 (gs_vpstDriver에 이미 있다)
+ *  반환   : BOOL - 켰으면 TRUE. 실패하면 전의 화면 그대로다
+ *  콜스택 : … → Display_AttachDriver() → StartDriver() → Display_SetLayout() → SwitchOutput()
+ *  호출하는 곳 : Display_ApplySaved(), Display_AttachDriver()
+ */
+static BOOL StartDriver( int iIndex )
+{
+    WINDOWMANAGER* wm = GetWindowManager();
+    DISPLAYLAYOUT l, stFirst = { DISPLAY_FIRST, gs_stLayout.iSide, { gs_stLayout.viRotation[ 0 ], 0 }, 0, 0, 0 };
+    // 펌웨어가 복사해 두 모니터로 보내던 화면은 새 드라이버의 카드에서는 나눌 수 없다
+    if( gs_iCount > 1 && gs_iKind > DISPLAY_KIND_OWN )
+    {
+        const DISPLAYDRIVER* d = gs_vpstDriver[ iIndex ];
+        gs_vpstDriver[ iIndex ] = NULL;
+        BOOL bOk = SetLayoutWait( &stFirst );
+        gs_vpstDriver[ iIndex ] = d;
+        if( !bOk ) return FALSE;
+        gs_iCount = 1;
+        gs_iKind = 0;
+    }
+    if( iIndex == 1 )
+    {
+        if( gs_iCount > 1 && !SetLayoutWait( &stFirst ) ) return FALSE;
+        Lock( &wm->stLock );
+        gs_iCount = 2;
+        BOOL bOk = SwitchOutput( 1, 0 );
+        gs_iCount = bOk ? 2 : 1;
+        gs_iKind = bOk ? DISPLAY_KIND_OWN : 0;
+        if( bOk ) Blacken( &gs_vstOutput[ 1 ] );
+        Unlock( &wm->stLock );
+        if( !bOk ) return FALSE;
+    }
+    SavedLayout( &l );
+    if( SetLayoutWait( &l ) ) return TRUE;
+    stFirst.viRotation[ 0 ] = 0;
+    return SetLayoutWait( &stFirst ) || iIndex == 1;
+}
+
 /**
  *  저장한 배치 쓰기
  *
@@ -733,10 +959,10 @@ void Display_Save( void )
  */
 void Display_ApplySaved( void )
 {
-    const USERSETTINGS* u = &g_stUserSettings;
     const UEFIBOOTINFO* pstBoot = GetUEFIBootInfo();
     OUTPUT* o = gs_vstOutput;
-    if( gs_iCount == 1 && o->dwBits == 32 )
+    SaveFirmware();
+    if( gs_iCount == 1 && o->dwBits == 32 && gs_vpstDriver[ 0 ] == NULL && gs_vpstDriver[ 1 ] == NULL )
     {
         gs_iKind = DisplaySplit_Find( o->qwMemory, o->dwStride, o->iWidth, o->iHeight );
         if( gs_iKind != 0 )
@@ -754,10 +980,79 @@ void Display_ApplySaved( void )
                     pstBoot && pstBoot->dwVersion >= 3 ? ( int ) pstBoot->dwGopCount : -1,
                     o->iWidth, o->iHeight, o->qwMemory, o[ 1 ].iWidth, o[ 1 ].iHeight, o[ 1 ].qwMemory );
 
-    DISPLAYLAYOUT l = { u->iDisplayMode, u->iDisplaySide, { u->iDisplayRotate1, u->iDisplayRotate2 }, u->iDisplayMain,
-                        u->iDisplayWidth, u->iDisplayHeight };
+    // 창 시스템보다 먼저 시작한 드라이버의 모니터
+    gs_bReady = TRUE;
+    BOOL bDriver = FALSE;
+    for( int i = 0 ; i < DISPLAY_MAX ; i++ )
+        if( gs_vpstDriver[ i ] != NULL )
+        {
+            if( StartDriver( i ) ) bDriver = TRUE;
+            else gs_vpstDriver[ i ] = NULL;
+        }
+    if( bDriver ) return;                       // 저장한 배치도 썼다
+
+    DISPLAYLAYOUT l;
+    SavedLayout( &l );
     if( gs_iCount < 2 && l.viRotation[ 0 ] == 0 && l.iWidth == 0 ) return;
     if( !Display_SetLayout( &l ) ) DebugLog_Write( "DISPLAY", "the saved layout was not used" );
+}
+
+/**
+ *  드라이버 파일이 모니터를 맡게 하기
+ *
+ *  입력   : iIndex (int) - 0 = 지금 보이는 화면을 넘겨받는다, 1 = 새 모니터
+ *           pstDriver (const DISPLAYDRIVER*) - 해상도 목록과 함수. 뗄 때까지 남아 있어야 한다
+ *  반환   : BOOL - 맡았으면 TRUE. 창 시스템이 아직이면 받아 두었다가 Display_ApplySaved()에서 시작한다
+ *  콜스택 : 드라이버(.sys) → dk_JgDisplayRegisterAdapter() → Display_AttachDriver()
+ *  호출하는 함수 : StartDriver()
+ */
+BOOL Display_AttachDriver( int iIndex, const DISPLAYDRIVER* pstDriver )
+{
+    if( iIndex < 0 || iIndex >= DISPLAY_MAX || gs_vpstDriver[ iIndex ] != NULL ) return FALSE;
+    SaveFirmware();
+    gs_vpstDriver[ iIndex ] = pstDriver;
+    if( !gs_bReady ) return TRUE;
+    if( StartDriver( iIndex ) ) return TRUE;
+    gs_vpstDriver[ iIndex ] = NULL;
+    return FALSE;
+}
+
+/**
+ *  드라이버 파일이 맡은 모니터를 떼기. 1번 모니터는 펌웨어의 화면 메모리로 돌아간다
+ *
+ *  기능   : 돌아온 뒤에는 드라이버의 함수를 부르지 않는다. 카드의 해상도는 드라이버가 되돌린다
+ *  입력   : iIndex (int) - 모니터 번호
+ *  콜스택 : 드라이버(.sys) → dk_JgDisplayUnregisterAdapter() → Display_DetachDriver()
+ */
+void Display_DetachDriver( int iIndex )
+{
+    WINDOWMANAGER* wm = GetWindowManager();
+    if( iIndex < 0 || iIndex >= DISPLAY_MAX || gs_vpstDriver[ iIndex ] == NULL ) return;
+    if( gs_viMode[ iIndex ] < 0 ) { gs_vpstDriver[ iIndex ] = NULL; return; }
+
+    DISPLAYLAYOUT l = gs_stLayout;
+    l.iWidth = l.iHeight = 0;
+    if( iIndex == 1 ) { l.iMode = DISPLAY_FIRST; l.iMain = 0; }
+    else gs_vpstDriver[ 0 ] = NULL;             // 다음 배치부터 펌웨어의 화면을 쓴다
+    if( !SetLayoutWait( &l ) )
+    {
+        // 메모리가 모자라다. 적어도 없어진 화면 메모리에 쓰지는 않게 한다
+        Lock( &wm->stLock );
+        SwitchOutput( 0, iIndex == 0 ? -1 : gs_viMode[ 0 ] );
+        gs_vstOutput[ iIndex ].bOn = FALSE;
+        Unlock( &wm->stLock );
+    }
+    if( iIndex == 1 )
+    {
+        Lock( &wm->stLock );
+        gs_iCount = 1;
+        gs_iKind = 0;
+        gs_viMode[ 1 ] = -1;
+        gs_vstOutput[ 1 ].qwMemory = 0;
+        gs_vstOutput[ 1 ].bOn = FALSE;
+        gs_vpstDriver[ 1 ] = NULL;
+        Unlock( &wm->stLock );
+    }
 }
 
 /**

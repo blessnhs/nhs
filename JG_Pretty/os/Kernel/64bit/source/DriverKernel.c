@@ -21,6 +21,7 @@
  */
 
 #include "DriverKernel.h"
+#include "DriverClass.h"
 #include "DriverInf.h"
 #include "AssemblyUtility.h"
 #include "DebugLog.h"
@@ -35,7 +36,6 @@
 #include "WIN32/PELoader.h"
 #include "WIN32/Win32API.h"
 
-#define DK_MAX_IMAGES       16
 #define DK_MAX_THREADS      32
 #define DK_MAX_INTERRUPTS   16
 #define DK_MAX_ADAPTERS     4
@@ -2440,6 +2440,7 @@ void* dk_find_export( const char* module, const char* name )
     else if( Inf_CompareText( module, "jgos.sys" ) == 0 )
         for( unsigned i = 0 ; i < sizeof( gs_jgExports ) / sizeof( gs_jgExports[ 0 ] ) ; i++ )
             if( strcmp( gs_jgExports[ i ].name, name ) == 0 ) return gs_jgExports[ i ].function;
+    if( Inf_CompareText( module, "jgos.sys" ) == 0 ) return DriverClass_Find( name );
     return NULL;
 }
 
@@ -2766,6 +2767,7 @@ void DriverKernel_Release( DRIVER_IMAGE* image )
             DebugLog_Write( "DRIVER", "KEEP %s (no DriverUnload)", image->name );
             return;
         }
+        DriverClass_ReleaseImage( ( QWORD )image->base, ( QWORD )image->base + image->size );
         DriverNtos_ReleaseImage( image );
         DebugLog_Write( "DRIVER", "UNLOAD %s", image->name );
         dk_free_image( image );

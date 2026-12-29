@@ -1,0 +1,39 @@
+; Virtio keyboard or mouse - example of an .inf file: which device the driver is for, and its file
+[Version]
+Signature   = "$Windows NT$"
+Class       = HIDClass
+ClassGUID   = {745a17a0-74d3-11d0-b6fe-00a0c90f57da}
+Provider    = %Provider%
+DriverVer   = 12/29/2026,1.0.0.0
+
+[Manufacturer]
+%Provider% = Models, NTamd64
+
+[Models.NTamd64]
+%Device% = Device_Install, PCI\VEN_1AF4&DEV_1052
+
+[DestinationDirs]
+DefaultDestDir = 12
+
+[SourceDisksFiles]
+virtinput.sys = 1
+
+[Device_Install]
+CopyFiles = Driver_Files
+
+[Driver_Files]
+virtinput.sys
+
+[Device_Install.Services]
+AddService = virtinput, 2, Service_Install
+
+[Service_Install]
+DisplayName   = %Device%
+ServiceType   = 1
+StartType     = 3
+ErrorControl  = 1
+ServiceBinary = %12%\virtinput.sys
+
+[Strings]
+Provider = "JG OS example"
+Device   = "Virtio keyboard or mouse"

@@ -19,6 +19,7 @@
 #include "Synchronization.h"
 #include "Task.h"
 
+#define DK_MAX_IMAGES       16          // 함께 적재할 수 있는 드라이버 파일의 수
 #define DK_TYPE_MUTEX       2           // DISPATCHER_HEADER.Type
 #define DK_TYPE_SEMAPHORE   5
 #define DK_TYPE_THREAD      6

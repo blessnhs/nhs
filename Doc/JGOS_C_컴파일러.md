@@ -9,6 +9,8 @@ winexec D:/a.exe
 
 - `WinMain`이 있으면 창 프로그램이 되고 user32, gdi32가 저절로 연결된다. 다른 것은 `-lws2_32`처럼 적는다.
 - JG OS 전용 함수는 `#include <jgos.h>`: `JG_Notify`, `JG_SetResizable`, `JG_ReadDebugLog`, `JG_WriteDebugLog`.
+- 드라이버(`.sys`)는 `tcc -Wl,-subsystem=native 이름.c -o 이름.sys`. 예제와 설명은 `WinApps/tcc/examples/drivers`.
+- 앱에서 드라이버를 부르는 함수는 `jgos.h`의 `JG_DriverCall`.
 - 글자는 UTF-8. 창에 `TextOutA`로 바로 쓴 UTF-8 한글이 깨지던 것도 커널에서 고쳤다.
 - C++, 리소스(.rc), 공용 컨트롤은 안 된다. 최적화를 거의 하지 않아 clang보다 느린 코드가 나온다.
 - 상수를 바로 주소로 쓸 때(`*(int*)0x7000000000000000`) 32비트를 넘는 부분이 잘리는 것을 보았다. 변수에 넣어 쓰면 된다. 고치지 않았다.

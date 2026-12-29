@@ -33,6 +33,7 @@
 /* Windows 장치 관리자의 문제 코드 */
 #define DRIVER_PROBLEM_NONE         0
 #define DRIVER_PROBLEM_START        10      // 장치를 시작할 수 없다
+#define DRIVER_PROBLEM_DISABLED     22      // 사용자가 껐거나, 컴퓨터를 멈추게 해서 막았다
 #define DRIVER_PROBLEM_NOTINSTALLED 28      // 드라이버가 설치되지 않았다
 #define DRIVER_PROBLEM_ADD          31      // 드라이버가 장치를 받지 않았다
 #define DRIVER_PROBLEM_ENTRY        37      // DriverEntry가 실패했다
@@ -56,6 +57,10 @@ BOOL DriverManager_GetUsbStatus( const usb_device_t* dev, DRIVER_STATUS* out );
 BOOL DriverManager_SetUserMode( const char* hwId, const char* app, const char* desc );
 BOOL DriverManager_InstallInf( const char* path, char* message, int capacity );
 BOOL DriverManager_Rescan( char* message, int capacity );
+#define DRIVER_CONTROL_ENABLE       1       // 막았거나 끈 드라이버를 다시 켠다
+#define DRIVER_CONTROL_DISABLE      2
+#define DRIVER_CONTROL_REMOVE       3       // 멈추고 파일을 지운다
+BOOL DriverManager_Control( int op, const char* infPath, char* message, int capacity );
 const pciDev_t* DriverManager_GetPci( const DEVICE_OBJECT* pdo );       // PCI 장치가 아니면 NULL
 ULONG DriverManager_ConfigSpace( const DEVICE_OBJECT* pdo, ULONG offset, PVOID buffer, ULONG length, BOOL write );
 const char* DriverManager_GetParams( const DEVICE_OBJECT* pdo );        // INF가 정한 장치의 설정. 없으면 NULL

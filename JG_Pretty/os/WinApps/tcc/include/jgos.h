@@ -9,4 +9,6 @@ __declspec(dllimport) int JG_SetResizable(void* window, int min_width, int min_h
 __declspec(dllimport) int JG_ReadDebugLog(char* out, unsigned size, unsigned* length);
 /* A line in the log of the system */
 __declspec(dllimport) void JG_WriteDebugLog(const char* tag, const char* text);
+/* Calls the driver file (.sys) that registered name with JgDeviceRegister(). 0 or more: it worked */
+__declspec(dllimport) int JG_DriverCall(const char* name, unsigned code, const void* in, unsigned in_length, void* out, unsigned out_capacity, unsigned* returned);
 #endif

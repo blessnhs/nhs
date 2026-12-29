@@ -11,6 +11,8 @@
 
 // A keyboard that is not on USB gives its report (8 bytes, boot protocol) here
 void usb_hidKeyboardInput(const uint8_t* report);
+// One key by its HID usage (a driver file has no report)
+void usb_hidKeyEvent(uint8_t usage, bool down);
 
 enum usb_hidDescType    { DESC_HID=0x21,    DESC_REPORT=0x22, DESC_PHYSICAL=0x23, };
 enum usb_hidRequest     { HID_GET_REPORT=1, HID_GET_IDLE=2,   HID_GET_PROTOCOL=3, HID_SET_REPORT=9, HID_SET_IDLE=10, HID_SET_PROTOCOL=11, };

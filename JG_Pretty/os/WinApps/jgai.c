@@ -163,8 +163,15 @@ static void system_make(void)
         "TextOutA takes UTF-8, also Korean, 8 pixels wide for ASCII, 16 for Korean, 16 high. A child window of class BUTTON, EDIT or STATIC works. "
         "A program that is not built well can stop the whole computer, because programs are not separated from the system: check sizes and pointers with care, never write "
         "through a pointer that you did not get from a function, and let every loop end or wait. After writing a program build it, read the messages, run it, and correct it.\n\n"
-        "The system itself (kernel, boot files) cannot be changed from here.\n\nFolders where files may be written: ");
+        "The system itself (kernel, boot files) cannot be changed from here. New hardware is supported by drivers, which are files: a .sys and an .inf.\n\n"
+        "Drivers: before you write one, read README.txt and the example of the same kind in the folder of examples below, and call list_devices for the hardware ID. "
+        "Write the .c and the .inf into one folder, make the .sys with build_app, then call install_driver; no restart is needed. A driver runs with the rights of the kernel: "
+        "a wrong register or address stops the computer. So start with a version that only reads and logs, and add one thing at a time. Use only registers that you know from "
+        "the documentation or from open source drivers of that very device; when you are not sure of them, say so and do not guess. 3D acceleration of modern graphics cards, "
+        "and cards whose firmware is not here, are beyond what can be done this way; say so. Setting the resolution and further monitors of a card can be possible.\n\nFolders where files may be written: ");
     buf_str(&g_system, g_folders);
+    snprintf(t, sizeof(t), "\nExamples of drivers and their README.txt are in %stcc/examples/drivers/.", g_apps);
+    buf_str(&g_system, t);
     snprintf(t, sizeof(t), "\nPrograms of the system are in %s, each in a folder of its own.", g_apps);
     buf_str(&g_system, t);
 }

@@ -18,6 +18,15 @@ DLLIMP int    JG_GetSystemStats(void* out);
 DLLIMP int    JG_ReadDebugLog(char* out, DWORD cap, DWORD* len);
 DLLIMP int    JG_RunCapture(const char* path, const char* args, char* out, DWORD cap, DWORD ms, DWORD* code);
 DLLIMP int    JG_FileOp(int op, const char* from, const char* to);  /* 1: move */
+/* Layout of JG_HW_DEVICE_EX in the kernel (Win32API.c) */
+typedef struct {
+    DWORD busType; WORD vendorId, deviceId, subsysVendor, subsysDevice; BYTE classCode, subclassCode, progIf, revId, bus, slot, func, irq;
+    QWORD bar0; DWORD status, reserved; char hwId[64], compatId[64], kernelDriver[32], devDesc[80], provider[48], driverVer[32], infPath[128], sysName[64];
+    DWORD state, problem, ntStatus, pad; char service[32], matchedId[64], detail[160];
+} HWDEV;
+DLLIMP int    JG_EnumHardwareDevicesEx(void* out, int max, DWORD size);
+DLLIMP int    JG_InstallDriver(const char* inf, char* message, DWORD cap);
+DLLIMP int    JG_DriverControl(int op, const char* inf, char* message, DWORD cap);     /* 1 on, 2 off, 3 remove */
 DLLIMP int    CopyFileA(const char* from, const char* to, int failIfExists);
 DLLIMP int    DeleteFileA(const char* path);
 DLLIMP int    CreateDirectoryA(const char* path, void* sec);
@@ -456,8 +465,11 @@ static const char TOOLS[] = "["
     T("delete_files", "Deletes files. Copies are kept so that the user can take it back.", P_LIST("paths", "Full paths inside of the allowed folders"), "\"paths\"") ","
     T("read_log", "The end of the system log of JG OS (crashes, failed starts, devices).", P_STR("kind", "errors: only failures. all: every line"), "\"kind\"") ","
     T("system_info", "CPU, memory, uptime and drives with their free space.", "", "") ","
-    T("build_app", "Compiles C sources with TinyCC into a program for JG OS. Returns the messages of the compiler. With WinMain it becomes a window program.", P_LIST("sources", "The .c files") "," P_STR("output", "The .exe to make, inside of an allowed folder"), "\"sources\",\"output\"") ","
+    T("build_app", "Compiles C sources with TinyCC into a program (.exe) or a driver (.sys) for JG OS. Returns the messages of the compiler. With WinMain it becomes a window program.", P_LIST("sources", "The .c files") "," P_STR("output", "The .exe or .sys to make, inside of an allowed folder"), "\"sources\",\"output\"") ","
     T("run_app", "Starts a program and returns what it printed and how it ended. There is no keyboard input. A window program stays open.", P_STR("path", "The .exe") "," P_STR("arguments", "Command line, at most 200 bytes") "," P_INT("seconds", "A program without a window is ended after this time; 1 to 60, normally 15"), "\"path\"") ","
+    T("list_devices", "The devices of this computer with hardware ID, PCI place, driver, and what is wrong with those that do not work.", "", "") ","
+    T("install_driver", "Installs a driver: copies the .inf and the files that it names to WinApps/Drivers and starts the driver at once. An older version of it is stopped and replaced. Returns the result, the state of the devices and the new lines of the log.", P_STR("inf", "The .inf; its .sys lies in the same folder"), "\"inf\"") ","
+    T("driver_control", "Turns an installed driver file on or off, or removes it.", P_STR("action", "enable, disable or remove") "," P_STR("inf", "The .inf in WinApps/Drivers, as list_devices shows it"), "\"action\",\"inf\"") ","
     T("find_junk", "Finds files that can be removed: temporary files of programs and what is in the waste baskets. Removes nothing; the user does that in the tab for the disk.", "", "") ","
     T("start_backup", "Starts the backup program with the folders that the user has set there.", "", "") ","
     T("plan_job", "Adds a job that runs at a set time. The user is asked again each time before it runs.", P_STR("time", "HH:MM, 24 hours") "," P_STR("days", "Seven digits 0 or 1 from Sunday to Saturday, 1111111 is every day") "," P_STR("kind", "backup, clean, log (look for errors) or ask") "," P_STR("text", "For ask: what the AI is asked then"), "\"time\",\"days\",\"kind\"")
@@ -666,8 +678,9 @@ static void t_build(JV in, BUF* out, int* ok)
     DWORD code = 0;
     int n = 0;
     if (!path_of(in, "output", 1, exe, out)) return;
-    if (!ends_with(exe, ".exe")) { buf_str(out, "output은 .exe여야 합니다."); return; }
-    buf_str(&d, "C 소스로 프로그램을 만듭니다.\n\n소스:\n");
+    int driver = ends_with(exe, ".sys");
+    if (!driver && !ends_with(exe, ".exe")) { buf_str(out, "output은 .exe나 .sys여야 합니다."); return; }
+    buf_str(&d, driver ? "C 소스로 드라이버 파일을 만듭니다.\n\n소스:\n" : "C 소스로 프로그램을 만듭니다.\n\n소스:\n");
     for (; (v = js_at(src, n, 0)).n; ++n)
     {
         BUF s = {0, 0, 0, 0};
@@ -678,13 +691,13 @@ static void t_build(JV in, BUF* out, int* ok)
         buf_str(&d, "  "); buf_str(&d, p); buf_ch(&d, '\n');
         buf_ch(&list, '"'); buf_str(&list, p); buf_str(&list, "\"\n");
     }
-    buf_str(&d, "\n만들 파일:\n  "); buf_str(&d, exe); buf_str(&d, "\n\n만들기만 하고 실행하지는 않습니다.");
-    buf_str(&list, "-o\n\""); buf_str(&list, exe); buf_str(&list, "\"\n-Wall\n");
+    buf_str(&d, "\n만들 파일:\n  "); buf_str(&d, exe); buf_str(&d, driver ? "\n\n만들기만 하고 설치하지는 않습니다." : "\n\n만들기만 하고 실행하지는 않습니다.");
+    buf_str(&list, "-o\n\""); buf_str(&list, exe); buf_str(&list, driver ? "\"\n-Wall\n-Wl,-subsystem=native\n" : "\"\n-Wall\n");
     snprintf(q, sizeof(q), "%stcc/tcc.exe", g_apps);
     snprintf(p, sizeof(p), "%sbuild.txt", g_home);
     if (!n) buf_str(out, "sources가 비어 있습니다.");
     else if (GetFileAttributesA(q) == NOT_FOUND) buf_str(out, "컴파일러(WinApps/tcc)가 이 디스크에 없습니다.");
-    else if (allowed("프로그램 만들기", exe, &d, out))
+    else if (allowed(driver ? "드라이버 만들기" : "프로그램 만들기", exe, &d, out))
     {
         char* said = (char*)malloc(65536);
         make_folders(exe);
@@ -722,6 +735,127 @@ static void t_run(JV in, BUF* out, int* ok)
     {
         char* said = (char*)malloc(65536);
         if (said) { int r = JG_RunCapture(p, arg, said, 65536, (DWORD)sec * 1000, &code); run_result(r, code, said, out); *ok = r == 1 || r == 2; free(said); }
+    }
+    buf_free(&d);
+}
+
+/* ----------------------------------------------------------------- drivers */
+#define DEV_MAX 128
+
+/* file: only the devices of this .inf */
+static int devices_text(BUF* b, const char* file)
+{
+    static const char* const state[] = { "드라이버 없음", "커널의 드라이버로 동작", "드라이버 파일로 동작", "프로그램이 사용", "드라이버가 필요 없음", "문제 있음", "시작을 기다림" };
+    HWDEV* v = (HWDEV*)malloc(DEV_MAX * sizeof(HWDEV));
+    char t[1000];
+    int n = v ? JG_EnumHardwareDevicesEx(v, DEV_MAX, sizeof(HWDEV)) : 0, count = 0;
+    for (int i = 0; i < n; ++i)
+    {
+        HWDEV* d = &v[i];
+        if (file && !same_ci(base_name(d->infPath), base_name(file))) continue;
+        ++count;
+        snprintf(t, sizeof(t), "%s\n  %s, class %02X.%02X.%02X, %s", d->hwId, d->devDesc, d->classCode, d->subclassCode, d->progIf, d->state < 7 ? state[d->state] : "?");
+        buf_str(b, t);
+        if (d->busType == 1) { snprintf(t, sizeof(t), ", PCI %d:%d.%d", d->bus, d->slot, d->func); buf_str(b, t); }
+        if (d->kernelDriver[0]) { snprintf(t, sizeof(t), ", 커널 %s", d->kernelDriver); buf_str(b, t); }
+        if (d->infPath[0]) { snprintf(t, sizeof(t), "\n  %s (%s)", d->infPath, d->sysName); buf_str(b, t); }
+        if (d->problem) { snprintf(t, sizeof(t), "\n  Code %d, status %08X, %s", (int)d->problem, d->ntStatus, d->detail); buf_str(b, t); }
+        buf_ch(b, '\n');
+    }
+    if (v) free(v);
+    return count;
+}
+
+/* The number of a line of the log: "[#00015 T:..." */
+static int log_number(const char* s) { return s[0] == '[' && s[1] == '#' ? num_of(s + 2) : -1; }
+
+/* What drivers wrote to the log after line from. b 0: only tells the number of the last line */
+static int log_drivers(int from, BUF* b)
+{
+    char* s = (char*)malloc(LOG_CAP + 1);
+    DWORD n = 0;
+    int last = from;
+    if (!s) return from;
+    if (!JG_ReadDebugLog(s, LOG_CAP, &n)) n = 0;
+    if (n > LOG_CAP) n = LOG_CAP;
+    s[n] = 0;
+    for (char *p = s, *e; p < s + n; p = e + 1)
+    {
+        e = p;
+        while (e < s + n && *e != '\n') ++e;
+        int k = log_number(p), len = (int)(e - p);
+        if (k <= from) continue;
+        last = k;
+        while (len && (p[len - 1] == '\r' || !p[len - 1])) --len;
+        if (b && (has(p, e, "[DRIVER]") || has(p, e, "[CRASH]") || has(p, e, "MISSING"))) { buf_add(b, p, len); buf_ch(b, '\n'); }
+    }
+    free(s);
+    return last;
+}
+
+static void t_devices(BUF* out, int* ok)
+{
+    BUF d = {0, 0, 0, 0}, s = {0, 0, 0, 0};
+    devices_text(&s, 0);
+    buf_str(&d, "이 컴퓨터의 장치 목록을 AI 서버로 보냅니다.\n\n");
+    if (s.n) buf_add(&d, s.p, s.n);
+    if (allowed("장치 목록 보내기", "", &d, out)) { buf_str(out, s.n ? s.p : "(없음)"); *ok = 1; }
+    buf_free(&d); buf_free(&s);
+}
+
+/* What the installation or the change of a driver has led to */
+static void driver_result(const char* inf, const char* message, int from, BUF* out)
+{
+    buf_str(out, message); buf_ch(out, '\n');
+    Sleep(1500);                                        /* the threads of the driver write their lines */
+    if (!devices_text(out, inf)) buf_str(out, "(이 드라이버를 쓰는 장치가 없습니다)\n");
+    buf_str(out, "\n시스템 기록:\n");
+    log_drivers(from, out);
+}
+
+static void t_install(JV in, BUF* out, int* ok)
+{
+    char p[PATH_CAP], message[256] = "";
+    BUF d = {0, 0, 0, 0};
+    DWORD n = 0;
+    if (!path_of(in, "inf", 0, p, out)) return;
+    if (!ends_with(p, ".inf")) { buf_str(out, "inf는 .inf 파일이어야 합니다."); return; }
+    char* s = (char*)file_load(p, 1024 * 1024, &n);
+    if (!s) { buf_str(out, ".inf 파일을 읽을 수 없습니다."); return; }
+    buf_str(&d, "드라이버를 설치하고 바로 시작합니다.\n\n"); buf_str(&d, p);
+    buf_str(&d, "\n\n주의: 드라이버는 커널과 같은 권한으로 장치를 직접 다룹니다. 잘못 만든 드라이버는 화면이 꺼지거나 컴퓨터가 멈출 수 있습니다. 하던 작업을 저장한 뒤 승인하세요.\n"
+                "멈추면 전원 버튼을 길게 눌러 껐다가 켜세요. 시작하다가 컴퓨터를 멈춘 드라이버는 다음 부팅부터 쓰지 않습니다.\n"
+                "결과와 드라이버가 남긴 기록은 AI 서버로 갑니다.\n\n--- .inf의 내용 ---\n");
+    for (DWORD i = 0; i < n; ++i) if (s[i] && s[i] != '\r') buf_ch(&d, s[i]);
+    free(s);
+    if (allowed("드라이버 설치", p, &d, out))
+    {
+        int from = log_drivers(-1, 0);
+        *ok = JG_InstallDriver(p, message, sizeof(message));
+        message[sizeof(message) - 1] = 0;
+        driver_result(p, message, from, out);
+    }
+    buf_free(&d);
+}
+
+static void t_driver(JV in, BUF* out, int* ok)
+{
+    static const char* const action[] = { "enable", "disable", "remove" }, *const title[] = { "드라이버 켜기", "드라이버 끄기", "드라이버 지우기" };
+    char p[PATH_CAP], message[256] = "";
+    BUF d = {0, 0, 0, 0};
+    int op = 0;
+    if (!path_of(in, "inf", 0, p, out)) return;
+    while (op < 3 && !js_is(in, "action", action[op])) ++op;
+    if (op == 3) { buf_str(out, "action은 enable, disable, remove 가운데 하나입니다."); return; }
+    buf_str(&d, op == 0 ? "꺼 둔 드라이버를 다시 씁니다.\n\n" : op == 1 ? "드라이버를 멈추고, 켤 때까지 쓰지 않습니다. 파일은 남습니다.\n\n" : "드라이버를 멈추고 WinApps/Drivers에서 파일을 지웁니다. 되돌리기로는 돌아오지 않습니다.\n\n");
+    buf_str(&d, p);
+    if (op) buf_str(&d, "\n\n그 장치는 커널에 드라이버가 있으면 그것으로 돌아가고, 없으면 동작하지 않습니다.");
+    if (allowed(title[op], p, &d, out))
+    {
+        int from = log_drivers(-1, 0);
+        *ok = JG_DriverControl(op + 1, p, message, sizeof(message));
+        message[sizeof(message) - 1] = 0;
+        driver_result(p, message, from, out);
     }
     buf_free(&d);
 }
@@ -792,6 +926,9 @@ static int tool_run(const char* name, JV in, BUF* out)
     else if (!strcmp(name, "system_info")) t_system(out, &ok);
     else if (!strcmp(name, "build_app")) t_build(in, out, &ok);
     else if (!strcmp(name, "run_app")) t_run(in, out, &ok);
+    else if (!strcmp(name, "list_devices")) t_devices(out, &ok);
+    else if (!strcmp(name, "install_driver")) t_install(in, out, &ok);
+    else if (!strcmp(name, "driver_control")) t_driver(in, out, &ok);
     else if (!strcmp(name, "find_junk")) t_junk(out, &ok);
     else if (!strcmp(name, "start_backup")) t_backup(out, &ok);
     else if (!strcmp(name, "plan_job")) t_plan(in, out, &ok);

@@ -446,6 +446,23 @@ static void parseFlag(uint8_t flag, uint8_t bit, KEY_t key)
     }
 }
 
+/**
+ *  키 하나를 HID 번호로 누르거나 떼기
+ *
+ *  입력   : usage (uint8_t) - HID 키 번호 (0xE0~0xE7은 Ctrl, Shift, Alt, Windows)
+ *           down (bool) - 눌렸는가
+ *  콜스택 : 드라이버(.sys) → dk_JgInputKey() → usb_hidKeyEvent() → keyboard_keyPressedEvent()
+ */
+void usb_hidKeyEvent(uint8_t usage, bool down)
+{
+    static const KEY_t modifiers[8] = { USB_KEY_LCTRL, USB_KEY_LSHIFT, USB_KEY_LALT, USB_KEY_LGUI,
+                                         USB_KEY_RCTRL, USB_KEY_RSHIFT, USB_KEY_ALTGR, USB_KEY_RGUI };
+    if (usage >= 0xE0 && usage <= 0xE7)
+        parseFlag(down ? 1 : 0, 0, modifiers[usage - 0xE0]);
+    else if (usage < sizeof(usageIdToKey) / sizeof(usageIdToKey[0]) && usageIdToKey[usage])
+        keyboard_keyPressedEvent(usageIdToKey[usage], down);
+}
+
 
 
 /**

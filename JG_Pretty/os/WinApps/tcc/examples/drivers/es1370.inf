@@ -1,0 +1,39 @@
+; Ensoniq AudioPCI sound card - example of an .inf file: which device the driver is for, and its file
+[Version]
+Signature   = "$Windows NT$"
+Class       = Media
+ClassGUID   = {4d36e96c-e325-11ce-bfc1-08002be10318}
+Provider    = %Provider%
+DriverVer   = 12/29/2026,1.0.0.0
+
+[Manufacturer]
+%Provider% = Models, NTamd64
+
+[Models.NTamd64]
+%Device% = Device_Install, PCI\VEN_1274&DEV_5000
+
+[DestinationDirs]
+DefaultDestDir = 12
+
+[SourceDisksFiles]
+es1370.sys = 1
+
+[Device_Install]
+CopyFiles = Driver_Files
+
+[Driver_Files]
+es1370.sys
+
+[Device_Install.Services]
+AddService = es1370, 2, Service_Install
+
+[Service_Install]
+DisplayName   = %Device%
+ServiceType   = 1
+StartType     = 3
+ErrorControl  = 1
+ServiceBinary = %12%\es1370.sys
+
+[Strings]
+Provider = "JG OS example"
+Device   = "Ensoniq AudioPCI sound card"

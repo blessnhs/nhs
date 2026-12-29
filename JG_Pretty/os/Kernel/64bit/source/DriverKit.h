@@ -375,6 +375,64 @@ typedef struct
     BOOLEAN     ( NTAPI *Send )( PVOID context, const void* frame, ULONG length );
 } JG_WLAN_ADAPTER;
 
+/* ---------------------------------------------------------------------------
+ * 화면, 소리, 입력, 디스크, 그 밖의 장치 (DriverClass.c)
+ *
+ * 드라이버는 구조체를 채워 등록하고, 커널은 그 안의 함수를 부른다. Size에는 sizeof( 구조체 )를 넣는다:
+ * 나중에 커널이 구조체의 끝에 항목을 더해도 전에 만든 드라이버가 그대로 동작한다.
+ * 등록을 지우는 함수가 돌아온 뒤에는 커널이 드라이버의 함수를 부르지 않는다.
+ * 모두 스레드(PASSIVE_LEVEL)에서 부른다. "인터럽트에서도"라고 적은 것만 DPC와 인터럽트 처리 함수에서 불러도 된다
+ * --------------------------------------------------------------------------- */
+#define JG_FORMAT_BGRX                      1   /* 32비트 0x00RRGGBB */
+#define JG_FORMAT_RGBX                      0   /* 32비트 0x00BBGGRR */
+#define JG_FORMAT_RGB565                    3   /* 16비트 */
+#define JG_DISPLAY_PRIMARY                  1   /* 펌웨어가 켜 둔 화면을 이 카드가 대신한다 (보통은 BAR를 보고 커널이 안다) */
+#define JG_DISPLAY_MAX_MODES                32
+
+typedef struct { ULONG Width, Height; } JG_DISPLAY_MODE;
+typedef struct { PHYSICAL_ADDRESS Memory; ULONG PixelsPerLine, Format; } JG_DISPLAY_SURFACE;
+
+typedef struct
+{
+    ULONG       Size;
+    ULONG       Flags;                          /* JG_DISPLAY_... */
+    const char* Name;
+    PVOID       Context;
+    DEVICE_OBJECT* Pdo;                         /* AddDevice가 받은 장치 */
+    ULONG       ModeCount;
+    const JG_DISPLAY_MODE* Modes;               /* 첫 번째가 모니터에 가장 맞는 해상도 */
+    /* 해상도를 바꾸고 화면 메모리를 알려 준다. 실패하면 전의 해상도를 그대로 두어야 한다 */
+    NTSTATUS    ( NTAPI *SetMode )( PVOID context, const JG_DISPLAY_MODE* mode, JG_DISPLAY_SURFACE* surface );
+    /* 화면 메모리에 쓰기만 하면 보이는 카드는 NULL. 아니면 바뀐 곳을 카드로 보낸다 */
+    void        ( NTAPI *Flush )( PVOID context, ULONG x, ULONG y, ULONG width, ULONG height );
+} JG_DISPLAY_ADAPTER;
+
+typedef struct
+{
+    ULONG       Size;
+    ULONG       Rate;                           /* 1초의 프레임 수 8000~96000. 0이면 48000 */
+    const char* Name;
+    PVOID       Context;
+} JG_AUDIO_ADAPTER;
+
+typedef struct
+{
+    ULONG       Size;
+    ULONG       SectorSize;                     /* 512만 된다 */
+    ULONGLONG   SectorCount;
+    const char* Name;
+    PVOID       Context;
+    /* 끝날 때까지 기다렸다가 돌아온다. 한 번에 하나씩만 부른다 */
+    NTSTATUS    ( NTAPI *Read )( PVOID context, ULONGLONG sector, ULONG count, PVOID buffer );
+    NTSTATUS    ( NTAPI *Write )( PVOID context, ULONGLONG sector, ULONG count, const void* buffer );  /* NULL: 읽기 전용 */
+} JG_DISK;
+
+/* 프로그램의 JG_DriverCall()이 이 함수를 부른다. *returned에는 out에 쓴 바이트 수를 넣는다 */
+typedef NTSTATUS (NTAPI *PJG_DEVICE_CALL)(PVOID context, ULONG code, const void* in, ULONG inLength,
+                                          PVOID out, ULONG outLength, ULONG* returned);
+/* USB 인터럽트 통로로 온 데이터. 오래 기다리면 모든 USB 입력이 늦어진다 */
+typedef void (NTAPI *PJG_USB_REPORT)(PVOID context, const void* data, ULONG length);
+
 #ifdef _WIN32
 /* ntoskrnl.exe / hal.dll */
 DK_IMPORT PVOID     ExAllocatePoolWithTag(ULONG type, SIZE_T size, ULONG tag);
@@ -497,6 +555,28 @@ DK_IMPORT NTSTATUS  JgUsbGetEndpoint(DEVICE_OBJECT* pdo, ULONG index, JG_USB_END
 DK_IMPORT NTSTATUS  JgUsbControl(DEVICE_OBJECT* pdo, UCHAR requestType, UCHAR request, USHORT value, USHORT index,
                                  PVOID buffer, USHORT length);
 DK_IMPORT NTSTATUS  JgUsbBulk(DEVICE_OBJECT* pdo, UCHAR endpoint, PVOID buffer, ULONG length, ULONG timeoutMs, ULONG* transferred);
+/* 스레드에서 부른다. 보고가 올 때마다 report를 부른다. 끝내면 JgUsbStopInterrupt()를 꼭 부른다 */
+DK_IMPORT PVOID     JgUsbStartInterrupt(DEVICE_OBJECT* pdo, UCHAR endpoint, ULONG length, PJG_USB_REPORT report, PVOID context);
+DK_IMPORT void      JgUsbStopInterrupt(PVOID transfer);
+
+DK_IMPORT PVOID     JgDisplayRegisterAdapter(const JG_DISPLAY_ADAPTER* adapter);
+DK_IMPORT void      JgDisplayUnregisterAdapter(PVOID display);
+DK_IMPORT PVOID     JgAudioRegisterAdapter(const JG_AUDIO_ADAPTER* adapter);
+DK_IMPORT void      JgAudioUnregisterAdapter(PVOID audio);
+/* 다음에 낼 소리(16비트 스테레오)를 frames개 받는다. 소리가 없으면 0으로 채우고 0을 돌려준다. 인터럽트에서도 */
+DK_IMPORT ULONG     JgAudioRead(PVOID audio, PVOID buffer, ULONG frames);
+DK_IMPORT PVOID     JgDiskRegister(const JG_DISK* disk);
+DK_IMPORT void      JgDiskUnregister(PVOID disk);
+/* usage: USB HID 키보드의 키 번호 (0x04 = A, 0x28 = Enter, 0xE1 = 왼쪽 Shift). 인터럽트에서도 */
+DK_IMPORT void      JgInputKey(UCHAR usage, BOOLEAN down);
+/* buttons: 비트 0 왼쪽, 비트 1 오른쪽, 비트 2 가운데. wheel: 위로 굴리면 양수. 인터럽트에서도 */
+DK_IMPORT void      JgInputMouse(LONG dx, LONG dy, ULONG buttons, LONG wheel);
+DK_IMPORT void      JgInputPointer(ULONG x, ULONG y, ULONG buttons, LONG wheel);   /* 화면 전체가 0~32767 */
+/* PCI 설정 공간. 읽거나 쓴 바이트 수를 돌려준다 */
+DK_IMPORT ULONG     JgPciReadConfig(DEVICE_OBJECT* pdo, ULONG offset, PVOID buffer, ULONG length);
+DK_IMPORT ULONG     JgPciWriteConfig(DEVICE_OBJECT* pdo, ULONG offset, const void* buffer, ULONG length);
+DK_IMPORT PVOID     JgDeviceRegister(const char* name, PJG_DEVICE_CALL call, PVOID context);
+DK_IMPORT void      JgDeviceUnregister(PVOID device);
 #endif /* _WIN32 */
 
 #endif /*__DRIVERKIT_H__*/

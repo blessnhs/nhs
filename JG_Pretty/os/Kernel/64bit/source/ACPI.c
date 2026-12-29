@@ -18,6 +18,7 @@
 #include "UEFIBootInfo.h"
 #include "Utility.h"
 #include "Console.h"
+#include "DriverGuard.h"
 #include "DebugLog.h"
 
 static ACPIINFO gs_stACPIInfo = { 0, };
@@ -615,6 +616,7 @@ const void* ACPI_GetTable( const char* pcSignature, int iIndex )
  */
 void ACPI_Shutdown( void )
 {
+    DriverGuard_Shutdown();
     DebugLog_Flush();
     __asm__ volatile ( "cli" );
 
@@ -740,6 +742,7 @@ void ACPI_Shutdown( void )
  */
 void ACPI_Reboot( void )
 {
+    DriverGuard_Shutdown();
     DebugLog_Flush();
     __asm__ volatile ( "cli" );
 

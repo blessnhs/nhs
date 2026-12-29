@@ -9,6 +9,7 @@
  *  이 파일을 쓰는 곳 : SettingsApp.c, WIN32/Win32DirectX.c, Panel.c, WIN32/Win32API.c, UserSettings.c, Bluetooth.c, Notify.c, AUDIO/ac97.c, WIN32/Win32GUI.c, WIN32/WoW64Com.c 외 4곳
  */
 #include "hda.h"
+#include "driver_audio.h"
 #include "../DynamicMemory.h"
 #include "../Synchronization.h"
 #include "../Utility.h"
@@ -142,6 +143,8 @@ static int hda_volume_gain256(void)
     // [비트] 두 값의 평균
     return (lin + quad) >> 1;
 }
+
+int HDA_GetGain256(void) { return hda_volume_gain256(); }
 
 /**
  *  모든 고리를 조용하게 만들기. 쓰는 위치는 그대로 둔다 (gs_hdaMutex를 잡고 부른다)
@@ -1086,7 +1089,7 @@ BOOL HDA_InstallDevice(pciDev_t* pciDev)
  */
 BOOL HDA_IsAvailable(void)
 {
-    return gs_hdaReady;
+    return gs_hdaReady || DriverAudio_IsAvailable();
 }
 
 /**
@@ -1100,7 +1103,7 @@ BOOL HDA_IsAvailable(void)
  */
 const char* HDA_GetCodecInfo(void)
 {
-    return gs_hdaInfo;
+    return DriverAudio_IsAvailable() ? DriverAudio_GetName() : gs_hdaInfo;
 }
 
 /**
@@ -1114,7 +1117,7 @@ const char* HDA_GetCodecInfo(void)
  */
 DWORD HDA_GetFramesPlayed(void)
 {
-    return gs_hdaFramesPlayed;
+    return DriverAudio_IsAvailable() ? DriverAudio_GetFrames() : gs_hdaFramesPlayed;
 }
 
 /**
@@ -1227,6 +1230,7 @@ static void hda_mix(QWORD at, DWORD countBytes)
  */
 void HDA_Stop(const void* owner)
 {
+    DriverAudio_Stop(owner);
     if (!gs_hdaReady || !gs_hdaRing) return;
     Lock(&gs_hdaMutex);
     hda_advance();
@@ -1314,6 +1318,8 @@ static HDA_SOURCE* hda_source(const void* owner)
  */
 BOOL HDA_PlayPCM(const void* owner, const void* pcmData, DWORD byteLen, DWORD sampleRate, WORD channels, WORD bitsPerSample)
 {
+    // 드라이버 파일로 동작하는 사운드 카드가 먼저다
+    if (DriverAudio_IsAvailable()) return DriverAudio_Play(owner, pcmData, byteLen, sampleRate, channels, bitsPerSample);
     if (!gs_hdaReady || !gs_hdaRing || !pcmData || byteLen == 0)
         return FALSE;
     if (sampleRate == 0) sampleRate = 48000;
@@ -1443,7 +1449,7 @@ BOOL HDA_PlayPCM(const void* owner, const void* pcmData, DWORD byteLen, DWORD sa
  */
 void HDA_PlayTone(DWORD freqHz, DWORD durationMs)
 {
-    if (!gs_hdaReady) return;
+    if (!HDA_IsAvailable()) return;
     if (freqHz < 50) freqHz = 440;
     if (durationMs < 20) durationMs = 100;
     if (durationMs > 250) durationMs = 250;

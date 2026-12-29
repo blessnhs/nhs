@@ -104,6 +104,7 @@ void  VFS_RescanAll(void);
 struct disk;
 void  VFS_AttachUSBDisk(struct disk* disk);
 void  VFS_DetachUSBDisk(struct disk* disk);
+void  VFS_DetachDriverDisk(const void* disk);
 BOOL  VFS_EjectUSB(char drive);
 BOOL  VFS_IsInitialized(void);
 DWORD VFS_GetGeneration(void);
