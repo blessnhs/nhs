@@ -33,6 +33,8 @@ public static class NetProcess
     public static event Action<MY_GRADE_RES>? MyGradeReceived;
     public static event Action<GAME_RESULT_NTY>? GameResultReceived;
     public static event Action<ROOM_PASS_THROUGH_RES>? RoomMessageReceived;
+    public static event Action<CHANNEL_USER_LIST_RES>? ChannelUserListReceived;
+    public static event Action<CHANNEL_USER_SEARCH_RES>? ChannelUserSearchReceived;
     public static event Action? LoginCompleted;
 
     internal static void NotifyNoticeReceived(string notice) => NoticeReceived?.Invoke(notice);
@@ -49,6 +51,8 @@ public static class NetProcess
     internal static void NotifyBadukFinish(BADUK_FINISH_NTY nty) => BadukFinishReceived?.Invoke(nty);
     internal static void NotifyMyGrade(MY_GRADE_RES res) => MyGradeReceived?.Invoke(res);
     internal static void NotifyGameResult(GAME_RESULT_NTY res) => GameResultReceived?.Invoke(res);
+    internal static void NotifyChannelUserList(CHANNEL_USER_LIST_RES res) => ChannelUserListReceived?.Invoke(res);
+    internal static void NotifyChannelUserSearch(CHANNEL_USER_SEARCH_RES res) => ChannelUserSearchReceived?.Invoke(res);
 
     public static void ResetReconnectBackoff()
     {
@@ -274,8 +278,15 @@ public static class NetProcess
         return Packet.Send(new VERSION_REQ());
     }
 
+    // HUB 채널(게임) 지정. LOGIN_REQ / RECONNECT_REQ 바로 앞에 보내며 응답은 기다리지 않는다.
+    private static bool SendChannelEnter() =>
+        Packet.Send(new CHANNEL_ENTER_REQ { VarChannelId = (int)CHANNEL_ID.ChannelOmok });
+
     public static bool SendLogin(string uid, string token)
     {
+        if (!SendChannelEnter())
+            return false;
+
         var ext = DependencyService.Get<IMethodExt>();
         return Packet.Send(new LOGIN_REQ
         {
@@ -289,6 +300,9 @@ public static class NetProcess
 
     public static bool SendReconnect(string machineId, string machineName, string token, long index, string email, string name)
     {
+        if (!SendChannelEnter())
+            return false;
+
         return Packet.Send(new RECONNECT_REQ
         {
             VarMachineId = machineId ?? "",
@@ -304,6 +318,12 @@ public static class NetProcess
     public static void SendMailList() => Packet.Send(new MAIL_LIST_REQ());
     public static void SendNoticeReq() => Packet.Send(new NOTICE_REQ());
     public static void SendReqRoomList() => Packet.Send(new ROOM_LIST_REQ());
+
+    // 오목 채널의 접속 유저 목록 / 이름 검색 (한 번에 최대 50명)
+    public static void SendChannelUserList(int offset = 0) =>
+        Packet.Send(new CHANNEL_USER_LIST_REQ { VarOffset = offset });
+    public static void SendChannelUserSearch(string keyword) =>
+        Packet.Send(new CHANNEL_USER_SEARCH_REQ { VarKeyword = keyword ?? "" });
 
     public static void RequestBadukSpectatorBoard(int roomId) =>
         Packet.Send(new ROOM_LIST_REQ { WatchBadukRoom = roomId });

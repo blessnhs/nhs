@@ -848,6 +848,12 @@ namespace CCA
             return DeviceInfo.Platform == DevicePlatform.Android ? DirectServer.Port : 0;
         }
 
+        // HUB 채널(앱) 지정. LOGIN_REQ / RECONNECT_REQ 바로 앞에 보내며 응답은 기다리지 않는다.
+        static bool SendChannelEnter()
+        {
+            return Packet.Send(new CHANNEL_ENTER_REQ { VarChannelId = (int)CHANNEL_ID.ChannelCca });
+        }
+
         static public void SendLogin(string uid,string token)
         {
             if (client == null || client.socket == null || client.socket.Connected == false)
@@ -860,6 +866,9 @@ namespace CCA
 
             var machineid = DependencyService.Get<MethodExt>().MachineId();
             string Model = DeviceInfo.Model;
+
+            if (!SendChannelEnter())
+                return;
 
             var data = new LOGIN_REQ
             {
@@ -1234,6 +1243,9 @@ namespace CCA
             // var bytearray = System.Text.Encoding.GetEncoding(949).GetBytes(msg);
 
             // var bytearray = System.Text.Encoding.UTF8.GetBytes(msg);
+
+            if (!SendChannelEnter())
+                return;
 
             RECONNECT_REQ message = new RECONNECT_REQ
             {

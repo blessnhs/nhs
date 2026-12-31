@@ -366,7 +366,7 @@ public:
 	 * @param user_name 방을 생성하는 사용자 이름.
 	 * @return 생성된 방의 고유 ID. 생성 실패 또는 예외 발생 시 -1을 반환합니다.
 	 */
-	int CreateRoom(const std::string& room_name, INT64 user_id, const std::string& user_name);
+	int CreateRoom(const std::string& room_name, INT64 user_id, const std::string& user_name, int channel);
 
 	/**
 	 * @brief ROOMS 존재 여부를 확인한 뒤 ROOM_USERS 컬렉션에 사용자의 방 입장 정보를 기록합니다.
@@ -421,7 +421,7 @@ public:
 	 * @return (방 ID, 방 이름, 비밀번호) 튜플 목록. 예외 발생 시 빈 목록을 반환합니다.
 	 * @note 현재 구현에서는 count 제한을 적용하지 않고 ROOMS 컬렉션의 모든 문서를 조회합니다.
 	 */
-	std::list<tuple<int, string, string>> LoadRooms(int count = 100);
+	std::list<tuple<int, string, string, int>> LoadRooms(int count = 100);
 
 #pragma region OMOK_FEATURE
 	struct RankRecord

@@ -68,6 +68,16 @@ public static partial class Packet
             MainThread.BeginInvokeOnMainThread(() => Network.NetProcess.NotifyBadukFinish(nty));
         });
 
+        On<CHANNEL_USER_LIST_RES>(res =>
+        {
+            MainThread.BeginInvokeOnMainThread(() => Network.NetProcess.NotifyChannelUserList(res));
+        });
+
+        On<CHANNEL_USER_SEARCH_RES>(res =>
+        {
+            MainThread.BeginInvokeOnMainThread(() => Network.NetProcess.NotifyChannelUserSearch(res));
+        });
+
         On<MY_GRADE_RES>(res =>
         {
             MainThread.BeginInvokeOnMainThread(() => Network.NetProcess.NotifyMyGrade(res));

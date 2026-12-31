@@ -109,9 +109,9 @@ std::list<tuple<INT64, string, string>> CDBProcessCer::RegCameraList(int64_t IND
 }
 
 
-int CDBProcessCer::CreateRoom(string room_name, INT64 user_id, string user_name)
+int CDBProcessCer::CreateRoom(string room_name, INT64 user_id, string user_name, int channel)
 {
-	return m_DB->CreateRoom(room_name,user_id, user_name);
+	return m_DB->CreateRoom(room_name,user_id, user_name, channel);
 }
 
 int CDBProcessCer::EnterRoom(int room_id, INT64 user_id, string user_name)
@@ -134,7 +134,7 @@ std::list<RoomChatRecord> CDBProcessCer::LoadRoomMessage(int room_id, int count)
 	return m_DB->LoadRoomMessage(room_id, count);
 }
 
-std::list<tuple<int, string, string>> CDBProcessCer::LoadRooms(int count)
+std::list<tuple<int, string, string, int>> CDBProcessCer::LoadRooms(int count)
 {
 	return m_DB->LoadRooms(count);
 }

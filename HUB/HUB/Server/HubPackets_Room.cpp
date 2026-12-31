@@ -31,7 +31,8 @@ HUB_PACKET_NOLOGIN(CREATE_ROOM_REQ)		// 비로그인이면 SystemError 응답을
 		userName = std::move(userName)](MongoDB& db)
 	{
 		CREATE_ROOM_RES res;
-		int ret = db.CreateRoom(roomName, userId, userName);
+		auto& rooms = ROOMS_OF(pPlayer);
+		int ret = db.CreateRoom(roomName, userId, userName, static_cast<int>(pPlayer->GetChannel()));
 		if (ret == -1)
 		{
 			res.set_var_code(SystemError);
@@ -39,9 +40,9 @@ HUB_PACKET_NOLOGIN(CREATE_ROOM_REQ)		// 비로그인이면 SystemError 응답을
 			return;
 		}
 
-		ROOM_PTR RoomPtr = ROOMMGR.Create(ret, roomName);
+		ROOM_PTR RoomPtr = rooms.Create(ret, roomName);
 		RoomPtr->m_Stock.Name = roomName;
-		ROOMMGR.Add(RoomPtr, pPlayer);
+		rooms.Add(RoomPtr, pPlayer);
 		RoomPtr->InsertPlayer(pPlayer);
 
 		res.set_var_room_id(RoomPtr->GetId());
@@ -57,8 +58,8 @@ HUB_PACKET(ENTER_ROOM_REQ)
 {
 	ENTER_ROOM_RES res;
 
-	ROOM_PTR existingRoom = ROOMMGR.Search(req.var_room_number());
-	if (existingRoom == NULL)
+	ROOM_PTR existingRoom = ROOMS_OF(pPlayer).Search(req.var_room_number());
+	if (existingRoom == NULL || (existingRoom->IsMatchRoom() && !existingRoom->FindPlayer(pPlayer)))
 	{
 		res.set_var_code(SystemError);
 		REPLY(res);
@@ -83,7 +84,7 @@ HUB_PACKET(ENTER_ROOM_REQ)
 		userName = std::move(userName)](MongoDB& db)
 	{
 		ENTER_ROOM_RES res;
-		ROOM_PTR targetRoom = ROOMMGR.Search(roomId);
+		ROOM_PTR targetRoom = ROOMS_OF(pPlayer).Search(roomId);
 		if (targetRoom == NULL)
 		{
 			res.set_var_code(SystemError);
@@ -143,11 +144,17 @@ HUB_PACKET(ENTER_ROOM_REQ)
 // 방 퇴장: DB 기록 후 메모리에서 퇴장
 HUB_PACKET(LEAVE_ROOM_REQ)
 {
-	ROOM_PTR RoomPtr = ROOMMGR.Search(req.var_room_number());
+	ROOM_PTR RoomPtr = ROOMS_OF(pPlayer).Search(req.var_room_number());
 	if (RoomPtr == NULL)
 		return;
 
 	const int roomId = RoomPtr->GetId();
+	if (RoomPtr->IsMatchRoom())
+	{
+		ROOMS_OF(pPlayer).LeaveRoomPlayer(pPlayer, roomId, true);
+		return;
+	}
+
 	const INT64 userId = pPlayer->GetId();
 	std::string userName = pPlayer->GetName();
 
@@ -158,7 +165,7 @@ HUB_PACKET(LEAVE_ROOM_REQ)
 		if (ret == -1)
 			return;
 
-		ROOMMGR.LeaveRoomPlayer(pPlayer, roomId, ret == 1);
+		ROOMS_OF(pPlayer).LeaveRoomPlayer(pPlayer, roomId, ret == 1);
 	});
 }
 
@@ -170,7 +177,7 @@ HUB_PACKET(ROOM_LIST_REQ)
 	{
 		const int roomId = req.watch_baduk_room();
 		res.set_watched_baduk_room(roomId);
-		auto room = ROOMMGR.Search(roomId);
+		auto room = ROOMS_OF(pPlayer).Search(roomId);
 		std::string board;
 		bool ended = false;
 		int blackCaptures = 0, whiteCaptures = 0;
@@ -186,9 +193,9 @@ HUB_PACKET(ROOM_LIST_REQ)
 		REPLY(res);
 		return;
 	}
-	ROOMMGR.GetRoomList(res.mutable_var_room_list());
+	ROOMS_OF(pPlayer).GetRoomList(res.mutable_var_room_list());
 #pragma region OMOK_FEATURE
-	res.set_var_online_count(PLAYERMGR.Count());
+	res.set_var_online_count(CHANNELMGR.Of(pPlayer).PlayerCount());
 #pragma endregion OMOK_FEATURE
 	REPLY(res);
 }
@@ -267,13 +274,16 @@ namespace
 
 HUB_PACKET(ROOM_PASS_THROUGH_REQ)
 {
-	ROOM_PTR room = ROOMMGR.Search(req.var_room_number());
+	ROOM_PTR room = ROOMS_OF(pPlayer).Search(req.var_room_number());
 	if (!room || !room->FindPlayer(pPlayer))
 		return;
 
 	const int roomId = room->GetId();
 	const INT64 userId = pPlayer->GetId();
 	const auto& videoId = req.video_id();
+	// 매칭 방은 DB 에 없으므로 DB 저장이 필요한 사진 / 동영상은 받지 않는다.
+	if (room->IsMatchRoom() && (!videoId.empty() || req.photos_jpeg_size() != 0 || !req.image_jpeg_base64().empty()))
+		return;
 	if (!videoId.empty() && !IsRoomVideoId(videoId))
 		return;
 
@@ -366,6 +376,8 @@ HUB_PACKET(ROOM_PASS_THROUGH_REQ)
 	{
 		room->SendToAll(response);
 		room->AddRoomMessage(*message);
+		if (room->IsMatchRoom())
+			return;
 	}
 
 	auto text = legacyImage.empty() ? message->var_message() : "\x01room-jpeg:" + legacyImage;
@@ -410,7 +422,7 @@ HUB_PACKET(MPEG2TS_MESSAGE_REQ)
 
 	res.set_var_type(req.var_type());
 
-	ROOM_PTR pPtr = ROOMMGR.Search(req.var_room_number());
+	ROOM_PTR pPtr = ROOMS_OF(pPlayer).Search(req.var_room_number());
 	if (pPtr != NULL)
 		pPtr->SendToAll(res, -1);
 	else
@@ -425,7 +437,7 @@ namespace HubRoomMedia
 
 HUB_PACKET(ROOM_CALL_REQ)
 {
-    const auto room = ROOMMGR.Search(req.var_room_id());
+    const auto room = ROOMS_OF(pPlayer).Search(req.var_room_id());
     std::vector<PLAYER_PTR> peers;
     if (!room || !room->SetCallParticipation(pPlayer, req.var_join(), peers))
     {
@@ -450,7 +462,7 @@ HUB_PACKET(ROOM_AV_REQ)
         req.var_samples_size() > 32 || req.var_width() < 1 || req.var_width() > 1280 ||
         req.var_height() < 1 || req.var_height() > 720)
         return;
-    const auto room = ROOMMGR.Search(req.var_room_id());
+    const auto room = ROOMS_OF(pPlayer).Search(req.var_room_id());
     if (!room)
         return;
     const auto recipients = room->CallRecipients(pPlayer);

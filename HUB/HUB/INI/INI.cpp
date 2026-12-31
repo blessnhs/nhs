@@ -6,6 +6,7 @@ VOID HubINI::Load()
 	std::string Name = "./Hub.ini";
 	Port = GetPrivateProfileInt(("SERVER"), ("PORT"), 1982, (Name.c_str()));
 	MaxUser = GetPrivateProfileInt(("SERVER"), ("MAXUSER"), 100, (Name.c_str()));
+	DefaultChannel = GetPrivateProfileInt(("SERVER"), ("DEFAULT_CHANNEL"), 2 /*CCA*/, (Name.c_str()));
 
 
 	CHAR Default_Version[10];

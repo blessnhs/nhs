@@ -50,6 +50,11 @@ namespace Antioch
             if (ReferenceEquals(socket, loginSocket) && ReferenceEquals(login, sentGoogleLogin))
                 return;
 
+            // HUB 채널(앱) 지정. LOGIN_REQ 바로 앞에 보내며 응답은 기다리지 않는다.
+            if (!SendChannelPacket(CHANNEL_PROTOCOL.IdPktChannelEnterReq,
+                new CHANNEL_ENTER_REQ { VarChannelId = (int)CHANNEL_ID.ChannelGwpm }))
+                return;
+
             var data = new LOGIN_REQ
             {
                 VarUid = login.Subject,
@@ -71,6 +76,25 @@ namespace Antioch
                 sentGoogleLogin = login;
             }
         }
+
+        private static bool SendChannelPacket(CHANNEL_PROTOCOL id, IMessage message)
+        {
+            if (client?.socket?.Connected != true)
+                return false;
+
+            byte[] payload = message.ToByteArray();
+            return client.WritePacket((int)id, payload, payload.Length);
+        }
+
+        // GWPM 채널의 접속 유저 목록 / 이름 검색 (한 번에 최대 50명). 응답 이벤트는 메인 스레드에서 호출된다.
+        public static event Action<CHANNEL_USER_LIST_RES> ChannelUserListReceived;
+        public static event Action<CHANNEL_USER_SEARCH_RES> ChannelUserSearchReceived;
+
+        public static void SendChannelUserList(int offset = 0) =>
+            SendChannelPacket(CHANNEL_PROTOCOL.IdPktChannelUserListReq, new CHANNEL_USER_LIST_REQ { VarOffset = offset });
+
+        public static void SendChannelUserSearch(string keyword) =>
+            SendChannelPacket(CHANNEL_PROTOCOL.IdPktChannelUserSearchReq, new CHANNEL_USER_SEARCH_REQ { VarKeyword = keyword ?? "" });
 
         private static string InstallationId
         {
@@ -235,6 +259,18 @@ namespace Antioch
                                     User.PlayerId = null;
                                     User.LoginSuccess = false;
                                 }
+                            }
+                            break;
+                        case (int)CHANNEL_PROTOCOL.IdPktChannelUserListRes:
+                            {
+                                var res = CHANNEL_USER_LIST_RES.Parser.ParseFrom(data.Data);
+                                MainThread.BeginInvokeOnMainThread(() => ChannelUserListReceived?.Invoke(res));
+                            }
+                            break;
+                        case (int)CHANNEL_PROTOCOL.IdPktChannelUserSearchRes:
+                            {
+                                var res = CHANNEL_USER_SEARCH_RES.Parser.ParseFrom(data.Data);
+                                MainThread.BeginInvokeOnMainThread(() => ChannelUserSearchReceived?.Invoke(res));
                             }
                             break;
                         case (int)PROTOCOL.IdPktRoomListRes:

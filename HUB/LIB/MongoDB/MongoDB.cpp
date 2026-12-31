@@ -1530,7 +1530,7 @@ int		MongoDB::ProcedureUserLogin(const std::string& google_uid, const std::strin
 }
 
 
-int MongoDB::CreateRoom(const std::string& room_name, INT64 user_id, const std::string& user_name)
+int MongoDB::CreateRoom(const std::string& room_name, INT64 user_id, const std::string& user_name, int channel)
 {
 	try
 	{
@@ -1553,6 +1553,7 @@ int MongoDB::CreateRoom(const std::string& room_name, INT64 user_id, const std::
 			<< "Pwd" << ""
 			<< "LastLoginTime" << bsoncxx::types::b_date(std::chrono::system_clock::now())
 			<< "Name" << room_name
+			<< "Channel" << channel
 			<< bsoncxx::builder::stream::finalize;
 
 		bsoncxx::document::view view = doc_value.view();
@@ -1875,9 +1876,9 @@ std::string MongoDB::LoadRoomVideo(int roomId, const std::string& videoId)
 	return list;
 }*/
 
-std::list<tuple<int, string, string>> MongoDB::LoadRooms(int count)
+std::list<tuple<int, string, string, int>> MongoDB::LoadRooms(int count)
 {
-	std::list<tuple<int, string, string>> list;
+	std::list<tuple<int, string, string, int>> list;
 
 	try
 	{
@@ -1896,7 +1897,12 @@ std::list<tuple<int, string, string>> MongoDB::LoadRooms(int count)
 			auto room_id = doc["RoomId"].get_int64().value;
 			auto pwd = doc["Pwd"].get_utf8().value;
 
-			list.push_back(tuple<int, string, string>(static_cast<int>(room_id), name, pwd));
+			// 채널 도입 전에 만든 방은 Channel 이 없다 (0)
+			int channel = 0;
+			if (doc["Channel"] && doc["Channel"].type() == bsoncxx::type::k_int32)
+				channel = doc["Channel"].get_int32().value;
+
+			list.push_back(tuple<int, string, string, int>(static_cast<int>(room_id), name, pwd, channel));
 		}
 	}
 	catch (const std::exception& e)

@@ -9,6 +9,7 @@ extern atomic<int>		DebugCount;
 		command["l"] = &HubCommand::UserList;
 		command["r"] = &HubCommand::RoomList;
 		command["c"] = &HubCommand::CheckUserList;
+		command["ch"] = &HubCommand::ChannelList;
 		
 	}
 
@@ -38,7 +39,11 @@ extern atomic<int>		DebugCount;
 
 	VOID HubCommand::RoomList(std::string)
 	{
-		ROOMMGR.Print();
+		for (const auto& channel : CHANNELMGR.All())
+		{
+			printf("[%s]\n", channel->GetName().c_str());
+			channel->Rooms.Print();
+		}
 	}
 
 	VOID HubCommand::CheckUserList(std::string)
@@ -49,4 +54,6 @@ extern atomic<int>		DebugCount;
 	
 	VOID HubCommand::ChannelList(std::string)
 	{
+		for (const auto& channel : CHANNELMGR.All())
+			printf("%lu %s users %d rooms %d\n", channel->GetId(), channel->GetName().c_str(), channel->PlayerCount(), channel->Rooms.Count());
 	}

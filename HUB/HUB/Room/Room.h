@@ -244,6 +244,9 @@ public:
 
 	void SetBadukGameRoom(bool isBaduk) { m_IsBadukGameRoom = isBaduk; }
 	bool IsBadukGameRoom() const { return m_IsBadukGameRoom; }
+
+	// 매칭으로 만든 게임 방. 메모리에만 있고 번호도 DB 방 번호와 별개이므로 이 방 번호로 DB(ROOMS, ROOM_MSG)를 건드리면 안 된다.
+	bool IsMatchRoom() const { return m_IsOmokGameRoom || m_IsBadukGameRoom; }
 	void ClearBadukBoard();
 	BadukMoveResult TryPlaceBadukStone(DWORD playerId, int x, int y, eTeam team, bool isPass,
 		std::vector<int>& outCapturedPos, int& outBlackCaptures, int& outWhiteCaptures);

@@ -252,7 +252,7 @@ HUB_PACKET(AV_FRAME_REQ)
 
 	for (const auto pid : req.var_to_player_id())
 	{
-		PlayerPtr pTarget = PLAYERMGR.Search(pid);
+		PlayerPtr pTarget = CHANNELMGR.Of(pPlayer).FindPlayer(pid);
 		if (pTarget == NULL)
 		{
 			// 시청자가 나갔으면 카메라에게 중지 요청
@@ -356,7 +356,7 @@ namespace HubRoomMedia
 // 카메라 기동: 본인 계정 또는 가족 공유 권한이 있는 카메라 접속 허용
 HUB_PACKET(CAMERA_WAKE_UP_REQ)
 {
-	PlayerPtr pTarget = PLAYERMGR.Search(req.var_to_player_id());
+	PlayerPtr pTarget = CHANNELMGR.Of(pPlayer).FindPlayer(req.var_to_player_id());
 	if (pTarget == NULL)
 		return;
 
@@ -390,7 +390,7 @@ HUB_PACKET(CAMERA_WAKE_UP_REQ)
 // 카메라 제어 명령을 대상 플레이어에게 릴레이 (소유자 또는 제어 가능 가족 공유만 허용)
 HUB_PACKET(CAMERA_CONTROL_REQ)
 {
-	PlayerPtr pTarget = PLAYERMGR.Search(req.var_player_id());
+	PlayerPtr pTarget = CHANNELMGR.Of(pPlayer).FindPlayer(req.var_player_id());
 	if (pTarget == NULL)
 		return;
 
@@ -483,7 +483,7 @@ HUB_PACKET(CAMERA_LIST_REQ)
 			caminfo->set_var_is_shared(false);
 			caminfo->set_var_can_control(true);
 
-			auto player = PLAYERMGR.SearchByMachineId(mid);
+			auto player = CHANNELMGR.Of(pPlayer).FindPlayerByMachineId(mid);
 			if (player != NULL)
 			{
 				caminfo->set_var_player_id(player->GetId());
@@ -513,7 +513,7 @@ HUB_PACKET(CAMERA_LIST_REQ)
 				caminfo->set_var_can_control(sc.canControl);
 				caminfo->set_var_owner_email(sc.ownerEmail);
 
-				auto player = PLAYERMGR.SearchByMachineId(sc.machineId);
+				auto player = CHANNELMGR.Of(pPlayer).FindPlayerByMachineId(sc.machineId);
 				if (player != NULL)
 				{
 					caminfo->set_var_player_id(player->GetId());
@@ -589,11 +589,11 @@ HUB_PACKET(STOP_STREAM_REQ)
 
 	if (req.var_to_player_id() > 0)
 	{
-		PlayerPtr pCam = PLAYERMGR.Search(req.var_to_player_id());
+		PlayerPtr pCam = CHANNELMGR.Of(pPlayer).FindPlayer(req.var_to_player_id());
 		if (pCam != NULL && pCam->GetDBIndex() != pPlayer->GetDBIndex())
 			SEND_TO_PLAYER(res, pCam)
 	}
-	PLAYERMGR.BroadCast(res, pPlayer->GetDBIndex());
+	PLAYERMGR.BroadCast(res, pPlayer->GetDBIndex(), pPlayer->GetChannel());
 }
 
 // 기기 배터리 상태를 저장 + 대상 플레이어들에게 릴레이
@@ -605,7 +605,7 @@ HUB_PACKET(MACHINE_STATUS_REQ)
 	res.set_var_battery(req.var_battery());
 
 	for (const auto pid : req.var_to_player_id())
-		SEND_TO_PLAYER(res, PLAYERMGR.Search(pid))
+		SEND_TO_PLAYER(res, CHANNELMGR.Of(pPlayer).FindPlayer(pid))
 }
 
 // 시청자 → 카메라 양방향 음성(말하기) 릴레이 (프리미엄 전용, 소유자 또는 제어 가능 공유 게스트)
@@ -617,7 +617,7 @@ HUB_PACKET(TALK_AUDIO_REQ)
 	if (req.var_data().size() > 16384)
 		return;
 
-	PlayerPtr pTarget = PLAYERMGR.Search(req.var_to_player_id());
+	PlayerPtr pTarget = CHANNELMGR.Of(pPlayer).FindPlayer(req.var_to_player_id());
 	if (pTarget == NULL)
 		return;
 
@@ -716,12 +716,13 @@ HUB_PACKET(CAMERA_ALERT_REQ)
 	nty.set_var_timestamp(timestamp);
 
 	const INT64 dbIndex = pPlayer->GetDBIndex();
-	PLAYERMGR.BroadCast(nty, dbIndex);
+	const DWORD channel = pPlayer->GetChannel();
+	PLAYERMGR.BroadCast(nty, dbIndex, channel);
 
 	SYSLOG().Write("[HUB/alert] Camera alert index=%lld machineId=%s type=%d level=%d\n",
 		dbIndex, machineId.c_str(), static_cast<int>(alertType), level);
 
-	Hub::PostDB(Client->GetMyDBTP(), [dbIndex, nty,
+	Hub::PostDB(Client->GetMyDBTP(), [dbIndex, channel, nty,
 		machineId = std::move(machineId),
 		camName = std::move(camName),
 		alertType, level](MongoDB& db) mutable
@@ -729,7 +730,7 @@ HUB_PACKET(CAMERA_ALERT_REQ)
 		// 가족 공유 게스트의 온라인 기기에도 실시간 알림 전송
 		auto guestEmails = db.GetSharedGuestEmails(dbIndex, machineId);
 		if (!guestEmails.empty())
-			PLAYERMGR.BroadCastByEmails(nty, guestEmails);
+			PLAYERMGR.BroadCastByEmails(nty, guestEmails, channel);
 
 		auto tokens = db.GetAccountPushTokens(dbIndex, machineId);
 		if (!guestEmails.empty())
@@ -771,7 +772,8 @@ HUB_PACKET(RENAME_CAMERA_REQ)
 	}
 
 	const INT64 dbIndex = pPlayer->GetDBIndex();
-	Hub::PostDB(Client->GetMyDBTP(), [Client, frontSid, dbIndex,
+	const DWORD channel = pPlayer->GetChannel();
+	Hub::PostDB(Client->GetMyDBTP(), [Client, frontSid, dbIndex, channel,
 		machineId = std::move(machineId),
 		newName = std::move(newName)](MongoDB& db)
 	{
@@ -782,7 +784,7 @@ HUB_PACKET(RENAME_CAMERA_REQ)
 		res.set_var_code(ret == 0 ? Success : DataBaseError);
 		if (ret == 0)
 		{
-			auto camPlayer = PLAYERMGR.SearchByMachineId(machineId);
+			auto camPlayer = PLAYERMGR.SearchByMachineId(channel, machineId);
 			if (camPlayer != NULL && camPlayer->GetDBIndex() == dbIndex)
 				camPlayer->SetMachineName(newName);
 		}

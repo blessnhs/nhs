@@ -11,7 +11,7 @@
 #pragma warning(pop)
 
 /**
- * @brief 서버에 생성된 모든 Room 객체를 SRWLock으로 보호되는 맵으로 관리하는 템플릿 컨테이너 클래스입니다.
+ * @brief 한 채널에 생성된 모든 Room 객체를 SRWLock으로 보호되는 맵으로 관리하는 템플릿 컨테이너 클래스입니다.
  */
 template<template<class T> class CreationPolicy>
 class RoomContainer  : public CreationPolicy<ROOM>
@@ -126,46 +126,34 @@ public:
 	void LeaveRoomPlayer(PLAYER_PTR player,int room_number,bool isdelete = false);
 
 	/**
-	 * @brief DB 워커에 비동기 작업을 등록하여 MongoDB에 저장된 방 목록과 최근 채팅 메시지를 메모리에 복원합니다.
+	 * @brief DB 에 저장된 방 하나를 최근 채팅 메시지와 함께 메모리에 복원합니다. DB 워커에서 호출합니다.
 	 */
-	void CreateDBRoomList()
+	void RestoreRoom(MongoDB& db, int room_id, const std::string& name)
 	{
-		Hub::PostDB(MSG_TYPE_DB_1, [this](MongoDB& db)
+		auto roomPtr = Create(room_id, name);
+		Add2(roomPtr);
+
+		auto chatlist = db.LoadRoomMessage(room_id, 100);
+		for (const auto& chat : chatlist)
 		{
-			printf("LoadRoom Begin\n");
-			auto rooms = db.LoadRooms(1000);
-			for (const auto& room : rooms)
+			RoomMessage msg;
+			const auto& storedMessage = chat.text;
+			const std::string imagePrefix = "\x01room-jpeg:";
+			if (storedMessage.compare(0, imagePrefix.size(), imagePrefix) == 0)
 			{
-				const auto room_id = std::get<0>(room);
-				const auto& name = std::get<1>(room);
-
-				auto roomPtr = Create(room_id, name);
-				Add2(roomPtr);
-
-				auto chatlist = db.LoadRoomMessage(room_id, 100);
-				for (const auto& chat : chatlist)
-				{
-					RoomMessage msg;
-					const auto& storedMessage = chat.text;
-					const std::string imagePrefix = "\x01room-jpeg:";
-					if (storedMessage.compare(0, imagePrefix.size(), imagePrefix) == 0)
-					{
-						msg.set_var_message("[\xEC\x82\xAC\xEC\xA7\x84]");
-						msg.set_image_jpeg_base64(storedMessage.substr(imagePrefix.size()));
-					}
-					else
-						msg.set_var_message(storedMessage);
-					msg.set_var_name(chat.name);
-					msg.set_var_time(chat.time);
-					for (const auto& photo : chat.photos)
-						msg.add_photos_jpeg(photo);
-					if (!chat.videoId.empty())
-						msg.set_video_id(chat.videoId);
-					roomPtr->AddRoomMessage(msg);
-				}
+				msg.set_var_message("[\xEC\x82\xAC\xEC\xA7\x84]");
+				msg.set_image_jpeg_base64(storedMessage.substr(imagePrefix.size()));
 			}
-			printf("LoadRoom End\n");
-		});
+			else
+				msg.set_var_message(storedMessage);
+			msg.set_var_name(chat.name);
+			msg.set_var_time(chat.time);
+			for (const auto& photo : chat.photos)
+				msg.add_photos_jpeg(photo);
+			if (!chat.videoId.empty())
+				msg.set_video_id(chat.videoId);
+			roomPtr->AddRoomMessage(msg);
+		}
 	}
 
 	/**
@@ -194,14 +182,7 @@ protected:
 #pragma endregion OMOK_FEATURE
 };
 
-//채널 도입으로 전역 룸 객체는 주석
-/**
- * @brief 전역 RoomContainer 싱글톤 인스턴스 참조를 반환합니다.
- *
- * @return RoomContainer<GSCreator> 전역 인스턴스 참조.
- */
-extern RoomContainer<GSCreator> &GetRoomContainer();
-#define ROOMMGR GetRoomContainer()
+// 전역 방 목록은 없다. 방은 채널이 소유한다 (Channel/Channel.h 의 Channel::Rooms, ROOMS_OF)
 
 #include "RoomContainer.hpp"
 

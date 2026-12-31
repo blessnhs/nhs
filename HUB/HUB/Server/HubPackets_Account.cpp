@@ -37,6 +37,12 @@ namespace
 		return token;
 	}
 
+	// DEVICE_SESSIONS 의 기기 키. 같은 폰의 다른 앱이 로그인해도 이 앱의 세션 토큰을 덮어쓰지 않게 채널을 붙인다.
+	std::string SessionMachineId(DWORD channel, const std::string& machineId)
+	{
+		return machineId.empty() ? machineId : std::to_string(channel) + ":" + machineId;
+	}
+
 	struct GoogleAuthInfo
 	{
 		bool valid = false;
@@ -111,13 +117,22 @@ HUB_PACKET_NOLOGIN(LOGIN_REQ)
 	if (req.var_token().empty())
 		return;
 
+	const Channel* channelInfo = CHANNELMGR.SessionChannel(Client->GetId(), frontSid);
+	if (channelInfo == nullptr)
+	{
+		LOGIN_RES res;
+		res.set_var_code(SystemError);
+		REPLY(res);
+		return;
+	}
+
 	const int dbQueueType = Client->GetMyDBTP();
 	const DWORD frontId = Client->GetId();
 	const uint64_t loginGen = PLAYERMGR.BeginPendingLogin(frontSid, frontId);
 	if (loginGen == 0)
 		return;
 
-	const int channel = 1;
+	const DWORD channel = channelInfo->GetId();
 	std::string token = req.var_token();
 	std::string machineId = req.var_machine_id();
 	std::string machineModel = req.var_cam_name();
@@ -181,7 +196,7 @@ HUB_PACKET_NOLOGIN(LOGIN_REQ)
 			}
 
 			std::string sessionToken = GenerateSessionToken();
-			if (db.UpsertDeviceSession(index, machineId, sessionToken, auth.email, auth.name) != 0)
+			if (db.UpsertDeviceSession(index, SessionMachineId(channel, machineId), sessionToken, auth.email, auth.name) != 0)
 			{
 				PLAYERMGR.CancelPendingLogin(frontId, frontSid, loginGen);
 				SYSLOG().Write("[HUB/auth] Device session upsert failed sid=%lu index=%lld\n", frontSid, index);
@@ -214,6 +229,7 @@ HUB_PACKET_NOLOGIN(LOGIN_REQ)
 			pNewPlayer->m_Account.SetPicture_url(auth.picture);
 			pNewPlayer->SetMachineName(machineModel);
 			pNewPlayer->SetMachineId(machineId);
+			pNewPlayer->SetChannel(channel);
 			pNewPlayer->SetFront(frontId);
 			pNewPlayer->SetFrontSid(frontSid);
 			pNewPlayer->SetDBIndex(static_cast<DWORD>(index));
@@ -274,10 +290,9 @@ HUB_PACKET_NOLOGIN(LOGIN_REQ)
 #pragma endregion OMOK_FEATURE
 			REPLY(res);
 
-			pNewPlayer->SetChannel(channel);
 			GooglePlayBilling::RefreshUserSubscriptionsIfNeeded(index, dbQueueType);
-			SYSLOG().Write("[HUB/auth] Login success sid=%lu index=%lld machineId=%s premium=%d\n",
-				frontSid, index, machineId.c_str(), pNewPlayer->IsPremium() ? 1 : 0);
+			SYSLOG().Write("[HUB/auth] Login success sid=%lu channel=%lu index=%lld machineId=%s premium=%d\n",
+				frontSid, channel, index, machineId.c_str(), pNewPlayer->IsPremium() ? 1 : 0);
 		});
 	});
 }
@@ -309,11 +324,23 @@ HUB_PACKET_NOLOGIN(RECONNECT_REQ)
 		return;
 	}
 
+	const Channel* channelInfo = CHANNELMGR.SessionChannel(frontId, frontSid);
+	if (channelInfo == nullptr)
+	{
+		// LoginFailed 를 주면 앱이 저장된 세션을 지우므로, 다시 시도할 수 있는 오류로 알린다.
+		RECONNECT_RES res;
+		res.set_var_index(index);
+		res.set_var_code(DataBaseError);
+		REPLY(res);
+		return;
+	}
+	const DWORD channel = channelInfo->GetId();
+
 	const uint64_t loginGen = PLAYERMGR.BeginPendingLogin(frontSid, frontId);
 	if (loginGen == 0)
 		return;
 
-	Hub::PostDB(dbQueueType, [Client, dbQueueType, frontId, frontSid, loginGen, index, directPort,
+	Hub::PostDB(dbQueueType, [Client, dbQueueType, frontId, frontSid, loginGen, channel, index, directPort,
 		machineId = std::move(machineId),
 		machineName = std::move(machineName),
 		email = std::move(email),
@@ -332,7 +359,14 @@ HUB_PACKET_NOLOGIN(RECONNECT_REQ)
 
 		std::string dbEmail;
 		std::string dbName;
-		const int validRet = db.ValidateDeviceSession(index, machineId, token, dbEmail, dbName);
+		int validRet = db.ValidateDeviceSession(index, SessionMachineId(channel, machineId), token, dbEmail, dbName);
+		if (validRet > 0)
+		{
+			// 채널 도입 전에 로그인한 기기는 채널 없는 키로 저장돼 있다. 통과하면 이 채널의 세션으로 옮겨 적는다.
+			validRet = db.ValidateDeviceSession(index, machineId, token, dbEmail, dbName);
+			if (validRet == 0 && db.UpsertDeviceSession(index, SessionMachineId(channel, machineId), token, dbEmail, dbName) != 0)
+				validRet = -1;
+		}
 		if (!PLAYERMGR.IsPendingLoginActive(frontId, frontSid, loginGen))
 			return;
 
@@ -374,6 +408,7 @@ HUB_PACKET_NOLOGIN(RECONNECT_REQ)
 #pragma endregion OMOK_FEATURE
 		pNewPlayer->SetMachineName(machineName);
 		pNewPlayer->SetMachineId(machineId);
+		pNewPlayer->SetChannel(channel);
 		pNewPlayer->SetFront(frontId);
 		pNewPlayer->SetFrontSid(frontSid);
 		pNewPlayer->SetDBIndex(static_cast<DWORD>(index));
@@ -414,10 +449,9 @@ HUB_PACKET_NOLOGIN(RECONNECT_REQ)
 		res.set_var_max_stream_minutes(pNewPlayer->GetMaxStreamMinutes());
 		REPLY(res);
 
-		pNewPlayer->SetChannel(1);
 		GooglePlayBilling::RefreshUserSubscriptionsIfNeeded(index, dbQueueType);
-		SYSLOG().Write("[HUB/auth] Reconnect success sid=%lu index=%lld machineId=%s premium=%d\n",
-			frontSid, index, machineId.c_str(), pNewPlayer->IsPremium() ? 1 : 0);
+		SYSLOG().Write("[HUB/auth] Reconnect success sid=%lu channel=%lu index=%lld machineId=%s premium=%d\n",
+			frontSid, channel, index, machineId.c_str(), pNewPlayer->IsPremium() ? 1 : 0);
 	});
 }
 
@@ -427,6 +461,7 @@ HUB_PACKET_NOLOGIN(CLIENT_LOGOUT_REQ)
 	const int dbQueueType = Client ? Client->GetMyDBTP() : MSG_TYPE_DB_1;
 
 	HubDirect::Erase(Client->GetId(), frontSid);
+	CHANNELMGR.EraseSession(Client->GetId(), frontSid);
 
 	auto removedPlayers = PLAYERMGR.LogoutByFrontSid(Client->GetId(), frontSid);
 	for (const auto& p : removedPlayers)

@@ -100,12 +100,28 @@ public:
 	PlayerPtr SearchBySocketId(DWORD Id);
 
 	/**
-	 * @brief 기기 고유 ID(MachineId)가 일치하는 플레이어를 검색합니다.
+	 * @brief 지정한 채널 안에서 기기 고유 ID(MachineId)가 일치하는 플레이어를 검색합니다.
 	 *
+	 * @param channel 검색할 채널 ID. 같은 기기라도 채널(앱)이 다르면 서로 다른 플레이어입니다.
 	 * @param Id 검색할 기기 고유 ID 문자열.
 	 * @return 일치하는 PlayerPtr. 존재하지 않으면 빈 PlayerPtr를 반환합니다.
 	 */
-	PlayerPtr SearchByMachineId(string Id);
+	PlayerPtr SearchByMachineId(DWORD channel, const std::string& Id);
+
+	/**
+	 * @brief 지정한 채널 안에서만 플레이어 고유 ID로 검색합니다. 다른 채널의 플레이어면 빈 포인터를 반환합니다.
+	 */
+	PlayerPtr SearchInChannel(DWORD channel, INT64 Id);
+
+	/**
+	 * @brief 지정한 채널에 접속한 모든 플레이어의 복사본을 반환합니다.
+	 */
+	std::vector<PlayerPtr> ChannelPlayers(DWORD channel);
+
+	/**
+	 * @brief 지정한 채널의 접속자 수를 반환합니다.
+	 */
+	int CountInChannel(DWORD channel);
 
 
 	/**
@@ -116,6 +132,12 @@ public:
 	 * @return 일치하는 PlayerPtr. 존재하지 않으면 빈 PlayerPtr를 반환합니다.
 	 */
 	PlayerPtr Search(DWORD FrontId,DWORD FrontSid);
+
+	/** @brief 채널별 기기 키. 같은 폰의 여러 앱이 같은 기기 ID 를 써도 서로 밀어내지 않게 한다. */
+	static std::string MachineKey(DWORD channel, const std::string& machineId)
+	{
+		return std::to_string(channel) + ":" + machineId;
+	}
 
 	/** @brief Combines a HUB proxy link ID and its Front-local client ID. */
 	static uint64_t FrontSessionKey(DWORD frontId, DWORD frontSid)
@@ -166,19 +188,19 @@ public:
 	VOID BroadCast(TYPE MSG);
 
 	/**
-	 * @brief 지정한 DB 계정 인덱스(INDEX)와 일치하는 모든 플레이어 세션으로 Protobuf 메시지를 전송합니다.
+	 * @brief 지정한 채널에서 DB 계정 인덱스(INDEX)와 일치하는 모든 플레이어 세션으로 Protobuf 메시지를 전송합니다.
 	 *
 	 * @param MSG 전송할 Protobuf 메시지 객체.
 	 * @param INDEX 수신 대상 계정의 DB 고유 인덱스.
 	 */
 	template<class TYPE>
-	VOID BroadCast(TYPE MSG,INT64 INDEX);
+	VOID BroadCast(TYPE MSG, INT64 INDEX, DWORD channel);
 
 	/**
-	 * @brief 지정한 이메일 목록(소문자 정규화 비교)에 해당하는 접속 세션으로 Protobuf 메시지를 전송합니다 (가족 공유 알림용).
+	 * @brief 지정한 채널에서 이메일 목록(소문자 정규화 비교)에 해당하는 접속 세션으로 Protobuf 메시지를 전송합니다 (가족 공유 알림용).
 	 */
 	template<class TYPE>
-	VOID BroadCastByEmails(TYPE MSG, const std::vector<std::string>& emails);
+	VOID BroadCastByEmails(TYPE MSG, const std::vector<std::string>& emails, DWORD channel);
 
 	/**
 	 * @brief RTDN 웹훅 / 재검증 결과로 지정 계정의 접속 중인 모든 플레이어 세션의 구독 목록을 갱신하고 최신 플랜을 푸시합니다.
@@ -249,7 +271,7 @@ public:
 	 * @param frontSid 확정할 Front 유저 세션 ID.
 	 * @param gen BeginPendingLogin에서 발급받은 세대 번호.
 	 * @param pNewPlayer 새로 등록할 플레이어 스마트 포인터 참조(내부에서 고유 ID 부여).
-	 * @param outDuplicateByMachine 동일한 machineId를 가진 기존 플레이어가 발견되어 제거된 경우 해당 객체가 저장되는 출력 참조.
+	 * @param outDuplicateByMachine 같은 채널에서 동일한 machineId를 가진 기존 플레이어가 발견되어 제거된 경우 해당 객체가 저장되는 출력 참조.
 	 * @return 대기 상태가 유효하여 등록을 완료하면 true, 이미 취소되었거나 세대가 다르면 false를 반환합니다.
 	 */
 	bool CommitPendingLogin(DWORD frontId, DWORD frontSid, uint64_t gen, PlayerPtr& pNewPlayer, PlayerPtr& outDuplicateByMachine);
@@ -319,7 +341,9 @@ protected:
 	SRWLock m_PlayerMapLock;
 	std::unordered_map<INT64, PlayerPtr> m_PlayerMap;
 	std::unordered_map<uint64_t, PlayerPtr> m_PlayerBySession;
-	std::unordered_map<std::string, PlayerPtr> m_PlayerByMachine;
+	std::unordered_map<std::string, PlayerPtr> m_PlayerByMachine;	// 키: MachineKey(채널, 기기 ID)
+	std::unordered_map<DWORD, std::unordered_map<INT64, PlayerPtr>> m_PlayersByChannel;
+	// 색인 키에 채널이 들어가므로 등록 전에 SetChannel 을 끝내고, 등록 후에는 바꾸지 않는다.
 	void InsertLocked(const PlayerPtr& player);
 	void EraseIndexesLocked(const PlayerPtr& player);
 

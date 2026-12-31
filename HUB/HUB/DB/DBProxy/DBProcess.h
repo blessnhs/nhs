@@ -111,7 +111,7 @@ public:
 	 * @param user_name 생성자 사용자 이름.
 	 * @return 생성된 방 ID. 실패 시 -1을 반환합니다.
 	 */
-	int CreateRoom(string room_name, INT64 user_id, string user_name);
+	int CreateRoom(string room_name, INT64 user_id, string user_name, int channel);
 
 	/**
 	 * @brief DB에 사용자의 방 입장 정보를 기록합니다.
@@ -160,7 +160,7 @@ public:
 	 * @param count 조회할 최대 방 개수 (기본값: 100).
 	 * @return (방 ID, 방 이름, 비밀번호) 튜플 목록.
 	 */
-	std::list<tuple<int, string, string>> LoadRooms(int count = 100);
+	std::list<tuple<int, string, string, int>> LoadRooms(int count = 100);
 
 	/**
 	 * @brief DB에 사용자의 카메라 기기를 등록합니다.

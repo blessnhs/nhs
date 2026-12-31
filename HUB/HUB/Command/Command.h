@@ -18,7 +18,7 @@ public:
 	~HubCommand(void) {}
 
 	/**
-	 * @brief 콘솔 명령 키("l", "r", "c")와 각 정적 처리 함수를 명령 맵에 등록합니다.
+	 * @brief 콘솔 명령 키("l", "r", "c", "ch")와 각 정적 처리 함수를 명령 맵에 등록합니다.
 	 */
 	void Initialize();
 
@@ -42,14 +42,12 @@ public:
 	static VOID CheckUserList(std::string);
 
 	/**
-	 * @brief ROOMMGR.Print()를 호출해 현재 생성된 모든 방의 정보를 콘솔에 출력합니다.
+	 * @brief 채널별로 현재 생성된 모든 방의 정보를 콘솔에 출력합니다.
 	 */
 	static VOID RoomList(std::string);
 
 	/**
-	 * @brief 채널 목록을 출력하기 위한 콘솔 명령 핸들러입니다.
-	 *
-	 * @note 현재 구현은 비어 있습니다.
+	 * @brief 채널별 접속자 수와 방 개수를 콘솔에 출력합니다 ("ch:").
 	 */
 	static VOID ChannelList(std::string);
 

@@ -16,32 +16,32 @@ HUB_PACKET(MATCH_REQ)
 	// 이미 게임 방(오목/바둑)에 입장해 있거나 매칭 큐에 있으면 무시
 	for (DWORD roomId : pPlayer->GetRoom())
 	{
-		ROOM_PTR existing = ROOMMGR.Search(roomId);
+		ROOM_PTR existing = ROOMS_OF(pPlayer).Search(roomId);
 		if (existing != NULL && (existing->IsOmokGameRoom() || existing->IsBadukGameRoom()))
 			return;
 	}
 
-	if (ROOMMGR.IsExistMatchMap(pPlayer, GameType::GameOmok) || ROOMMGR.IsExistMatchMap(pPlayer, GameType::GameBaduk))
+	if (ROOMS_OF(pPlayer).IsExistMatchMap(pPlayer, GameType::GameOmok) || ROOMS_OF(pPlayer).IsExistMatchMap(pPlayer, GameType::GameBaduk))
 		return;
 
 	MATCH_RES res;
 	res.set_var_code(Success);
 	REPLY(res);
 
-	while (PLAYER_PTR opponent = ROOMMGR.PopMatchOpponent(pPlayer, gameType))
+	while (PLAYER_PTR opponent = ROOMS_OF(pPlayer).PopMatchOpponent(pPlayer, gameType))
 	{
-		if (ROOMMGR.CreateMatchRoom(opponent, pPlayer, gameType))
+		if (ROOMS_OF(pPlayer).CreateMatchRoom(opponent, pPlayer, gameType))
 			return;
 	}
 
 	// 대기 큐에 유효한 상대가 없으면 등록
-	ROOMMGR.AddMatchMap(pPlayer, gameType);
+	ROOMS_OF(pPlayer).AddMatchMap(pPlayer, gameType);
 }
 
 // 매칭 취소
 HUB_PACKET(CANCEL_MATCH_REQ)
 {
-	ROOMMGR.DelMatchMap(pPlayer);
+	ROOMS_OF(pPlayer).DelMatchMap(pPlayer);
 
 	CANCEL_MATCH_RES res;
 	REPLY(res);
@@ -121,7 +121,7 @@ HUB_PACKET(OMOK_MOVE_REQ)
 	{
 		for (DWORD rid : pPlayer->GetRoom())
 		{
-			ROOM_PTR candidate = ROOMMGR.Search(rid);
+			ROOM_PTR candidate = ROOMS_OF(pPlayer).Search(rid);
 			if (candidate != NULL && candidate->IsOmokGameRoom())
 			{
 				roomNumber = static_cast<int>(rid);
@@ -130,7 +130,7 @@ HUB_PACKET(OMOK_MOVE_REQ)
 		}
 	}
 
-	ROOM_PTR pPtr = ROOMMGR.Search(roomNumber);
+	ROOM_PTR pPtr = ROOMS_OF(pPlayer).Search(roomNumber);
 	if (pPtr == NULL || !pPtr->IsOmokGameRoom() || !pPtr->FindPlayer(pPlayer) || pPtr->GetState() != State::Game)
 		return;
 
@@ -201,7 +201,7 @@ HUB_PACKET(BADUK_MOVE_REQ)
 	{
 		for (DWORD rid : pPlayer->GetRoom())
 		{
-			ROOM_PTR candidate = ROOMMGR.Search(rid);
+			ROOM_PTR candidate = ROOMS_OF(pPlayer).Search(rid);
 			if (candidate != NULL && candidate->IsBadukGameRoom())
 			{
 				roomNumber = static_cast<int>(rid);
@@ -210,7 +210,7 @@ HUB_PACKET(BADUK_MOVE_REQ)
 		}
 	}
 
-	ROOM_PTR pPtr = ROOMMGR.Search(roomNumber);
+	ROOM_PTR pPtr = ROOMS_OF(pPlayer).Search(roomNumber);
 	if (pPtr == NULL || !pPtr->IsBadukGameRoom() || !pPtr->FindPlayer(pPlayer) || pPtr->GetState() != State::Game)
 		return;
 

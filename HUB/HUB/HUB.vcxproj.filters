@@ -16,6 +16,9 @@
     <Filter Include="Server">
       <UniqueIdentifier>{48404dd9-0bf9-4b9a-b3c5-ff9c33c8d018}</UniqueIdentifier>
     </Filter>
+    <Filter Include="Channel">
+      <UniqueIdentifier>{7c1f5b1e-3d52-4b0a-9a65-0d6f2b8e41c7}</UniqueIdentifier>
+    </Filter>
     <Filter Include="Command">
       <UniqueIdentifier>{0376158c-6a1c-431a-9003-477b1aa8f156}</UniqueIdentifier>
     </Filter>
@@ -129,6 +132,15 @@
     <ClCompile Include="Player\PlayerContainer.cpp">
       <Filter>Player</Filter>
     </ClCompile>
+    <ClCompile Include="$(ProtocolCppDir)\CHANNEL.pb.cc">
+      <Filter>Protocol</Filter>
+    </ClCompile>
+    <ClCompile Include="Channel\Channel.cpp">
+      <Filter>Channel</Filter>
+    </ClCompile>
+    <ClCompile Include="Server\HubPackets_Channel.cpp">
+      <Filter>Server</Filter>
+    </ClCompile>
     <ClCompile Include="$(ProtocolCppDir)\CLI.GS.pb.cc">
       <Filter>Protocol</Filter>
     </ClCompile>
@@ -211,6 +223,12 @@
     </ClInclude>
     <ClInclude Include="Player\PlayerContainer.hpp">
       <Filter>Player</Filter>
+    </ClInclude>
+    <ClInclude Include="$(ProtocolCppDir)\CHANNEL.pb.h">
+      <Filter>Protocol</Filter>
+    </ClInclude>
+    <ClInclude Include="Channel\Channel.h">
+      <Filter>Channel</Filter>
     </ClInclude>
     <ClInclude Include="$(ProtocolCppDir)\CLI.GS.pb.h">
       <Filter>Protocol</Filter>

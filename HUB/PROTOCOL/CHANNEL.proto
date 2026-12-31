@@ -1,0 +1,81 @@
+syntax = "proto2";
+
+import "Enum.proto";
+
+option optimize_for = SPEED;
+
+// 채널 전용 프로토콜. 기존 Enum / CLI.GS / GS.CLI / Structure.proto 는 바꾸지 않고 여기에만 추가한다.
+// 패킷 번호는 1000 번부터 쓴다 (Enum.proto 의 PROTOCOL 은 0 번부터 순서대로 늘어나므로 겹치지 않음).
+
+// 채널 = 게임(앱) 하나. 번호는 DB(ROOMS.Channel, DEVICE_SESSIONS)에 저장되므로 바꾸거나 재사용하지 않는다.
+enum CHANNEL_ID
+{
+	ChannelNone = 0;
+	ChannelOmok = 1;	// SJS_OMOK
+	ChannelCca  = 2;	// CCApp
+	ChannelGwpm = 3;	// GWPM
+}
+
+enum CHANNEL_PROTOCOL
+{
+	ID_PKT_CHANNEL_ENTER_REQ = 1000;
+	ID_PKT_CHANNEL_ENTER_RES = 1001;
+	ID_PKT_CHANNEL_USER_LIST_REQ = 1002;
+	ID_PKT_CHANNEL_USER_LIST_RES = 1003;
+	ID_PKT_CHANNEL_USER_SEARCH_REQ = 1004;
+	ID_PKT_CHANNEL_USER_SEARCH_RES = 1005;
+}
+
+message CHANNEL_USER_INFO
+{
+    optional int64      var_player_id       = 1;
+    optional string     var_name            = 2;
+    optional string     var_picture_uri     = 3;
+    optional bool       var_in_room         = 4;
+}
+
+// 클라이언트 → HUB. LOGIN_REQ / RECONNECT_REQ 바로 앞에 보낸다. 안 보내면 Hub.ini 의 DEFAULT_CHANNEL (구버전 앱)
+message CHANNEL_ENTER_REQ
+{
+    optional CHANNEL_PROTOCOL id            = 1 [default = ID_PKT_CHANNEL_ENTER_REQ];
+    optional int32      var_channel_id      = 2;	// CHANNEL_ID
+}
+
+message CHANNEL_ENTER_RES
+{
+    optional CHANNEL_PROTOCOL id            = 1 [default = ID_PKT_CHANNEL_ENTER_RES];
+    optional ErrorCode  var_code            = 2;	// 없는 채널이거나 로그인 후 채널 변경이면 SystemError
+    optional int32      var_channel_id      = 3;
+    optional string     var_name            = 4;
+}
+
+// 내 채널의 접속 유저 목록 (한 번에 최대 50명)
+message CHANNEL_USER_LIST_REQ
+{
+    optional CHANNEL_PROTOCOL id            = 1 [default = ID_PKT_CHANNEL_USER_LIST_REQ];
+    optional int32      var_offset          = 2;
+}
+
+message CHANNEL_USER_LIST_RES
+{
+    optional CHANNEL_PROTOCOL id            = 1 [default = ID_PKT_CHANNEL_USER_LIST_RES];
+    optional ErrorCode  var_code            = 2;
+    optional int32      var_offset          = 3;
+    optional int32      var_total_count     = 4;
+    repeated CHANNEL_USER_INFO var_users    = 5;
+}
+
+// 내 채널의 접속 유저를 이름 일부로 검색 (최대 50명)
+message CHANNEL_USER_SEARCH_REQ
+{
+    optional CHANNEL_PROTOCOL id            = 1 [default = ID_PKT_CHANNEL_USER_SEARCH_REQ];
+    optional string     var_keyword         = 2;
+}
+
+message CHANNEL_USER_SEARCH_RES
+{
+    optional CHANNEL_PROTOCOL id            = 1 [default = ID_PKT_CHANNEL_USER_SEARCH_RES];
+    optional ErrorCode  var_code            = 2;
+    optional string     var_keyword         = 3;
+    repeated CHANNEL_USER_INFO var_users    = 4;
+}

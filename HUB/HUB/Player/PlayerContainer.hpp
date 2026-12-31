@@ -1,5 +1,6 @@
 ﻿#include "../Server/GSHub.h"
 #include "../Room/RoomContainer.h"
+#include "../Channel/Channel.h"
 
 class GSCLIENT;
 
@@ -16,9 +17,17 @@ template<template<class T> class CreationPolicy> void PlayerContainer<CreationPo
 	if (session != m_PlayerBySession.end() && session->second == player)
 		m_PlayerBySession.erase(session);
 
-	const auto machine = m_PlayerByMachine.find(player->GetMachineId());
+	const auto machine = m_PlayerByMachine.find(MachineKey(player->GetChannel(), player->GetMachineId()));
 	if (machine != m_PlayerByMachine.end() && machine->second == player)
 		m_PlayerByMachine.erase(machine);
+
+	const auto channel = m_PlayersByChannel.find(player->GetChannel());
+	if (channel != m_PlayersByChannel.end())
+	{
+		const auto member = channel->second.find(player->GetId());
+		if (member != channel->second.end() && member->second == player)
+			channel->second.erase(member);
+	}
 }
 
 template<template<class T> class CreationPolicy> void PlayerContainer<CreationPolicy>::InsertLocked(const PlayerPtr& player)
@@ -30,7 +39,8 @@ template<template<class T> class CreationPolicy> void PlayerContainer<CreationPo
 	if (player->GetFront() && player->GetFrontSid())
 		m_PlayerBySession[FrontSessionKey(player->GetFront(), player->GetFrontSid())] = player;
 	if (!player->GetMachineId().empty())
-		m_PlayerByMachine[player->GetMachineId()] = player;
+		m_PlayerByMachine[MachineKey(player->GetChannel(), player->GetMachineId())] = player;
+	m_PlayersByChannel[player->GetChannel()][player->GetId()] = player;
 }
 
 template<template<class T> class CreationPolicy> bool PlayerContainer<CreationPolicy>::Add2(PlayerPtr& pObj)
@@ -159,9 +169,9 @@ template<template<class T> class CreationPolicy> bool PlayerContainer<CreationPo
 
 	m_PendingLoginMap.erase(pendingIter);
 
-	const std::string& machineId = pNewPlayer->GetMachineId();
+	const std::string machineKey = MachineKey(pNewPlayer->GetChannel(), pNewPlayer->GetMachineId());
 	WriteLockGuard lock(m_PlayerMapLock);
-	const auto duplicate = m_PlayerByMachine.find(machineId);
+	const auto duplicate = m_PlayerByMachine.find(machineKey);
 	if (duplicate != m_PlayerByMachine.end())
 	{
 		outDuplicateByMachine = duplicate->second;
@@ -191,7 +201,7 @@ template<template<class T> class CreationPolicy> void PlayerContainer<CreationPo
 		m_PlayerMap.erase(outReplaced.back()->GetId());
 	}
 
-	const auto machine = m_PlayerByMachine.find(pNewPlayer->GetMachineId());
+	const auto machine = m_PlayerByMachine.find(MachineKey(pNewPlayer->GetChannel(), pNewPlayer->GetMachineId()));
 	if (machine != m_PlayerByMachine.end())
 	{
 		outReplaced.push_back(machine->second);
@@ -229,21 +239,25 @@ template<template<class T> class CreationPolicy> void PlayerContainer<CreationPo
 		return;
 
 	pPlayer->SetPair(ULONG_MAX);
+	auto& channelRooms = ROOMS_OF(pPlayer);
 #pragma region OMOK_FEATURE
-	ROOMMGR.DelMatchMap(pPlayer);
+	channelRooms.DelMatchMap(pPlayer);
 #pragma endregion OMOK_FEATURE
 
-	std::set<DWORD> rooms = pPlayer->GetRoom();
-	for (auto roomId : rooms)
+	std::set<DWORD> rooms;	// DB 에서도 나가야 하는 방 (매칭 방은 DB 에 없음)
+	for (auto roomId : pPlayer->GetRoom())
 	{
-		ROOMMGR.LeaveRoomPlayer(pPlayer, static_cast<int>(roomId));
+		const ROOM_PTR room = channelRooms.Search(roomId);
+		if (room == NULL || !room->IsMatchRoom())
+			rooms.insert(roomId);
+		channelRooms.LeaveRoomPlayer(pPlayer, static_cast<int>(roomId));
 	}
 
 	const INT64 dbIndex = static_cast<INT64>(pPlayer->GetDBIndex());
 	const INT64 userId = pPlayer->GetId();
 	std::string userName = pPlayer->GetName();
 
-	Hub::PostDB(dbQueueType, [pPlayer, dbIndex, userId,
+	Hub::PostDB(dbQueueType, [pPlayer, &channelRooms, dbIndex, userId,
 		userName = std::move(userName),
 		rooms = std::move(rooms)](MongoDB& db)
 	{
@@ -255,9 +269,9 @@ template<template<class T> class CreationPolicy> void PlayerContainer<CreationPo
 			const int ret = db.LeaveRoom(static_cast<int>(roomId), userId, userName);
 			if (ret == 1)
 			{
-				ROOM_PTR roomPtr = ROOMMGR.Search(roomId);
+				ROOM_PTR roomPtr = channelRooms.Search(roomId);
 				if (roomPtr != NULL && roomPtr->GetCurrPlayer() == 0)
-					ROOMMGR.Del(roomPtr, pPlayer);
+					channelRooms.Del(roomPtr, pPlayer);
 			}
 		}
 	});
@@ -301,11 +315,38 @@ template<template<class T> class CreationPolicy> PlayerPtr PlayerContainer<Creat
 	return PlayerPtr();
 }
 
-template<template<class T> class CreationPolicy> PlayerPtr PlayerContainer<CreationPolicy>::SearchByMachineId(string Id)
+template<template<class T> class CreationPolicy> PlayerPtr PlayerContainer<CreationPolicy>::SearchByMachineId(DWORD channel, const std::string& Id)
 {
 	ReadLockGuard lock(m_PlayerMapLock);
-	const auto iter = m_PlayerByMachine.find(Id);
+	const auto iter = m_PlayerByMachine.find(MachineKey(channel, Id));
 	return iter != m_PlayerByMachine.end() ? iter->second : PlayerPtr();
+}
+
+template<template<class T> class CreationPolicy> PlayerPtr PlayerContainer<CreationPolicy>::SearchInChannel(DWORD channel, INT64 Id)
+{
+	const PlayerPtr player = Search(Id);
+	return player != NULL && player->GetChannel() == channel ? player : PlayerPtr();
+}
+
+template<template<class T> class CreationPolicy> std::vector<PlayerPtr> PlayerContainer<CreationPolicy>::ChannelPlayers(DWORD channel)
+{
+	std::vector<PlayerPtr> players;
+	ReadLockGuard lock(m_PlayerMapLock);
+	const auto members = m_PlayersByChannel.find(channel);
+	if (members == m_PlayersByChannel.end())
+		return players;
+
+	players.reserve(members->second.size());
+	for (const auto& kv : members->second)
+		players.push_back(kv.second);
+	return players;
+}
+
+template<template<class T> class CreationPolicy> int PlayerContainer<CreationPolicy>::CountInChannel(DWORD channel)
+{
+	ReadLockGuard lock(m_PlayerMapLock);
+	const auto members = m_PlayersByChannel.find(channel);
+	return members != m_PlayersByChannel.end() ? static_cast<int>(members->second.size()) : 0;
 }
 
 
@@ -418,20 +459,9 @@ template<template<class T> class CreationPolicy> void PlayerContainer<CreationPo
 	printf("Total Count %d\n", static_cast<int>(players.size()));
 }
 
-template<template<class T> class CreationPolicy> template<class TYPE> void PlayerContainer<CreationPolicy>::BroadCast(TYPE MSG, INT64 INDEX)
+template<template<class T> class CreationPolicy> template<class TYPE> void PlayerContainer<CreationPolicy>::BroadCast(TYPE MSG, INT64 INDEX, DWORD channel)
 {
-	std::vector<PlayerPtr> players;
-	{
-		ReadLockGuard lock(m_PlayerMapLock);
-		players.reserve(m_PlayerMap.size());
-		for (const auto& kv : m_PlayerMap)
-		{
-			if (kv.second != NULL)
-				players.push_back(kv.second);
-		}
-	}
-
-	for (const auto& pPlayer : players)
+	for (const auto& pPlayer : ChannelPlayers(channel))
 	{
 		if (pPlayer->GetDBIndex() == INDEX)
 		{
@@ -445,7 +475,7 @@ template<template<class T> class CreationPolicy> template<class TYPE> void Playe
 }
 
 template<template<class T> class CreationPolicy> template<class TYPE> void PlayerContainer<CreationPolicy>::BroadCastByEmails(
-	TYPE MSG, const std::vector<std::string>& emails)
+	TYPE MSG, const std::vector<std::string>& emails, DWORD channel)
 {
 	if (emails.empty())
 		return;
@@ -464,19 +494,11 @@ template<template<class T> class CreationPolicy> template<class TYPE> void Playe
 	if (emailSet.empty())
 		return;
 
-	std::vector<PlayerPtr> players;
+	for (const auto& pPlayer : ChannelPlayers(channel))
 	{
-		ReadLockGuard lock(m_PlayerMapLock);
-		players.reserve(m_PlayerMap.size());
-		for (const auto& kv : m_PlayerMap)
-		{
-			if (kv.second != NULL && !kv.second->m_Email.empty() && emailSet.count(toLower(kv.second->m_Email)) > 0)
-				players.push_back(kv.second);
-		}
-	}
+		if (pPlayer->m_Email.empty() || emailSet.count(toLower(pPlayer->m_Email)) == 0)
+			continue;
 
-	for (const auto& pPlayer : players)
-	{
 		auto pPair = SERVER.GetClient(pPlayer->GetPair());
 		if (pPair != NULL)
 		{
