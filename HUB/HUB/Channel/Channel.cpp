@@ -51,6 +51,7 @@ ChannelContainer::ChannelContainer()
 	m_Channels.push_back(std::make_unique<Channel>(ChannelOmok, "OMOK", true));
 	m_Channels.push_back(std::make_unique<Channel>(ChannelCca, "CCA", false));
 	m_Channels.push_back(std::make_unique<Channel>(ChannelGwpm, "GWPM", true));
+	m_Channels.push_back(std::make_unique<Channel>(ChannelSafe, "SAFE", false));
 }
 
 Channel* ChannelContainer::Search(DWORD channelId) const

@@ -462,4 +462,51 @@ public:
 	 */
 	void UpdateAccountProfile(int64_t Index, const std::string& pictureUrl, const std::string& locale, const std::string& defaultName);
 #pragma endregion OMOK_FEATURE
+
+#pragma region SAFE_FEATURE
+	// 자녀 안심앱의 가족 (구현: MongoDB_Safe.cpp). 계정 하나는 가족 하나에만 속한다.
+	//   SAFE_MEMBERS: _id = 계정 번호, FamilyId, Role, Name, JoinedAtMs
+	//   SAFE_INVITES: _id = 초대 코드, FamilyId, Role, CreatedBy, InviterName, ExpiresAtMs
+	// Role 은 SAFE.proto 의 SAFE_ROLE (1 = 부모, 2 = 자녀)
+	struct SafeMember
+	{
+		int64_t index = -1;
+		std::string familyId;
+		int role = 0;
+		std::string name;
+		int64_t joinedAtMs = 0;
+	};
+
+	struct SafeInvite
+	{
+		std::string familyId;
+		int role = 0;
+		int64_t createdBy = -1;
+		std::string inviterName;
+	};
+
+	/** @brief 계정의 가족 정보를 찾습니다. 0 = 찾음, 1 = 가족 없음, -1 = DB 오류 */
+	int SafeFindMember(int64_t index, SafeMember& out);
+
+	/** @brief 가족 구성원을 참여한 순서로 조회합니다. 0 = 성공, -1 = DB 오류 */
+	int SafeListMembers(const std::string& familyId, std::vector<SafeMember>& out);
+
+	/** @brief 부모 한 명으로 새 가족을 만듭니다. 0 = 성공, 1 = 이미 가족이 있음, -1 = DB 오류 */
+	int SafeCreateFamily(int64_t index, const std::string& name);
+
+	/** @brief 초대 코드를 저장하고, 같은 사람이 전에 만든 코드는 지웁니다. 0 = 성공, 1 = 이미 쓰이는 코드, -1 = DB 오류 */
+	int SafeCreateInvite(const std::string& code, const SafeInvite& invite, int validSeconds);
+
+	/** @brief 유효한 초대 코드를 조회합니다 (사용하지 않음). 0 = 찾음, 1 = 없거나 지남, -1 = DB 오류 */
+	int SafeFindInvite(const std::string& code, SafeInvite& out);
+
+	/**
+	 * @brief 초대 코드를 한 번 사용해 가족에 참여합니다.
+	 * @return 0 = 성공, 1 = 쓸 수 없는 코드, 2 = 이미 가족이 있음, 3 = 인원 초과, -1 = DB 오류
+	 */
+	int SafeJoin(const std::string& code, int64_t index, const std::string& name, int maxMembers);
+
+	/** @brief 가족에서 나갑니다. 남은 부모가 없으면 가족과 초대 코드를 모두 지웁니다. 0 = 성공, 1 = 가족 없음, -1 = DB 오류 */
+	int SafeLeave(int64_t index);
+#pragma endregion SAFE_FEATURE
 };

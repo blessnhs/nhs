@@ -20,7 +20,7 @@ DESCRIPTOR = _descriptor.FileDescriptor(
   package='',
   syntax='proto2',
   serialized_options=b'H\001',
-  serialized_pb=b'\n\rCHANNEL.proto\x1a\nEnum.proto\"j\n\x11\x43HANNEL_USER_INFO\x12\x15\n\rvar_player_id\x18\x01 \x01(\x03\x12\x10\n\x08var_name\x18\x02 \x01(\t\x12\x17\n\x0fvar_picture_uri\x18\x03 \x01(\t\x12\x13\n\x0bvar_in_room\x18\x04 \x01(\x08\"d\n\x11\x43HANNEL_ENTER_REQ\x12\x37\n\x02id\x18\x01 \x01(\x0e\x32\x11.CHANNEL_PROTOCOL:\x18ID_PKT_CHANNEL_ENTER_REQ\x12\x16\n\x0evar_channel_id\x18\x02 \x01(\x05\"\x94\x01\n\x11\x43HANNEL_ENTER_RES\x12\x37\n\x02id\x18\x01 \x01(\x0e\x32\x11.CHANNEL_PROTOCOL:\x18ID_PKT_CHANNEL_ENTER_RES\x12\x1c\n\x08var_code\x18\x02 \x01(\x0e\x32\n.ErrorCode\x12\x16\n\x0evar_channel_id\x18\x03 \x01(\x05\x12\x10\n\x08var_name\x18\x04 \x01(\t\"h\n\x15\x43HANNEL_USER_LIST_REQ\x12;\n\x02id\x18\x01 \x01(\x0e\x32\x11.CHANNEL_PROTOCOL:\x1cID_PKT_CHANNEL_USER_LIST_REQ\x12\x12\n\nvar_offset\x18\x02 \x01(\x05\"\xc6\x01\n\x15\x43HANNEL_USER_LIST_RES\x12;\n\x02id\x18\x01 \x01(\x0e\x32\x11.CHANNEL_PROTOCOL:\x1cID_PKT_CHANNEL_USER_LIST_RES\x12\x1c\n\x08var_code\x18\x02 \x01(\x0e\x32\n.ErrorCode\x12\x12\n\nvar_offset\x18\x03 \x01(\x05\x12\x17\n\x0fvar_total_count\x18\x04 \x01(\x05\x12%\n\tvar_users\x18\x05 \x03(\x0b\x32\x12.CHANNEL_USER_INFO\"m\n\x17\x43HANNEL_USER_SEARCH_REQ\x12=\n\x02id\x18\x01 \x01(\x0e\x32\x11.CHANNEL_PROTOCOL:\x1eID_PKT_CHANNEL_USER_SEARCH_REQ\x12\x13\n\x0bvar_keyword\x18\x02 \x01(\t\"\xb2\x01\n\x17\x43HANNEL_USER_SEARCH_RES\x12=\n\x02id\x18\x01 \x01(\x0e\x32\x11.CHANNEL_PROTOCOL:\x1eID_PKT_CHANNEL_USER_SEARCH_RES\x12\x1c\n\x08var_code\x18\x02 \x01(\x0e\x32\n.ErrorCode\x12\x13\n\x0bvar_keyword\x18\x03 \x01(\t\x12%\n\tvar_users\x18\x04 \x03(\x0b\x32\x12.CHANNEL_USER_INFO*O\n\nCHANNEL_ID\x12\x0f\n\x0b\x43hannelNone\x10\x00\x12\x0f\n\x0b\x43hannelOmok\x10\x01\x12\x0e\n\nChannelCca\x10\x02\x12\x0f\n\x0b\x43hannelGwpm\x10\x03*\xe0\x01\n\x10\x43HANNEL_PROTOCOL\x12\x1d\n\x18ID_PKT_CHANNEL_ENTER_REQ\x10\xe8\x07\x12\x1d\n\x18ID_PKT_CHANNEL_ENTER_RES\x10\xe9\x07\x12!\n\x1cID_PKT_CHANNEL_USER_LIST_REQ\x10\xea\x07\x12!\n\x1cID_PKT_CHANNEL_USER_LIST_RES\x10\xeb\x07\x12#\n\x1eID_PKT_CHANNEL_USER_SEARCH_REQ\x10\xec\x07\x12#\n\x1eID_PKT_CHANNEL_USER_SEARCH_RES\x10\xed\x07\x42\x02H\x01'
+  serialized_pb=b'\n\rCHANNEL.proto\x1a\nEnum.proto\"j\n\x11\x43HANNEL_USER_INFO\x12\x15\n\rvar_player_id\x18\x01 \x01(\x03\x12\x10\n\x08var_name\x18\x02 \x01(\t\x12\x17\n\x0fvar_picture_uri\x18\x03 \x01(\t\x12\x13\n\x0bvar_in_room\x18\x04 \x01(\x08\"d\n\x11\x43HANNEL_ENTER_REQ\x12\x37\n\x02id\x18\x01 \x01(\x0e\x32\x11.CHANNEL_PROTOCOL:\x18ID_PKT_CHANNEL_ENTER_REQ\x12\x16\n\x0evar_channel_id\x18\x02 \x01(\x05\"\x94\x01\n\x11\x43HANNEL_ENTER_RES\x12\x37\n\x02id\x18\x01 \x01(\x0e\x32\x11.CHANNEL_PROTOCOL:\x18ID_PKT_CHANNEL_ENTER_RES\x12\x1c\n\x08var_code\x18\x02 \x01(\x0e\x32\n.ErrorCode\x12\x16\n\x0evar_channel_id\x18\x03 \x01(\x05\x12\x10\n\x08var_name\x18\x04 \x01(\t\"h\n\x15\x43HANNEL_USER_LIST_REQ\x12;\n\x02id\x18\x01 \x01(\x0e\x32\x11.CHANNEL_PROTOCOL:\x1cID_PKT_CHANNEL_USER_LIST_REQ\x12\x12\n\nvar_offset\x18\x02 \x01(\x05\"\xc6\x01\n\x15\x43HANNEL_USER_LIST_RES\x12;\n\x02id\x18\x01 \x01(\x0e\x32\x11.CHANNEL_PROTOCOL:\x1cID_PKT_CHANNEL_USER_LIST_RES\x12\x1c\n\x08var_code\x18\x02 \x01(\x0e\x32\n.ErrorCode\x12\x12\n\nvar_offset\x18\x03 \x01(\x05\x12\x17\n\x0fvar_total_count\x18\x04 \x01(\x05\x12%\n\tvar_users\x18\x05 \x03(\x0b\x32\x12.CHANNEL_USER_INFO\"m\n\x17\x43HANNEL_USER_SEARCH_REQ\x12=\n\x02id\x18\x01 \x01(\x0e\x32\x11.CHANNEL_PROTOCOL:\x1eID_PKT_CHANNEL_USER_SEARCH_REQ\x12\x13\n\x0bvar_keyword\x18\x02 \x01(\t\"\xb2\x01\n\x17\x43HANNEL_USER_SEARCH_RES\x12=\n\x02id\x18\x01 \x01(\x0e\x32\x11.CHANNEL_PROTOCOL:\x1eID_PKT_CHANNEL_USER_SEARCH_RES\x12\x1c\n\x08var_code\x18\x02 \x01(\x0e\x32\n.ErrorCode\x12\x13\n\x0bvar_keyword\x18\x03 \x01(\t\x12%\n\tvar_users\x18\x04 \x03(\x0b\x32\x12.CHANNEL_USER_INFO*`\n\nCHANNEL_ID\x12\x0f\n\x0b\x43hannelNone\x10\x00\x12\x0f\n\x0b\x43hannelOmok\x10\x01\x12\x0e\n\nChannelCca\x10\x02\x12\x0f\n\x0b\x43hannelGwpm\x10\x03\x12\x0f\n\x0b\x43hannelSafe\x10\x04*\xe0\x01\n\x10\x43HANNEL_PROTOCOL\x12\x1d\n\x18ID_PKT_CHANNEL_ENTER_REQ\x10\xe8\x07\x12\x1d\n\x18ID_PKT_CHANNEL_ENTER_RES\x10\xe9\x07\x12!\n\x1cID_PKT_CHANNEL_USER_LIST_REQ\x10\xea\x07\x12!\n\x1cID_PKT_CHANNEL_USER_LIST_RES\x10\xeb\x07\x12#\n\x1eID_PKT_CHANNEL_USER_SEARCH_REQ\x10\xec\x07\x12#\n\x1eID_PKT_CHANNEL_USER_SEARCH_RES\x10\xed\x07\x42\x02H\x01'
   ,
   dependencies=[Enum__pb2.DESCRIPTOR,])
 
@@ -46,11 +46,15 @@ _CHANNEL_ID = _descriptor.EnumDescriptor(
       name='ChannelGwpm', index=3, number=3,
       serialized_options=None,
       type=None),
+    _descriptor.EnumValueDescriptor(
+      name='ChannelSafe', index=4, number=4,
+      serialized_options=None,
+      type=None),
   ],
   containing_type=None,
   serialized_options=None,
   serialized_start=989,
-  serialized_end=1068,
+  serialized_end=1085,
 )
 _sym_db.RegisterEnumDescriptor(_CHANNEL_ID)
 
@@ -88,8 +92,8 @@ _CHANNEL_PROTOCOL = _descriptor.EnumDescriptor(
   ],
   containing_type=None,
   serialized_options=None,
-  serialized_start=1071,
-  serialized_end=1295,
+  serialized_start=1088,
+  serialized_end=1312,
 )
 _sym_db.RegisterEnumDescriptor(_CHANNEL_PROTOCOL)
 
@@ -98,6 +102,7 @@ ChannelNone = 0
 ChannelOmok = 1
 ChannelCca = 2
 ChannelGwpm = 3
+ChannelSafe = 4
 ID_PKT_CHANNEL_ENTER_REQ = 1000
 ID_PKT_CHANNEL_ENTER_RES = 1001
 ID_PKT_CHANNEL_USER_LIST_REQ = 1002

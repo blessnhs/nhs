@@ -29,6 +29,8 @@ public:
 
 	DWORD DefaultChannel;	// CHANNEL_ENTER_REQ 를 보내지 않는 구버전 앱이 들어갈 채널 (CHANNEL.proto 의 CHANNEL_ID)
 
+	CHAR SafeGoogleClientId[MAX_CHAR_LENGTH];	// SAFE 채널 로그인에 허용할 구글 웹 클라이언트 ID
+
 	CHAR ODBC_NAME[MAX_CHAR_LENGTH];
 	CHAR ODBC_ID[MAX_CHAR_LENGTH];
 	CHAR ODBC_PWD[MAX_CHAR_LENGTH];

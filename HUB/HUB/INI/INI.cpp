@@ -9,6 +9,9 @@ VOID HubINI::Load()
 	DefaultChannel = GetPrivateProfileInt(("SERVER"), ("DEFAULT_CHANNEL"), 2 /*CCA*/, (Name.c_str()));
 
 
+	GetPrivateProfileString(("SAFE"), ("GOOGLE_CLIENT_ID"), ("926850429943-envuu4ga9i133mbaq5hd77g1b9bdcrj5.apps.googleusercontent.com"),
+		SafeGoogleClientId, sizeof(SafeGoogleClientId), (Name.c_str()));
+
 	CHAR Default_Version[10];
 	GetPrivateProfileString(("SERVER"), ("VERSION"), ("1.0"), Default_Version, sizeof(Default_Version), (Name.c_str()));
 

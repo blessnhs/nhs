@@ -43,14 +43,15 @@ public static partial class CHANNELReflection {
           "F0NIQU5ORUxfVVNFUl9TRUFSQ0hfUkVTEj0KAmlkGAEgASgOMhEuQ0hBTk5F",
           "TF9QUk9UT0NPTDoeSURfUEtUX0NIQU5ORUxfVVNFUl9TRUFSQ0hfUkVTEhwK",
           "CHZhcl9jb2RlGAIgASgOMgouRXJyb3JDb2RlEhMKC3Zhcl9rZXl3b3JkGAMg",
-          "ASgJEiUKCXZhcl91c2VycxgEIAMoCzISLkNIQU5ORUxfVVNFUl9JTkZPKk8K",
+          "ASgJEiUKCXZhcl91c2VycxgEIAMoCzISLkNIQU5ORUxfVVNFUl9JTkZPKmAK",
           "CkNIQU5ORUxfSUQSDwoLQ2hhbm5lbE5vbmUQABIPCgtDaGFubmVsT21vaxAB",
-          "Eg4KCkNoYW5uZWxDY2EQAhIPCgtDaGFubmVsR3dwbRADKuABChBDSEFOTkVM",
-          "X1BST1RPQ09MEh0KGElEX1BLVF9DSEFOTkVMX0VOVEVSX1JFURDoBxIdChhJ",
-          "RF9QS1RfQ0hBTk5FTF9FTlRFUl9SRVMQ6QcSIQocSURfUEtUX0NIQU5ORUxf",
-          "VVNFUl9MSVNUX1JFURDqBxIhChxJRF9QS1RfQ0hBTk5FTF9VU0VSX0xJU1Rf",
-          "UkVTEOsHEiMKHklEX1BLVF9DSEFOTkVMX1VTRVJfU0VBUkNIX1JFURDsBxIj",
-          "Ch5JRF9QS1RfQ0hBTk5FTF9VU0VSX1NFQVJDSF9SRVMQ7QdCAkgB"));
+          "Eg4KCkNoYW5uZWxDY2EQAhIPCgtDaGFubmVsR3dwbRADEg8KC0NoYW5uZWxT",
+          "YWZlEAQq4AEKEENIQU5ORUxfUFJPVE9DT0wSHQoYSURfUEtUX0NIQU5ORUxf",
+          "RU5URVJfUkVREOgHEh0KGElEX1BLVF9DSEFOTkVMX0VOVEVSX1JFUxDpBxIh",
+          "ChxJRF9QS1RfQ0hBTk5FTF9VU0VSX0xJU1RfUkVREOoHEiEKHElEX1BLVF9D",
+          "SEFOTkVMX1VTRVJfTElTVF9SRVMQ6wcSIwoeSURfUEtUX0NIQU5ORUxfVVNF",
+          "Ul9TRUFSQ0hfUkVREOwHEiMKHklEX1BLVF9DSEFOTkVMX1VTRVJfU0VBUkNI",
+          "X1JFUxDtB0ICSAE="));
     descriptor = pbr::FileDescriptor.FromGeneratedCode(descriptorData,
         new pbr::FileDescriptor[] { global::EnumReflection.Descriptor, },
         new pbr::GeneratedClrTypeInfo(new[] {typeof(global::CHANNEL_ID), typeof(global::CHANNEL_PROTOCOL), }, null, new pbr::GeneratedClrTypeInfo[] {
@@ -84,6 +85,10 @@ public enum CHANNEL_ID {
   /// GWPM
   /// </summary>
   [pbr::OriginalName("ChannelGwpm")] ChannelGwpm = 3,
+  /// <summary>
+  /// SAFE (자녀 안심앱)
+  /// </summary>
+  [pbr::OriginalName("ChannelSafe")] ChannelSafe = 4,
 }
 
 public enum CHANNEL_PROTOCOL {

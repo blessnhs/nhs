@@ -76,6 +76,12 @@ using namespace std;
 
 
 
+// 다른 구현 파일(MongoDB_Safe.cpp)이 같은 커넥션 풀을 쓰기 위한 함수
+mongocxx::pool& SharedMongoPool()
+{
+	return GetPool();
+}
+
 void MongoDB::CreateIndex()
 {
 	//디비에서하기로함
@@ -2013,6 +2019,10 @@ int MongoDB::ValidateDeviceSession(int64_t index, const std::string& machine_id,
 int MongoDB::DeleteAccountData(int64_t index)
 {
 	if (index < 0)
+		return -1;
+
+	// 자녀 안심앱의 가족에서도 나간다. 마지막 부모면 가족 전체가 정리된다.
+	if (SafeLeave(index) < 0)
 		return -1;
 
 	try

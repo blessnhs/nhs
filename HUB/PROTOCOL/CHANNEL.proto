@@ -14,6 +14,7 @@ enum CHANNEL_ID
 	ChannelOmok = 1;	// SJS_OMOK
 	ChannelCca  = 2;	// CCApp
 	ChannelGwpm = 3;	// GWPM
+	ChannelSafe = 4;	// SAFE (자녀 안심앱)
 }
 
 enum CHANNEL_PROTOCOL

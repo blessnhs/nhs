@@ -1,6 +1,7 @@
 ﻿#include "StdAfx.h"
 #include "PacketRegistry.h"
 #include "GooglePlayBilling.h"
+#include "CHANNEL.pb.h"
 #include <bcrypt.h>
 #include <objbase.h>
 #pragma comment(lib, "bcrypt.lib")
@@ -47,6 +48,7 @@ namespace
 	{
 		bool valid = false;
 		std::string sub;
+		std::string aud;	// 이 토큰을 발급받은 앱(구글 웹 클라이언트 ID)
 		std::string email;
 		std::string name;
 		std::string picture;
@@ -79,6 +81,7 @@ namespace
 				};
 
 				readField(U("sub"), info.sub);
+				readField(U("aud"), info.aud);
 				readField(U("email"), info.email);
 				readField(U("name"), info.name);
 				readField(U("picture"), info.picture);
@@ -154,6 +157,10 @@ HUB_PACKET_NOLOGIN(LOGIN_REQ)
 		GoogleAuthInfo auth = GetGoogleAuth(token);
 		if (!PLAYERMGR.IsPendingLoginActive(frontId, frontSid, loginGen))
 			return;
+
+		// 자녀 위치를 다루는 앱이므로, 다른 앱이 받은 구글 토큰으로는 로그인할 수 없다.
+		if (channel == ChannelSafe && auth.aud != INI.SafeGoogleClientId)
+			auth.valid = false;
 
 		if (!auth.valid)
 		{

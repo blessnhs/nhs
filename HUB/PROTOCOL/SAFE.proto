@@ -1,0 +1,143 @@
+syntax = "proto2";
+
+option optimize_for = SPEED;
+
+// 자녀 안심앱(SAFE 채널) 전용 프로토콜. 기존 .proto 는 바꾸지 않고 여기에만 추가한다.
+// 패킷 번호는 1100 번부터 쓴다. SAFE 채널로 로그인한 유저만 쓸 수 있다.
+
+enum SAFE_PROTOCOL
+{
+	ID_PKT_SAFE_FAMILY_REQ = 1100;
+	ID_PKT_SAFE_FAMILY_RES = 1101;
+	ID_PKT_SAFE_FAMILY_CREATE_REQ = 1102;
+	ID_PKT_SAFE_FAMILY_CREATE_RES = 1103;
+	ID_PKT_SAFE_INVITE_CREATE_REQ = 1104;
+	ID_PKT_SAFE_INVITE_CREATE_RES = 1105;
+	ID_PKT_SAFE_INVITE_CHECK_REQ = 1106;
+	ID_PKT_SAFE_INVITE_CHECK_RES = 1107;
+	ID_PKT_SAFE_JOIN_REQ = 1108;
+	ID_PKT_SAFE_JOIN_RES = 1109;
+	ID_PKT_SAFE_LEAVE_REQ = 1110;
+	ID_PKT_SAFE_LEAVE_RES = 1111;
+	ID_PKT_SAFE_FAMILY_NTY = 1112;
+}
+
+// 번호는 DB(SAFE_MEMBERS, SAFE_INVITES)에 저장되므로 바꾸지 않는다.
+enum SAFE_ROLE
+{
+	SafeRoleNone = 0;	// 아직 가족이 없음
+	SafeRoleParent = 1;
+	SafeRoleChild = 2;
+}
+
+enum SAFE_RESULT
+{
+	SafeOk = 0;
+	SafeDbError = 1;
+	SafeNotAllowed = 2;			// 권한 없음 (부모만 가능 등)
+	SafeInviteInvalid = 3;		// 없거나, 지났거나, 이미 쓴 초대 코드
+	SafeAlreadyInFamily = 4;
+	SafeFamilyFull = 5;
+	SafeTooManyTries = 6;		// 틀린 코드를 너무 많이 입력함
+	SafeConsentRequired = 7;	// 위치 공유 동의 없이 참여하려 함
+}
+
+message SAFE_MEMBER
+{
+    optional int64      var_index           = 1;	// 계정 번호
+    optional SAFE_ROLE  var_role            = 2;
+    optional string     var_name            = 3;
+    optional bool       var_online          = 4;
+    optional int64      var_joined_at       = 5;	// UTC, 밀리초
+    optional bool       var_is_me           = 6;
+}
+
+// 내 가족 조회. 앱은 60초마다 보내 접속 유지(하트비트)로도 쓴다.
+message SAFE_FAMILY_REQ
+{
+    optional SAFE_PROTOCOL id               = 1 [default = ID_PKT_SAFE_FAMILY_REQ];
+}
+
+message SAFE_FAMILY_RES
+{
+    optional SAFE_PROTOCOL id               = 1 [default = ID_PKT_SAFE_FAMILY_RES];
+    optional SAFE_RESULT var_result         = 2;
+    optional SAFE_ROLE  var_my_role         = 3;	// 가족이 없으면 SafeRoleNone
+    repeated SAFE_MEMBER var_members        = 4;
+}
+
+// 부모로 새 가족 만들기
+message SAFE_FAMILY_CREATE_REQ
+{
+    optional SAFE_PROTOCOL id               = 1 [default = ID_PKT_SAFE_FAMILY_CREATE_REQ];
+}
+
+message SAFE_FAMILY_CREATE_RES
+{
+    optional SAFE_PROTOCOL id               = 1 [default = ID_PKT_SAFE_FAMILY_CREATE_RES];
+    optional SAFE_RESULT var_result         = 2;
+}
+
+// 부모가 초대 코드 만들기. 전에 만든 코드는 못 쓰게 된다.
+message SAFE_INVITE_CREATE_REQ
+{
+    optional SAFE_PROTOCOL id               = 1 [default = ID_PKT_SAFE_INVITE_CREATE_REQ];
+    optional SAFE_ROLE  var_role            = 2;	// 초대할 사람의 역할
+}
+
+message SAFE_INVITE_CREATE_RES
+{
+    optional SAFE_PROTOCOL id               = 1 [default = ID_PKT_SAFE_INVITE_CREATE_RES];
+    optional SAFE_RESULT var_result         = 2;
+    optional string     var_invite_code     = 3;
+    optional SAFE_ROLE  var_role            = 4;
+    optional int32      var_valid_seconds   = 5;
+}
+
+// 참여하기 전에 누가 초대했는지 확인. 코드를 쓰지는 않는다.
+message SAFE_INVITE_CHECK_REQ
+{
+    optional SAFE_PROTOCOL id               = 1 [default = ID_PKT_SAFE_INVITE_CHECK_REQ];
+    optional string     var_invite_code     = 2;
+}
+
+message SAFE_INVITE_CHECK_RES
+{
+    optional SAFE_PROTOCOL id               = 1 [default = ID_PKT_SAFE_INVITE_CHECK_RES];
+    optional SAFE_RESULT var_result         = 2;
+    optional string     var_invite_code     = 3;
+    optional string     var_inviter_name    = 4;
+    optional SAFE_ROLE  var_role            = 5;
+}
+
+message SAFE_JOIN_REQ
+{
+    optional SAFE_PROTOCOL id               = 1 [default = ID_PKT_SAFE_JOIN_REQ];
+    optional string     var_invite_code     = 2;
+    optional bool       var_consent         = 3;	// 자녀로 참여할 때 위치 공유에 동의했는지
+}
+
+message SAFE_JOIN_RES
+{
+    optional SAFE_PROTOCOL id               = 1 [default = ID_PKT_SAFE_JOIN_RES];
+    optional SAFE_RESULT var_result         = 2;
+}
+
+// 가족에서 나가기, 또는 부모가 자녀를 내보내기. 마지막 부모가 나가면 가족 전체가 없어진다.
+message SAFE_LEAVE_REQ
+{
+    optional SAFE_PROTOCOL id               = 1 [default = ID_PKT_SAFE_LEAVE_REQ];
+    optional int64      var_index           = 2;	// 내보낼 자녀의 계정 번호. 비우면 나 자신
+}
+
+message SAFE_LEAVE_RES
+{
+    optional SAFE_PROTOCOL id               = 1 [default = ID_PKT_SAFE_LEAVE_RES];
+    optional SAFE_RESULT var_result         = 2;
+}
+
+// HUB → 클라이언트. 가족 구성이 바뀌었으니 SAFE_FAMILY_REQ 로 다시 받으라는 알림
+message SAFE_FAMILY_NTY
+{
+    optional SAFE_PROTOCOL id               = 1 [default = ID_PKT_SAFE_FAMILY_NTY];
+}

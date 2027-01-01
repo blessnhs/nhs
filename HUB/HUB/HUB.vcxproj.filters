@@ -135,10 +135,16 @@
     <ClCompile Include="$(ProtocolCppDir)\CHANNEL.pb.cc">
       <Filter>Protocol</Filter>
     </ClCompile>
+    <ClCompile Include="$(ProtocolCppDir)\SAFE.pb.cc">
+      <Filter>Protocol</Filter>
+    </ClCompile>
     <ClCompile Include="Channel\Channel.cpp">
       <Filter>Channel</Filter>
     </ClCompile>
     <ClCompile Include="Server\HubPackets_Channel.cpp">
+      <Filter>Server</Filter>
+    </ClCompile>
+    <ClCompile Include="Server\HubPackets_Safe.cpp">
       <Filter>Server</Filter>
     </ClCompile>
     <ClCompile Include="$(ProtocolCppDir)\CLI.GS.pb.cc">
@@ -225,6 +231,9 @@
       <Filter>Player</Filter>
     </ClInclude>
     <ClInclude Include="$(ProtocolCppDir)\CHANNEL.pb.h">
+      <Filter>Protocol</Filter>
+    </ClInclude>
+    <ClInclude Include="$(ProtocolCppDir)\SAFE.pb.h">
       <Filter>Protocol</Filter>
     </ClInclude>
     <ClInclude Include="Channel\Channel.h">
