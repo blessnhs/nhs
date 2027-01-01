@@ -39,8 +39,7 @@
    - 패키지 이름: `com.blessnhs.safefamily` (임시로 정한 이름. 바꾸려면 `SafeFamily.Maui.csproj`의 `ApplicationId`. Play에 올린 뒤에는 바꿀 수 없다)
    - SHA-1: 앱을 서명하는 키의 값
 2. **HUB 다시 빌드:** `HUB`와 `MongoDB` 프로젝트. Front는 그대로 둔다.
-3. **TLS 설정:** `Doc/SAFE_TLS_설정.md`. 하지 않으면 앱이 서버에 접속하지 않는다.
-4. **앱 빌드:** Visual Studio에서 `SAFE/SafeFamily.slnx`를 연다.
+3. **앱 빌드:** Visual Studio에서 `SAFE/SafeFamily.slnx`를 연다.
 
 구글 웹 클라이언트 ID는 기존 앱과 같은 것을 쓴다. 다른 프로젝트에 등록하면 `GoogleSignIn.cs`의 `WebClientId`와 `Hub.ini`를 같은 값으로 바꾼다.
 
@@ -53,7 +52,7 @@ GOOGLE_CLIENT_ID=...apps.googleusercontent.com
 
 - SAFE 채널은 구글 토큰이 **우리 앱용으로 발급된 것인지** 확인한다. 기존 세 앱의 로그인은 이 확인을 하지 않는다. 다른 서비스가 받은 토큰으로도 로그인될 수 있으므로 나중에 같이 적용하는 것이 좋다.
 - 로그인 세션은 폰의 암호화 저장소에 두고, 백업되지 않게 했다.
-- 폰과 서버 사이 통신은 TLS로 암호화한다. 서버에 stunnel을 설치해야 접속된다: `Doc/SAFE_TLS_설정.md`
+- **폰과 서버 사이 통신은 암호화되지 않는다** (기존 세 앱과 같음). 같은 와이파이 등 중간에 있는 사람이 로그인 정보와 자녀 위치를 볼 수 있다.
 - 계정 탈퇴는 계정 단위다. 다른 앱에서 탈퇴해도 가족에서 나가게 된다.
 
 ## 확인한 것과 못 한 것

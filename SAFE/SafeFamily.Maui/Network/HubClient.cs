@@ -1,5 +1,4 @@
 using System.Net.Sockets;
-using System.Security.Authentication;
 using Google.Protobuf;
 
 namespace SafeFamily.Network;
@@ -15,7 +14,7 @@ public enum HubState
 /// HUB 연결. 끊기면 간격을 늘려 가며 다시 접속하고 로그인까지 마친다.
 /// 이벤트는 백그라운드 스레드에서 호출된다.
 /// </summary>
-public sealed class HubClient(string host, int port, IReadOnlyCollection<string> pins, Func<string> machineId, Func<string> machineName)
+public sealed class HubClient(string host, int port, Func<string> machineId, Func<string> machineName)
 {
     private static readonly TimeSpan ReplyTimeout = TimeSpan.FromSeconds(10);
     private static readonly TimeSpan LoginTimeout = TimeSpan.FromSeconds(30);
@@ -35,9 +34,6 @@ public sealed class HubClient(string host, int port, IReadOnlyCollection<string>
 
     /// <summary>더 이상 이 로그인으로 접속할 수 없음. 인자는 사용자에게 보여 줄 이유</summary>
     public event Action<string>? SignedOut;
-
-    /// <summary>서버의 TLS 공개키가 앱이 아는 것과 다름. 접속하지 않고 계속 다시 시도한다.</summary>
-    public event Action? ServerNotTrusted;
 
     /// <summary>서버가 먼저 보낸 패킷 (번호, 본문)</summary>
     public event Action<int, byte[]>? Pushed;
@@ -119,7 +115,7 @@ public sealed class HubClient(string host, int port, IReadOnlyCollection<string>
             {
                 using var timeout = CancellationTokenSource.CreateLinkedTokenSource(token);
                 timeout.CancelAfter(LoginTimeout);
-                using var stream = await PacketStream.ConnectAsync(host, port, pins, timeout.Token);
+                using var stream = await PacketStream.ConnectAsync(host, port, timeout.Token);
 
                 var (result, newSession) = await LoginAsync(stream, session, googleIdToken, timeout.Token);
                 if (result == LoginResult.Refused)
@@ -139,12 +135,6 @@ public sealed class HubClient(string host, int port, IReadOnlyCollection<string>
                     End("다른 곳에서 로그인해 연결이 끊겼습니다.", token);
                     return;
                 }
-            }
-            catch (AuthenticationException)
-            {
-                System.Diagnostics.Trace.TraceWarning("HUB TLS certificate was rejected.");
-                if (!token.IsCancellationRequested)
-                    ServerNotTrusted?.Invoke();
             }
             catch (Exception ex) when (ex is IOException or SocketException or OperationCanceledException or
                 ObjectDisposedException or InvalidDataException or InvalidProtocolBufferException)

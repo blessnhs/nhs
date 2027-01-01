@@ -6,7 +6,7 @@ namespace SafeFamily;
 public sealed class App : Application
 {
     private const string ServerHost = "blessnhs.iptime.org";
-    private const int ServerPort = 20443;  // stunnel(TLS) → Front 20000. SAFE/Tls 참고
+    private const int ServerPort = 20000;
 
     private readonly HubClient _hub;
     private readonly FamilyService _family;
@@ -16,7 +16,7 @@ public sealed class App : Application
     public App()
     {
         UserAppTheme = AppTheme.Light;
-        _hub = new HubClient(ServerHost, ServerPort, ServerPins.Sha256, MachineId, () => DeviceInfo.Current.Model);
+        _hub = new HubClient(ServerHost, ServerPort, MachineId, () => DeviceInfo.Current.Model);
         _family = new FamilyService(_hub);
         _window = new Window(new WaitPage());
 
@@ -26,8 +26,6 @@ public sealed class App : Application
                 await session.SaveAsync();
         });
         _hub.SignedOut += reason => MainThread.BeginInvokeOnMainThread(() => SignOut(reason));
-        _hub.ServerNotTrusted += () => MainThread.BeginInvokeOnMainThread(() =>
-            (_window.Page as WaitPage)?.ShowWarning("서버의 보안 인증서를 확인할 수 없어 접속하지 않았습니다. 다른 네트워크에서 다시 시도하거나 앱을 업데이트해 주세요."));
         _hub.StateChanged += _ => MainThread.BeginInvokeOnMainThread(ShowState);
         _family.Changed += () => MainThread.BeginInvokeOnMainThread(ShowState);
         _ = ResumeSessionAsync();
@@ -44,9 +42,6 @@ public sealed class App : Application
 
     public async Task SignInAsync()
     {
-        if (ServerPins.Sha256.Length == 0)
-            throw new InvalidOperationException("서버 인증서 정보 없이 빌드된 앱입니다. SAFE/Tls/setup-tls.ps1 을 실행한 뒤 다시 빌드하세요.");
-
         var idToken = await GoogleSignIn.RequestIdTokenAsync();
         if (idToken != null)
             Connect(null, idToken);
