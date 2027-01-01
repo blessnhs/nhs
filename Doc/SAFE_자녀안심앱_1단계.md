@@ -60,9 +60,9 @@ GOOGLE_CLIENT_ID=...apps.googleusercontent.com
 - 확인
   - DB 코드: MongoDB 호환 서버(FerretDB)에 붙여 35개 항목 통과. 16명이 같은 코드를 동시에 쓰거나 두 부모가 동시에 나가는 경우 포함
   - 앱 통신: 가짜 HUB로 로그인, 재접속, 응답 없음, 강제 로그아웃 등 20개 항목 통과
-  - 앱 전체: .NET 10 안드로이드 기준으로 C# 컴파일 성공
+  - 앱 전체: 리눅스의 .NET 11.0.101로 Release APK 빌드 성공 (오류 0, 약 30MB)
   - HUB: 리눅스에서 컴파일 검사. 새 `MongoDB_Safe.cpp`는 이 검사로는 판정할 수 없어(기존 `MongoDB.cpp`도 같은 오류) 위의 DB 시험으로 대신함
-- 미확인: Visual Studio 빌드, .NET 11 APK 빌드, 실제 MongoDB, 실제 폰에서의 로그인과 화면 모양
+- 미확인: HUB의 Visual Studio 빌드, 실제 MongoDB, 실제 폰에서의 로그인과 화면 모양
 
 ## 다음 단계
 

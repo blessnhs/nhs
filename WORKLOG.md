@@ -5,7 +5,7 @@
   - 새 앱 `SAFE/SafeFamily.Maui`: 구글 로그인, 가족 만들기, 초대 코드, 자녀의 위치 공유 동의, 가족 목록. 위치, 안심 구역, SOS는 아직 없음
   - HUB에 4번 채널(SAFE)과 `SAFE.proto`(1100번대), `HubPackets_Safe.cpp`, `MongoDB_Safe.cpp` 추가. 기존 프로토콜은 변경 없음
   - SAFE 채널은 구글 토큰이 우리 앱용인지 확인 (`Hub.ini`의 `[SAFE] GOOGLE_CLIENT_ID`). 계정을 탈퇴하면 가족에서도 나감
-  - DB 코드는 MongoDB 호환 서버로, 앱 통신은 가짜 HUB로 시험. Visual Studio 빌드, APK, 실제 폰은 미확인
+  - DB 코드는 MongoDB 호환 서버로, 앱 통신은 가짜 HUB로 시험, .NET 11로 APK 빌드 성공. HUB의 Visual Studio 빌드와 실제 폰은 미확인
 
 ## 2026-12-31
 - **HUB를 채널로 구분 (OMOK, CCA, GWPM)**: 문서 `Doc/HUB_채널_구분.md`
