@@ -1,6 +1,9 @@
 using System.Buffers.Binary;
 using System.IO.Compression;
+using System.Net.Security;
 using System.Net.Sockets;
+using System.Security.Cryptography;
+using System.Security.Cryptography.X509Certificates;
 using Google.Protobuf;
 
 namespace SafeFamily.Network;
@@ -14,19 +17,32 @@ public sealed class PacketStream(Stream stream) : IDisposable
 
     private readonly SemaphoreSlim _writeLock = new(1, 1);
 
-    public static async Task<PacketStream> ConnectAsync(string host, int port, CancellationToken token)
+    /// <summary>TLS 로 접속한다. 서버의 공개키가 pins 에 없으면 AuthenticationException 이 난다.</summary>
+    public static async Task<PacketStream> ConnectAsync(string host, int port, IReadOnlyCollection<string> pins, CancellationToken token)
     {
         var tcp = new TcpClient(AddressFamily.InterNetwork) { NoDelay = true };
         try
         {
             await tcp.ConnectAsync(host, port, token);
-            return new PacketStream(tcp.GetStream());  // NetworkStream 을 닫으면 소켓도 닫힌다
+            // 직접 만든 인증서라 기관, 이름, 만료일은 보지 않고 공개키가 우리 것인지만 확인한다.
+            var tls = new SslStream(tcp.GetStream(), leaveInnerStreamOpen: false,
+                (_, certificate, _, _) => IsPinned(certificate, pins));
+            await tls.AuthenticateAsClientAsync(new SslClientAuthenticationOptions { TargetHost = host }, token);
+            return new PacketStream(tls);  // 닫으면 소켓까지 닫힌다
         }
         catch
         {
             tcp.Dispose();
             throw;
         }
+    }
+
+    private static bool IsPinned(X509Certificate? certificate, IReadOnlyCollection<string> pins)
+    {
+        if (certificate == null)
+            return false;
+        using var x509 = new X509Certificate2(certificate);
+        return pins.Contains(Convert.ToBase64String(SHA256.HashData(x509.PublicKey.ExportSubjectPublicKeyInfo())));
     }
 
     public async Task WriteAsync(int id, IMessage message, CancellationToken token)

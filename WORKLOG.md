@@ -1,6 +1,10 @@
 # 작업 내역
 
 ## 2027-01-01
+- **자녀 안심앱 통신 암호화(TLS)**: 문서 `Doc/SAFE_TLS_설정.md`
+  - 앱이 20443 포트로 TLS 접속하고 서버 공개키를 확인. 서버에는 stunnel을 두며 HUB, Front, 기존 앱은 변경 없음
+  - 키와 stunnel 설정을 만드는 `SAFE/Tls/setup-tls.ps1` 추가. 실행해서 공개키를 앱에 넣기 전에는 앱이 접속하지 않음
+  - 리눅스의 stunnel로 시험. 윈도우 stunnel과 실제 폰은 미확인
 - **자녀 안심앱 1단계 (로그인, 가족 연결)**: 문서 `Doc/SAFE_자녀안심앱_1단계.md`
   - 새 앱 `SAFE/SafeFamily.Maui`: 구글 로그인, 가족 만들기, 초대 코드, 자녀의 위치 공유 동의, 가족 목록. 위치, 안심 구역, SOS는 아직 없음
   - HUB에 4번 채널(SAFE)과 `SAFE.proto`(1100번대), `HubPackets_Safe.cpp`, `MongoDB_Safe.cpp` 추가. 기존 프로토콜은 변경 없음
