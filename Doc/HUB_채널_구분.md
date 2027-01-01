@@ -81,7 +81,7 @@ DEFAULT_CHANNEL=2
 1. `CHANNEL.proto`의 `CHANNEL_ID`에 번호를 추가하고 `proto.bat`을 실행한다. 쓴 번호는 바꾸거나 재사용하지 않는다.
 2. `HUB/HUB/Channel/Channel.cpp`의 `ChannelContainer` 생성자에 한 줄 추가한다. 마지막 값은 유저 목록 공개 여부다.
 3. 새 앱에서 로그인 직전에 `CHANNEL_ENTER_REQ`를 보낸다.
-4. 새 앱만 쓰는 패킷은 별도 `.proto`에 1100번대처럼 번호를 떼어 추가한다.
+4. 새 앱만 쓰는 패킷은 별도 `.proto`에 번호를 떼어 추가한다. 채널 4와 1100번대는 자녀 안심앱(SAFE)이 쓰므로 다음 앱은 채널 5와 1200번대부터 쓴다.
 
 ## 새 클라이언트 추천
 

@@ -8,6 +8,7 @@ public sealed class FamilyService
     private static readonly TimeSpan RefreshInterval = TimeSpan.FromSeconds(60);
 
     private readonly HubClient _hub;
+    private readonly object _lock = new();
     private int _generation;
 
     public FamilyService(HubClient hub)
@@ -23,6 +24,8 @@ public sealed class FamilyService
         {
             if (id == (int)SAFE_PROTOCOL.IdPktSafeFamilyNty)
                 _ = TryRefreshAsync();
+            else if (id == (int)SAFE_PROTOCOL.IdPktSafeLocationNty)
+                ShowLocation(SAFE_LOCATION_NTY.Parser.ParseFrom(body));
         };
     }
 
@@ -32,7 +35,8 @@ public sealed class FamilyService
 
     public void Clear()
     {
-        Current = null;
+        lock (_lock)
+            Current = null;
         Changed?.Invoke();
     }
 
@@ -40,9 +44,28 @@ public sealed class FamilyService
     {
         var res = await _hub.RequestAsync((int)SAFE_PROTOCOL.IdPktSafeFamilyReq, new SAFE_FAMILY_REQ(),
             (int)SAFE_PROTOCOL.IdPktSafeFamilyRes, SAFE_FAMILY_RES.Parser);
-        if (res.VarResult != SAFE_RESULT.SafeOk || _hub.State != HubState.Ready || res.Equals(Current))
-            return;
-        Current = res;
+        lock (_lock)
+        {
+            if (res.VarResult != SAFE_RESULT.SafeOk || _hub.State != HubState.Ready || res.Equals(Current))
+                return;
+            Current = res;
+        }
+        Changed?.Invoke();
+    }
+
+    // 화면이 들고 있는 객체는 고치지 않고 새로 만들어 바꾼다.
+    private void ShowLocation(SAFE_LOCATION_NTY nty)
+    {
+        lock (_lock)
+        {
+            if (Current == null)
+                return;
+            var next = Current.Clone();
+            if (next.VarMembers.FirstOrDefault(m => m.VarIndex == nty.VarIndex) is not { } member)
+                return;
+            member.VarLocation = nty.VarLocation;
+            Current = next;
+        }
         Changed?.Invoke();
     }
 

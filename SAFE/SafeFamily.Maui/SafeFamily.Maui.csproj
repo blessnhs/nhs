@@ -22,6 +22,7 @@
     <PackageReference Include="Google.Protobuf" Version="3.21.1" />
     <PackageReference Include="Xamarin.AndroidX.Credentials.PlayServicesAuth" Version="1.6.0.1" />
     <PackageReference Include="Xamarin.GooglePlayServices.Auth" Version="122.0.0.1" />
+    <PackageReference Include="Xamarin.GooglePlayServices.Location" Version="121.3.0.7" />
     <PackageReference Include="Xamarin.AndroidX.Fragment.Ktx" Version="1.9.1" />
     <Compile Include="..\..\HUB\PROTOCOL\CSharp\CLIGS.cs" Link="Network\Protocol\CLIGS.cs" />
     <Compile Include="..\..\HUB\PROTOCOL\CSharp\CHANNEL.cs" Link="Network\Protocol\CHANNEL.cs" />
@@ -31,6 +32,7 @@
     <Compile Include="..\..\HUB\PROTOCOL\CSharp\Structure.cs" Link="Network\Protocol\Structure.cs" />
   </ItemGroup>
   <ItemGroup>
+    <MauiAsset Include="Resources\Raw\**" LogicalName="%(RecursiveDir)%(Filename)%(Extension)" />
     <MauiIcon Include="Resources\AppIcon\appicon.svg" ForegroundFile="Resources\AppIcon\appiconfg.svg" Color="#2F6FED" />
     <MauiSplashScreen Include="Resources\Splash\splash.svg" Color="#2F6FED" BaseSize="128,128" />
   </ItemGroup>

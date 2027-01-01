@@ -1,0 +1,72 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no">
+<link rel="stylesheet" href="leaflet.css">
+<style>
+html, body, #map { height: 100%; margin: 0; }
+.pin { transform: translate(-50%, -100%); position: absolute; display: flex; flex-direction: column; align-items: center; }
+.pin span { background: #2F6FED; color: #fff; font: bold 14px sans-serif; padding: 6px 12px; border-radius: 16px; white-space: nowrap; max-width: 140px; overflow: hidden; text-overflow: ellipsis; box-shadow: 0 1px 4px rgba(0,0,0,.4); }
+.pin i { border: 7px solid transparent; border-top-color: #2F6FED; border-bottom: 0; }
+.pin.off span { background: #5C6878; }
+.pin.off i { border-top-color: #5C6878; }
+</style>
+</head>
+<body>
+<div id="map"></div>
+<script src="leaflet.js"></script>
+<script>
+// 지도 회사를 바꾸려면 아래 주소와 저작권 표시만 바꾼다.
+var TILE_URL = "https://tile.openstreetmap.org/{z}/{x}/{y}.png";
+var TILE_CREDIT = '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a>';
+
+var map = L.map("map", { zoomControl: false }).setView([36.5, 127.8], 6);
+L.tileLayer(TILE_URL, { maxZoom: 19, attribution: TILE_CREDIT }).addTo(map);
+var shown = {};   // 계정 번호 → { pin, circle }
+var fitted = false;
+
+function decode(base64) {
+    var bytes = Uint8Array.from(atob(base64), function (c) { return c.charCodeAt(0); });
+    return JSON.parse(new TextDecoder().decode(bytes));
+}
+
+// 앱이 부른다. [{ id, name, lat, lng, accuracy, on }]
+function showChildren(base64) {
+    var children = decode(base64), seen = {};
+    children.forEach(function (c) {
+        seen[c.id] = true;
+        var box = document.createElement("div");
+        box.className = c.on ? "pin" : "pin off";
+        box.appendChild(document.createElement("span")).textContent = c.name;
+        box.appendChild(document.createElement("i"));
+        var icon = L.divIcon({ html: box, className: "", iconSize: [0, 0] });
+        var at = [c.lat, c.lng], old = shown[c.id];
+        if (!old) {
+            old = shown[c.id] = { pin: L.marker(at, { icon: icon }).addTo(map), circle: L.circle(at, { radius: c.accuracy, weight: 1, interactive: false }).addTo(map) };
+            old.pin.on("click", function () { focusChild(c.id); });
+        }
+        old.pin.setLatLng(at).setIcon(icon);
+        old.circle.setLatLng(at).setRadius(c.accuracy).setStyle({ color: c.on ? "#2F6FED" : "#5C6878" });
+    });
+    Object.keys(shown).forEach(function (id) {
+        if (!seen[id]) {
+            shown[id].pin.remove();
+            shown[id].circle.remove();
+            delete shown[id];
+        }
+    });
+    // 처음 한 번만 모두 보이게 맞춘다. 그 뒤에는 보호자가 움직인 화면을 그대로 둔다.
+    if (!fitted && children.length) {
+        fitted = true;
+        map.fitBounds(L.latLngBounds(children.map(function (c) { return [c.lat, c.lng]; })), { padding: [60, 60], maxZoom: 16, animate: false });
+    }
+}
+
+function focusChild(id) {
+    if (shown[id])
+        map.setView(shown[id].pin.getLatLng(), Math.max(map.getZoom(), 16));
+}
+</script>
+</body>
+</html>

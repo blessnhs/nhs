@@ -3,12 +3,13 @@
 #include "CHANNEL.pb.h"
 #include "SAFE.pb.h"
 #include <bcrypt.h>
+#include <cmath>
 #include <map>
 #include <mutex>
 #pragma comment(lib, "bcrypt.lib")
 
 // =====================================================================
-// 자녀 안심앱 패킷: 가족 만들기, 초대 코드, 참여, 나가기
+// 자녀 안심앱 패킷: 가족 만들기, 초대 코드, 참여, 나가기, 위치 공유
 // 프로토콜은 PROTOCOL/SAFE.proto, DB 는 LIB/MongoDB/MongoDB_Safe.cpp
 // =====================================================================
 
@@ -24,6 +25,7 @@ namespace
 	constexpr size_t InviteCodeLength = 8;
 	constexpr int MaxWrongCodes = 10;
 	constexpr ULONGLONG WrongCodeWindowMs = 10 * 60 * 1000;
+	constexpr INT64 MaxLocationAgeMs = 7LL * 24 * 60 * 60 * 1000;
 
 	// 헷갈리는 글자(0 O 1 I L)를 뺀 31자
 	const char InviteLetters[] = "23456789ABCDEFGHJKMNPQRSTUVWXYZ";
@@ -111,6 +113,46 @@ namespace
 				PLAYERMGR.BroadCast(nty, member.index, ChannelSafe);
 	}
 
+	INT64 UtcNowMs()
+	{
+		return std::chrono::duration_cast<std::chrono::milliseconds>(
+			std::chrono::system_clock::now().time_since_epoch()).count();
+	}
+
+	void FillLocation(const MongoDB::SafeLocation& from, SAFE_LOCATION* to)
+	{
+		to->set_var_state(static_cast<SAFE_LOCATION_STATE>(from.state));
+		if (from.measuredAtMs != 0)
+		{
+			to->set_var_latitude(from.latitude);
+			to->set_var_longitude(from.longitude);
+			to->set_var_accuracy(static_cast<float>(from.accuracy));
+			to->set_var_measured_at(from.measuredAtMs);
+		}
+	}
+
+	/** @brief 보고받은 위치를 확인해 옮깁니다. 값이 이상하면 false. */
+	bool ReadLocation(const SAFE_LOCATION_REPORT_REQ& req, MongoDB::SafeLocation& out)
+	{
+		out.state = req.var_state();
+		if (req.var_state() == SafeLocationOff)
+			return true;
+		if (req.var_state() != SafeLocationOn || !req.has_var_latitude() || !req.has_var_longitude())
+			return false;
+
+		// NaN 은 모든 비교가 거짓이므로 이 조건에서 함께 걸러진다.
+		if (!(std::fabs(req.var_latitude()) <= 90) || !(std::fabs(req.var_longitude()) <= 180) ||
+			!(req.var_accuracy() >= 0 && req.var_accuracy() <= 1000000) ||
+			req.var_age_ms() < 0 || req.var_age_ms() > MaxLocationAgeMs)
+			return false;
+
+		out.latitude = req.var_latitude();
+		out.longitude = req.var_longitude();
+		out.accuracy = req.var_accuracy();
+		out.measuredAtMs = UtcNowMs() - req.var_age_ms();
+		return true;
+	}
+
 	SAFE_RESULT JoinResult(int ret)
 	{
 		switch (ret)
@@ -159,6 +201,8 @@ HUB_PACKET(SAFE_FAMILY_REQ)
 			info->set_var_online(online.count(member.index) != 0);
 			info->set_var_joined_at(member.joinedAtMs);
 			info->set_var_is_me(member.index == index);
+			if (member.role == SafeRoleChild && (me.role == SafeRoleParent || member.index == index))
+				FillLocation(member.location, info->mutable_var_location());
 		}
 		REPLY(res);
 	});
@@ -324,5 +368,36 @@ HUB_PACKET(SAFE_LEAVE_REQ)
 
 		if (ret == 0)
 			NotifyFamily(members, index);
+	});
+}
+
+// 자녀 폰의 위치 보고. 저장하고 접속 중인 부모에게 바로 알린다.
+HUB_PACKET(SAFE_LOCATION_REPORT_REQ)
+{
+	SAFE_CHANNEL_ONLY();
+	const INT64 index = pPlayer->GetDBIndex();
+	MongoDB::SafeLocation location;
+	const bool valid = ReadLocation(req, location);
+
+	Hub::PostDB(Client->GetMyDBTP(), [Client, frontSid, index, location, valid](MongoDB& db)
+	{
+		const int ret = valid ? db.SafeSetLocation(index, location) : 1;
+		SAFE_LOCATION_REPORT_RES res;
+		res.set_var_result(ret == 0 ? SafeOk : ret == 1 ? SafeNotAllowed : SafeDbError);
+		REPLY(res);
+		if (ret != 0)
+			return;
+
+		MongoDB::SafeMember me;
+		std::vector<MongoDB::SafeMember> members;
+		if (db.SafeFindMember(index, me) != 0 || db.SafeListMembers(me.familyId, members) != 0)
+			return;
+
+		SAFE_LOCATION_NTY nty;
+		nty.set_var_index(index);
+		FillLocation(me.location, nty.mutable_var_location());
+		for (const auto& member : members)
+			if (member.role == SafeRoleParent)
+				PLAYERMGR.BroadCast(nty, member.index, ChannelSafe);
 	});
 }

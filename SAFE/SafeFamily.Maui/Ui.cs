@@ -66,6 +66,16 @@ public static class Ui
         return button;
     }
 
+    /// <summary>UTC 밀리초 시각을 "3분 전"처럼 쓴다.</summary>
+    public static string Ago(long utcMs)
+    {
+        var at = DateTimeOffset.FromUnixTimeMilliseconds(utcMs).ToLocalTime();
+        var ago = DateTimeOffset.Now - at;
+        return ago.TotalMinutes < 1 ? "방금" :
+            ago.TotalHours < 1 ? $"{(int)ago.TotalMinutes}분 전" :
+            at.Date == DateTime.Today ? $"오늘 {at:HH:mm}" : $"{at:M월 d일 HH:mm}";
+    }
+
     public static Task AlertAsync(string message) =>
         CurrentPage?.DisplayAlertAsync("알림", message, "확인") ?? Task.CompletedTask;
 

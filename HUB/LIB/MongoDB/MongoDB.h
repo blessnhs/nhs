@@ -466,8 +466,18 @@ public:
 #pragma region SAFE_FEATURE
 	// 자녀 안심앱의 가족 (구현: MongoDB_Safe.cpp). 계정 하나는 가족 하나에만 속한다.
 	//   SAFE_MEMBERS: _id = 계정 번호, FamilyId, Role, Name, JoinedAtMs
+	//                 자녀는 LocationState, Latitude, Longitude, Accuracy, LocatedAtMs (마지막 위치 하나). 가족에서 나가면 함께 지워진다
 	//   SAFE_INVITES: _id = 초대 코드, FamilyId, Role, CreatedBy, InviterName, ExpiresAtMs
-	// Role 은 SAFE.proto 의 SAFE_ROLE (1 = 부모, 2 = 자녀)
+	// Role 은 SAFE.proto 의 SAFE_ROLE (1 = 부모, 2 = 자녀), LocationState 는 SAFE_LOCATION_STATE (1 = 켜짐, 2 = 꺼짐)
+	struct SafeLocation
+	{
+		int state = 0;
+		double latitude = 0;
+		double longitude = 0;
+		double accuracy = 0;
+		int64_t measuredAtMs = 0;	// 0 = 위치를 받은 적 없음
+	};
+
 	struct SafeMember
 	{
 		int64_t index = -1;
@@ -475,6 +485,7 @@ public:
 		int role = 0;
 		std::string name;
 		int64_t joinedAtMs = 0;
+		SafeLocation location;
 	};
 
 	struct SafeInvite
@@ -508,5 +519,8 @@ public:
 
 	/** @brief 가족에서 나갑니다. 남은 부모가 없으면 가족과 초대 코드를 모두 지웁니다. 0 = 성공, 1 = 가족 없음, -1 = DB 오류 */
 	int SafeLeave(int64_t index);
+
+	/** @brief 자녀의 위치를 저장합니다. measuredAtMs 가 0 이면 상태만 바꾸고 마지막 좌표는 둡니다. 0 = 성공, 1 = 가족의 자녀가 아님, -1 = DB 오류 */
+	int SafeSetLocation(int64_t index, const SafeLocation& location);
 #pragma endregion SAFE_FEATURE
 };

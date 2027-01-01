@@ -19,7 +19,7 @@ DESCRIPTOR = _descriptor.FileDescriptor(
   package='',
   syntax='proto2',
   serialized_options=b'H\001',
-  serialized_pb=b'\n\nSAFE.proto\"\x8e\x01\n\x0bSAFE_MEMBER\x12\x11\n\tvar_index\x18\x01 \x01(\x03\x12\x1c\n\x08var_role\x18\x02 \x01(\x0e\x32\n.SAFE_ROLE\x12\x10\n\x08var_name\x18\x03 \x01(\t\x12\x12\n\nvar_online\x18\x04 \x01(\x08\x12\x15\n\rvar_joined_at\x18\x05 \x01(\x03\x12\x11\n\tvar_is_me\x18\x06 \x01(\x08\"E\n\x0fSAFE_FAMILY_REQ\x12\x32\n\x02id\x18\x01 \x01(\x0e\x32\x0e.SAFE_PROTOCOL:\x16ID_PKT_SAFE_FAMILY_REQ\"\xab\x01\n\x0fSAFE_FAMILY_RES\x12\x32\n\x02id\x18\x01 \x01(\x0e\x32\x0e.SAFE_PROTOCOL:\x16ID_PKT_SAFE_FAMILY_RES\x12 \n\nvar_result\x18\x02 \x01(\x0e\x32\x0c.SAFE_RESULT\x12\x1f\n\x0bvar_my_role\x18\x03 \x01(\x0e\x32\n.SAFE_ROLE\x12!\n\x0bvar_members\x18\x04 \x03(\x0b\x32\x0c.SAFE_MEMBER\"S\n\x16SAFE_FAMILY_CREATE_REQ\x12\x39\n\x02id\x18\x01 \x01(\x0e\x32\x0e.SAFE_PROTOCOL:\x1dID_PKT_SAFE_FAMILY_CREATE_REQ\"u\n\x16SAFE_FAMILY_CREATE_RES\x12\x39\n\x02id\x18\x01 \x01(\x0e\x32\x0e.SAFE_PROTOCOL:\x1dID_PKT_SAFE_FAMILY_CREATE_RES\x12 \n\nvar_result\x18\x02 \x01(\x0e\x32\x0c.SAFE_RESULT\"q\n\x16SAFE_INVITE_CREATE_REQ\x12\x39\n\x02id\x18\x01 \x01(\x0e\x32\x0e.SAFE_PROTOCOL:\x1dID_PKT_SAFE_INVITE_CREATE_REQ\x12\x1c\n\x08var_role\x18\x02 \x01(\x0e\x32\n.SAFE_ROLE\"\xc7\x01\n\x16SAFE_INVITE_CREATE_RES\x12\x39\n\x02id\x18\x01 \x01(\x0e\x32\x0e.SAFE_PROTOCOL:\x1dID_PKT_SAFE_INVITE_CREATE_RES\x12 \n\nvar_result\x18\x02 \x01(\x0e\x32\x0c.SAFE_RESULT\x12\x17\n\x0fvar_invite_code\x18\x03 \x01(\t\x12\x1c\n\x08var_role\x18\x04 \x01(\x0e\x32\n.SAFE_ROLE\x12\x19\n\x11var_valid_seconds\x18\x05 \x01(\x05\"j\n\x15SAFE_INVITE_CHECK_REQ\x12\x38\n\x02id\x18\x01 \x01(\x0e\x32\x0e.SAFE_PROTOCOL:\x1cID_PKT_SAFE_INVITE_CHECK_REQ\x12\x17\n\x0fvar_invite_code\x18\x02 \x01(\t\"\xc4\x01\n\x15SAFE_INVITE_CHECK_RES\x12\x38\n\x02id\x18\x01 \x01(\x0e\x32\x0e.SAFE_PROTOCOL:\x1cID_PKT_SAFE_INVITE_CHECK_RES\x12 \n\nvar_result\x18\x02 \x01(\x0e\x32\x0c.SAFE_RESULT\x12\x17\n\x0fvar_invite_code\x18\x03 \x01(\t\x12\x18\n\x10var_inviter_name\x18\x04 \x01(\t\x12\x1c\n\x08var_role\x18\x05 \x01(\x0e\x32\n.SAFE_ROLE\"o\n\rSAFE_JOIN_REQ\x12\x30\n\x02id\x18\x01 \x01(\x0e\x32\x0e.SAFE_PROTOCOL:\x14ID_PKT_SAFE_JOIN_REQ\x12\x17\n\x0fvar_invite_code\x18\x02 \x01(\t\x12\x13\n\x0bvar_consent\x18\x03 \x01(\x08\"c\n\rSAFE_JOIN_RES\x12\x30\n\x02id\x18\x01 \x01(\x0e\x32\x0e.SAFE_PROTOCOL:\x14ID_PKT_SAFE_JOIN_RES\x12 \n\nvar_result\x18\x02 \x01(\x0e\x32\x0c.SAFE_RESULT\"V\n\x0eSAFE_LEAVE_REQ\x12\x31\n\x02id\x18\x01 \x01(\x0e\x32\x0e.SAFE_PROTOCOL:\x15ID_PKT_SAFE_LEAVE_REQ\x12\x11\n\tvar_index\x18\x02 \x01(\x03\"e\n\x0eSAFE_LEAVE_RES\x12\x31\n\x02id\x18\x01 \x01(\x0e\x32\x0e.SAFE_PROTOCOL:\x15ID_PKT_SAFE_LEAVE_RES\x12 \n\nvar_result\x18\x02 \x01(\x0e\x32\x0c.SAFE_RESULT\"E\n\x0fSAFE_FAMILY_NTY\x12\x32\n\x02id\x18\x01 \x01(\x0e\x32\x0e.SAFE_PROTOCOL:\x16ID_PKT_SAFE_FAMILY_NTY*\xaa\x03\n\rSAFE_PROTOCOL\x12\x1b\n\x16ID_PKT_SAFE_FAMILY_REQ\x10\xcc\x08\x12\x1b\n\x16ID_PKT_SAFE_FAMILY_RES\x10\xcd\x08\x12\"\n\x1dID_PKT_SAFE_FAMILY_CREATE_REQ\x10\xce\x08\x12\"\n\x1dID_PKT_SAFE_FAMILY_CREATE_RES\x10\xcf\x08\x12\"\n\x1dID_PKT_SAFE_INVITE_CREATE_REQ\x10\xd0\x08\x12\"\n\x1dID_PKT_SAFE_INVITE_CREATE_RES\x10\xd1\x08\x12!\n\x1cID_PKT_SAFE_INVITE_CHECK_REQ\x10\xd2\x08\x12!\n\x1cID_PKT_SAFE_INVITE_CHECK_RES\x10\xd3\x08\x12\x19\n\x14ID_PKT_SAFE_JOIN_REQ\x10\xd4\x08\x12\x19\n\x14ID_PKT_SAFE_JOIN_RES\x10\xd5\x08\x12\x1a\n\x15ID_PKT_SAFE_LEAVE_REQ\x10\xd6\x08\x12\x1a\n\x15ID_PKT_SAFE_LEAVE_RES\x10\xd7\x08\x12\x1b\n\x16ID_PKT_SAFE_FAMILY_NTY\x10\xd8\x08*D\n\tSAFE_ROLE\x12\x10\n\x0cSafeRoleNone\x10\x00\x12\x12\n\x0eSafeRoleParent\x10\x01\x12\x11\n\rSafeRoleChild\x10\x02*\xb1\x01\n\x0bSAFE_RESULT\x12\n\n\x06SafeOk\x10\x00\x12\x0f\n\x0bSafeDbError\x10\x01\x12\x12\n\x0eSafeNotAllowed\x10\x02\x12\x15\n\x11SafeInviteInvalid\x10\x03\x12\x17\n\x13SafeAlreadyInFamily\x10\x04\x12\x12\n\x0eSafeFamilyFull\x10\x05\x12\x14\n\x10SafeTooManyTries\x10\x06\x12\x17\n\x13SafeConsentRequired\x10\x07\x42\x02H\x01'
+  serialized_pb=b'\n\nSAFE.proto\"\x94\x01\n\rSAFE_LOCATION\x12\'\n\tvar_state\x18\x01 \x01(\x0e\x32\x14.SAFE_LOCATION_STATE\x12\x14\n\x0cvar_latitude\x18\x02 \x01(\x01\x12\x15\n\rvar_longitude\x18\x03 \x01(\x01\x12\x14\n\x0cvar_accuracy\x18\x04 \x01(\x02\x12\x17\n\x0fvar_measured_at\x18\x05 \x01(\x03\"\xb4\x01\n\x0bSAFE_MEMBER\x12\x11\n\tvar_index\x18\x01 \x01(\x03\x12\x1c\n\x08var_role\x18\x02 \x01(\x0e\x32\n.SAFE_ROLE\x12\x10\n\x08var_name\x18\x03 \x01(\t\x12\x12\n\nvar_online\x18\x04 \x01(\x08\x12\x15\n\rvar_joined_at\x18\x05 \x01(\x03\x12\x11\n\tvar_is_me\x18\x06 \x01(\x08\x12$\n\x0cvar_location\x18\x07 \x01(\x0b\x32\x0e.SAFE_LOCATION\"E\n\x0fSAFE_FAMILY_REQ\x12\x32\n\x02id\x18\x01 \x01(\x0e\x32\x0e.SAFE_PROTOCOL:\x16ID_PKT_SAFE_FAMILY_REQ\"\xab\x01\n\x0fSAFE_FAMILY_RES\x12\x32\n\x02id\x18\x01 \x01(\x0e\x32\x0e.SAFE_PROTOCOL:\x16ID_PKT_SAFE_FAMILY_RES\x12 \n\nvar_result\x18\x02 \x01(\x0e\x32\x0c.SAFE_RESULT\x12\x1f\n\x0bvar_my_role\x18\x03 \x01(\x0e\x32\n.SAFE_ROLE\x12!\n\x0bvar_members\x18\x04 \x03(\x0b\x32\x0c.SAFE_MEMBER\"S\n\x16SAFE_FAMILY_CREATE_REQ\x12\x39\n\x02id\x18\x01 \x01(\x0e\x32\x0e.SAFE_PROTOCOL:\x1dID_PKT_SAFE_FAMILY_CREATE_REQ\"u\n\x16SAFE_FAMILY_CREATE_RES\x12\x39\n\x02id\x18\x01 \x01(\x0e\x32\x0e.SAFE_PROTOCOL:\x1dID_PKT_SAFE_FAMILY_CREATE_RES\x12 \n\nvar_result\x18\x02 \x01(\x0e\x32\x0c.SAFE_RESULT\"q\n\x16SAFE_INVITE_CREATE_REQ\x12\x39\n\x02id\x18\x01 \x01(\x0e\x32\x0e.SAFE_PROTOCOL:\x1dID_PKT_SAFE_INVITE_CREATE_REQ\x12\x1c\n\x08var_role\x18\x02 \x01(\x0e\x32\n.SAFE_ROLE\"\xc7\x01\n\x16SAFE_INVITE_CREATE_RES\x12\x39\n\x02id\x18\x01 \x01(\x0e\x32\x0e.SAFE_PROTOCOL:\x1dID_PKT_SAFE_INVITE_CREATE_RES\x12 \n\nvar_result\x18\x02 \x01(\x0e\x32\x0c.SAFE_RESULT\x12\x17\n\x0fvar_invite_code\x18\x03 \x01(\t\x12\x1c\n\x08var_role\x18\x04 \x01(\x0e\x32\n.SAFE_ROLE\x12\x19\n\x11var_valid_seconds\x18\x05 \x01(\x05\"j\n\x15SAFE_INVITE_CHECK_REQ\x12\x38\n\x02id\x18\x01 \x01(\x0e\x32\x0e.SAFE_PROTOCOL:\x1cID_PKT_SAFE_INVITE_CHECK_REQ\x12\x17\n\x0fvar_invite_code\x18\x02 \x01(\t\"\xc4\x01\n\x15SAFE_INVITE_CHECK_RES\x12\x38\n\x02id\x18\x01 \x01(\x0e\x32\x0e.SAFE_PROTOCOL:\x1cID_PKT_SAFE_INVITE_CHECK_RES\x12 \n\nvar_result\x18\x02 \x01(\x0e\x32\x0c.SAFE_RESULT\x12\x17\n\x0fvar_invite_code\x18\x03 \x01(\t\x12\x18\n\x10var_inviter_name\x18\x04 \x01(\t\x12\x1c\n\x08var_role\x18\x05 \x01(\x0e\x32\n.SAFE_ROLE\"o\n\rSAFE_JOIN_REQ\x12\x30\n\x02id\x18\x01 \x01(\x0e\x32\x0e.SAFE_PROTOCOL:\x14ID_PKT_SAFE_JOIN_REQ\x12\x17\n\x0fvar_invite_code\x18\x02 \x01(\t\x12\x13\n\x0bvar_consent\x18\x03 \x01(\x08\"c\n\rSAFE_JOIN_RES\x12\x30\n\x02id\x18\x01 \x01(\x0e\x32\x0e.SAFE_PROTOCOL:\x14ID_PKT_SAFE_JOIN_RES\x12 \n\nvar_result\x18\x02 \x01(\x0e\x32\x0c.SAFE_RESULT\"V\n\x0eSAFE_LEAVE_REQ\x12\x31\n\x02id\x18\x01 \x01(\x0e\x32\x0e.SAFE_PROTOCOL:\x15ID_PKT_SAFE_LEAVE_REQ\x12\x11\n\tvar_index\x18\x02 \x01(\x03\"e\n\x0eSAFE_LEAVE_RES\x12\x31\n\x02id\x18\x01 \x01(\x0e\x32\x0e.SAFE_PROTOCOL:\x15ID_PKT_SAFE_LEAVE_RES\x12 \n\nvar_result\x18\x02 \x01(\x0e\x32\x0c.SAFE_RESULT\"E\n\x0fSAFE_FAMILY_NTY\x12\x32\n\x02id\x18\x01 \x01(\x0e\x32\x0e.SAFE_PROTOCOL:\x16ID_PKT_SAFE_FAMILY_NTY\"\xd7\x01\n\x18SAFE_LOCATION_REPORT_REQ\x12;\n\x02id\x18\x01 \x01(\x0e\x32\x0e.SAFE_PROTOCOL:\x1fID_PKT_SAFE_LOCATION_REPORT_REQ\x12\'\n\tvar_state\x18\x02 \x01(\x0e\x32\x14.SAFE_LOCATION_STATE\x12\x14\n\x0cvar_latitude\x18\x03 \x01(\x01\x12\x15\n\rvar_longitude\x18\x04 \x01(\x01\x12\x14\n\x0cvar_accuracy\x18\x05 \x01(\x02\x12\x12\n\nvar_age_ms\x18\x06 \x01(\x03\"y\n\x18SAFE_LOCATION_REPORT_RES\x12;\n\x02id\x18\x01 \x01(\x0e\x32\x0e.SAFE_PROTOCOL:\x1fID_PKT_SAFE_LOCATION_REPORT_RES\x12 \n\nvar_result\x18\x02 \x01(\x0e\x32\x0c.SAFE_RESULT\"\x82\x01\n\x11SAFE_LOCATION_NTY\x12\x34\n\x02id\x18\x01 \x01(\x0e\x32\x0e.SAFE_PROTOCOL:\x18ID_PKT_SAFE_LOCATION_NTY\x12\x11\n\tvar_index\x18\x02 \x01(\x03\x12$\n\x0cvar_location\x18\x03 \x01(\x0b\x32\x0e.SAFE_LOCATION*\x95\x04\n\rSAFE_PROTOCOL\x12\x1b\n\x16ID_PKT_SAFE_FAMILY_REQ\x10\xcc\x08\x12\x1b\n\x16ID_PKT_SAFE_FAMILY_RES\x10\xcd\x08\x12\"\n\x1dID_PKT_SAFE_FAMILY_CREATE_REQ\x10\xce\x08\x12\"\n\x1dID_PKT_SAFE_FAMILY_CREATE_RES\x10\xcf\x08\x12\"\n\x1dID_PKT_SAFE_INVITE_CREATE_REQ\x10\xd0\x08\x12\"\n\x1dID_PKT_SAFE_INVITE_CREATE_RES\x10\xd1\x08\x12!\n\x1cID_PKT_SAFE_INVITE_CHECK_REQ\x10\xd2\x08\x12!\n\x1cID_PKT_SAFE_INVITE_CHECK_RES\x10\xd3\x08\x12\x19\n\x14ID_PKT_SAFE_JOIN_REQ\x10\xd4\x08\x12\x19\n\x14ID_PKT_SAFE_JOIN_RES\x10\xd5\x08\x12\x1a\n\x15ID_PKT_SAFE_LEAVE_REQ\x10\xd6\x08\x12\x1a\n\x15ID_PKT_SAFE_LEAVE_RES\x10\xd7\x08\x12\x1b\n\x16ID_PKT_SAFE_FAMILY_NTY\x10\xd8\x08\x12$\n\x1fID_PKT_SAFE_LOCATION_REPORT_REQ\x10\xd9\x08\x12$\n\x1fID_PKT_SAFE_LOCATION_REPORT_RES\x10\xda\x08\x12\x1d\n\x18ID_PKT_SAFE_LOCATION_NTY\x10\xdb\x08*D\n\tSAFE_ROLE\x12\x10\n\x0cSafeRoleNone\x10\x00\x12\x12\n\x0eSafeRoleParent\x10\x01\x12\x11\n\rSafeRoleChild\x10\x02*\xb1\x01\n\x0bSAFE_RESULT\x12\n\n\x06SafeOk\x10\x00\x12\x0f\n\x0bSafeDbError\x10\x01\x12\x12\n\x0eSafeNotAllowed\x10\x02\x12\x15\n\x11SafeInviteInvalid\x10\x03\x12\x17\n\x13SafeAlreadyInFamily\x10\x04\x12\x12\n\x0eSafeFamilyFull\x10\x05\x12\x14\n\x10SafeTooManyTries\x10\x06\x12\x17\n\x13SafeConsentRequired\x10\x07*T\n\x13SAFE_LOCATION_STATE\x12\x14\n\x10SafeLocationNone\x10\x00\x12\x12\n\x0eSafeLocationOn\x10\x01\x12\x13\n\x0fSafeLocationOff\x10\x02\x42\x02H\x01'
 )
 
 _SAFE_PROTOCOL = _descriptor.EnumDescriptor(
@@ -80,11 +80,23 @@ _SAFE_PROTOCOL = _descriptor.EnumDescriptor(
       name='ID_PKT_SAFE_FAMILY_NTY', index=12, number=1112,
       serialized_options=None,
       type=None),
+    _descriptor.EnumValueDescriptor(
+      name='ID_PKT_SAFE_LOCATION_REPORT_REQ', index=13, number=1113,
+      serialized_options=None,
+      type=None),
+    _descriptor.EnumValueDescriptor(
+      name='ID_PKT_SAFE_LOCATION_REPORT_RES', index=14, number=1114,
+      serialized_options=None,
+      type=None),
+    _descriptor.EnumValueDescriptor(
+      name='ID_PKT_SAFE_LOCATION_NTY', index=15, number=1115,
+      serialized_options=None,
+      type=None),
   ],
   containing_type=None,
   serialized_options=None,
-  serialized_start=1709,
-  serialized_end=2135,
+  serialized_start=2372,
+  serialized_end=2905,
 )
 _sym_db.RegisterEnumDescriptor(_SAFE_PROTOCOL)
 
@@ -110,8 +122,8 @@ _SAFE_ROLE = _descriptor.EnumDescriptor(
   ],
   containing_type=None,
   serialized_options=None,
-  serialized_start=2137,
-  serialized_end=2205,
+  serialized_start=2907,
+  serialized_end=2975,
 )
 _sym_db.RegisterEnumDescriptor(_SAFE_ROLE)
 
@@ -157,12 +169,39 @@ _SAFE_RESULT = _descriptor.EnumDescriptor(
   ],
   containing_type=None,
   serialized_options=None,
-  serialized_start=2208,
-  serialized_end=2385,
+  serialized_start=2978,
+  serialized_end=3155,
 )
 _sym_db.RegisterEnumDescriptor(_SAFE_RESULT)
 
 SAFE_RESULT = enum_type_wrapper.EnumTypeWrapper(_SAFE_RESULT)
+_SAFE_LOCATION_STATE = _descriptor.EnumDescriptor(
+  name='SAFE_LOCATION_STATE',
+  full_name='SAFE_LOCATION_STATE',
+  filename=None,
+  file=DESCRIPTOR,
+  values=[
+    _descriptor.EnumValueDescriptor(
+      name='SafeLocationNone', index=0, number=0,
+      serialized_options=None,
+      type=None),
+    _descriptor.EnumValueDescriptor(
+      name='SafeLocationOn', index=1, number=1,
+      serialized_options=None,
+      type=None),
+    _descriptor.EnumValueDescriptor(
+      name='SafeLocationOff', index=2, number=2,
+      serialized_options=None,
+      type=None),
+  ],
+  containing_type=None,
+  serialized_options=None,
+  serialized_start=3157,
+  serialized_end=3241,
+)
+_sym_db.RegisterEnumDescriptor(_SAFE_LOCATION_STATE)
+
+SAFE_LOCATION_STATE = enum_type_wrapper.EnumTypeWrapper(_SAFE_LOCATION_STATE)
 ID_PKT_SAFE_FAMILY_REQ = 1100
 ID_PKT_SAFE_FAMILY_RES = 1101
 ID_PKT_SAFE_FAMILY_CREATE_REQ = 1102
@@ -176,6 +215,9 @@ ID_PKT_SAFE_JOIN_RES = 1109
 ID_PKT_SAFE_LEAVE_REQ = 1110
 ID_PKT_SAFE_LEAVE_RES = 1111
 ID_PKT_SAFE_FAMILY_NTY = 1112
+ID_PKT_SAFE_LOCATION_REPORT_REQ = 1113
+ID_PKT_SAFE_LOCATION_REPORT_RES = 1114
+ID_PKT_SAFE_LOCATION_NTY = 1115
 SafeRoleNone = 0
 SafeRoleParent = 1
 SafeRoleChild = 2
@@ -187,7 +229,69 @@ SafeAlreadyInFamily = 4
 SafeFamilyFull = 5
 SafeTooManyTries = 6
 SafeConsentRequired = 7
+SafeLocationNone = 0
+SafeLocationOn = 1
+SafeLocationOff = 2
 
+
+
+_SAFE_LOCATION = _descriptor.Descriptor(
+  name='SAFE_LOCATION',
+  full_name='SAFE_LOCATION',
+  filename=None,
+  file=DESCRIPTOR,
+  containing_type=None,
+  fields=[
+    _descriptor.FieldDescriptor(
+      name='var_state', full_name='SAFE_LOCATION.var_state', index=0,
+      number=1, type=14, cpp_type=8, label=1,
+      has_default_value=False, default_value=0,
+      message_type=None, enum_type=None, containing_type=None,
+      is_extension=False, extension_scope=None,
+      serialized_options=None, file=DESCRIPTOR),
+    _descriptor.FieldDescriptor(
+      name='var_latitude', full_name='SAFE_LOCATION.var_latitude', index=1,
+      number=2, type=1, cpp_type=5, label=1,
+      has_default_value=False, default_value=float(0),
+      message_type=None, enum_type=None, containing_type=None,
+      is_extension=False, extension_scope=None,
+      serialized_options=None, file=DESCRIPTOR),
+    _descriptor.FieldDescriptor(
+      name='var_longitude', full_name='SAFE_LOCATION.var_longitude', index=2,
+      number=3, type=1, cpp_type=5, label=1,
+      has_default_value=False, default_value=float(0),
+      message_type=None, enum_type=None, containing_type=None,
+      is_extension=False, extension_scope=None,
+      serialized_options=None, file=DESCRIPTOR),
+    _descriptor.FieldDescriptor(
+      name='var_accuracy', full_name='SAFE_LOCATION.var_accuracy', index=3,
+      number=4, type=2, cpp_type=6, label=1,
+      has_default_value=False, default_value=float(0),
+      message_type=None, enum_type=None, containing_type=None,
+      is_extension=False, extension_scope=None,
+      serialized_options=None, file=DESCRIPTOR),
+    _descriptor.FieldDescriptor(
+      name='var_measured_at', full_name='SAFE_LOCATION.var_measured_at', index=4,
+      number=5, type=3, cpp_type=2, label=1,
+      has_default_value=False, default_value=0,
+      message_type=None, enum_type=None, containing_type=None,
+      is_extension=False, extension_scope=None,
+      serialized_options=None, file=DESCRIPTOR),
+  ],
+  extensions=[
+  ],
+  nested_types=[],
+  enum_types=[
+  ],
+  serialized_options=None,
+  is_extendable=False,
+  syntax='proto2',
+  extension_ranges=[],
+  oneofs=[
+  ],
+  serialized_start=15,
+  serialized_end=163,
+)
 
 
 _SAFE_MEMBER = _descriptor.Descriptor(
@@ -239,6 +343,13 @@ _SAFE_MEMBER = _descriptor.Descriptor(
       message_type=None, enum_type=None, containing_type=None,
       is_extension=False, extension_scope=None,
       serialized_options=None, file=DESCRIPTOR),
+    _descriptor.FieldDescriptor(
+      name='var_location', full_name='SAFE_MEMBER.var_location', index=6,
+      number=7, type=11, cpp_type=10, label=1,
+      has_default_value=False, default_value=None,
+      message_type=None, enum_type=None, containing_type=None,
+      is_extension=False, extension_scope=None,
+      serialized_options=None, file=DESCRIPTOR),
   ],
   extensions=[
   ],
@@ -251,8 +362,8 @@ _SAFE_MEMBER = _descriptor.Descriptor(
   extension_ranges=[],
   oneofs=[
   ],
-  serialized_start=15,
-  serialized_end=157,
+  serialized_start=166,
+  serialized_end=346,
 )
 
 
@@ -282,8 +393,8 @@ _SAFE_FAMILY_REQ = _descriptor.Descriptor(
   extension_ranges=[],
   oneofs=[
   ],
-  serialized_start=159,
-  serialized_end=228,
+  serialized_start=348,
+  serialized_end=417,
 )
 
 
@@ -334,8 +445,8 @@ _SAFE_FAMILY_RES = _descriptor.Descriptor(
   extension_ranges=[],
   oneofs=[
   ],
-  serialized_start=231,
-  serialized_end=402,
+  serialized_start=420,
+  serialized_end=591,
 )
 
 
@@ -365,8 +476,8 @@ _SAFE_FAMILY_CREATE_REQ = _descriptor.Descriptor(
   extension_ranges=[],
   oneofs=[
   ],
-  serialized_start=404,
-  serialized_end=487,
+  serialized_start=593,
+  serialized_end=676,
 )
 
 
@@ -403,8 +514,8 @@ _SAFE_FAMILY_CREATE_RES = _descriptor.Descriptor(
   extension_ranges=[],
   oneofs=[
   ],
-  serialized_start=489,
-  serialized_end=606,
+  serialized_start=678,
+  serialized_end=795,
 )
 
 
@@ -441,8 +552,8 @@ _SAFE_INVITE_CREATE_REQ = _descriptor.Descriptor(
   extension_ranges=[],
   oneofs=[
   ],
-  serialized_start=608,
-  serialized_end=721,
+  serialized_start=797,
+  serialized_end=910,
 )
 
 
@@ -500,8 +611,8 @@ _SAFE_INVITE_CREATE_RES = _descriptor.Descriptor(
   extension_ranges=[],
   oneofs=[
   ],
-  serialized_start=724,
-  serialized_end=923,
+  serialized_start=913,
+  serialized_end=1112,
 )
 
 
@@ -538,8 +649,8 @@ _SAFE_INVITE_CHECK_REQ = _descriptor.Descriptor(
   extension_ranges=[],
   oneofs=[
   ],
-  serialized_start=925,
-  serialized_end=1031,
+  serialized_start=1114,
+  serialized_end=1220,
 )
 
 
@@ -597,8 +708,8 @@ _SAFE_INVITE_CHECK_RES = _descriptor.Descriptor(
   extension_ranges=[],
   oneofs=[
   ],
-  serialized_start=1034,
-  serialized_end=1230,
+  serialized_start=1223,
+  serialized_end=1419,
 )
 
 
@@ -642,8 +753,8 @@ _SAFE_JOIN_REQ = _descriptor.Descriptor(
   extension_ranges=[],
   oneofs=[
   ],
-  serialized_start=1232,
-  serialized_end=1343,
+  serialized_start=1421,
+  serialized_end=1532,
 )
 
 
@@ -680,8 +791,8 @@ _SAFE_JOIN_RES = _descriptor.Descriptor(
   extension_ranges=[],
   oneofs=[
   ],
-  serialized_start=1345,
-  serialized_end=1444,
+  serialized_start=1534,
+  serialized_end=1633,
 )
 
 
@@ -718,8 +829,8 @@ _SAFE_LEAVE_REQ = _descriptor.Descriptor(
   extension_ranges=[],
   oneofs=[
   ],
-  serialized_start=1446,
-  serialized_end=1532,
+  serialized_start=1635,
+  serialized_end=1721,
 )
 
 
@@ -756,8 +867,8 @@ _SAFE_LEAVE_RES = _descriptor.Descriptor(
   extension_ranges=[],
   oneofs=[
   ],
-  serialized_start=1534,
-  serialized_end=1635,
+  serialized_start=1723,
+  serialized_end=1824,
 )
 
 
@@ -787,11 +898,162 @@ _SAFE_FAMILY_NTY = _descriptor.Descriptor(
   extension_ranges=[],
   oneofs=[
   ],
-  serialized_start=1637,
-  serialized_end=1706,
+  serialized_start=1826,
+  serialized_end=1895,
 )
 
+
+_SAFE_LOCATION_REPORT_REQ = _descriptor.Descriptor(
+  name='SAFE_LOCATION_REPORT_REQ',
+  full_name='SAFE_LOCATION_REPORT_REQ',
+  filename=None,
+  file=DESCRIPTOR,
+  containing_type=None,
+  fields=[
+    _descriptor.FieldDescriptor(
+      name='id', full_name='SAFE_LOCATION_REPORT_REQ.id', index=0,
+      number=1, type=14, cpp_type=8, label=1,
+      has_default_value=True, default_value=1113,
+      message_type=None, enum_type=None, containing_type=None,
+      is_extension=False, extension_scope=None,
+      serialized_options=None, file=DESCRIPTOR),
+    _descriptor.FieldDescriptor(
+      name='var_state', full_name='SAFE_LOCATION_REPORT_REQ.var_state', index=1,
+      number=2, type=14, cpp_type=8, label=1,
+      has_default_value=False, default_value=0,
+      message_type=None, enum_type=None, containing_type=None,
+      is_extension=False, extension_scope=None,
+      serialized_options=None, file=DESCRIPTOR),
+    _descriptor.FieldDescriptor(
+      name='var_latitude', full_name='SAFE_LOCATION_REPORT_REQ.var_latitude', index=2,
+      number=3, type=1, cpp_type=5, label=1,
+      has_default_value=False, default_value=float(0),
+      message_type=None, enum_type=None, containing_type=None,
+      is_extension=False, extension_scope=None,
+      serialized_options=None, file=DESCRIPTOR),
+    _descriptor.FieldDescriptor(
+      name='var_longitude', full_name='SAFE_LOCATION_REPORT_REQ.var_longitude', index=3,
+      number=4, type=1, cpp_type=5, label=1,
+      has_default_value=False, default_value=float(0),
+      message_type=None, enum_type=None, containing_type=None,
+      is_extension=False, extension_scope=None,
+      serialized_options=None, file=DESCRIPTOR),
+    _descriptor.FieldDescriptor(
+      name='var_accuracy', full_name='SAFE_LOCATION_REPORT_REQ.var_accuracy', index=4,
+      number=5, type=2, cpp_type=6, label=1,
+      has_default_value=False, default_value=float(0),
+      message_type=None, enum_type=None, containing_type=None,
+      is_extension=False, extension_scope=None,
+      serialized_options=None, file=DESCRIPTOR),
+    _descriptor.FieldDescriptor(
+      name='var_age_ms', full_name='SAFE_LOCATION_REPORT_REQ.var_age_ms', index=5,
+      number=6, type=3, cpp_type=2, label=1,
+      has_default_value=False, default_value=0,
+      message_type=None, enum_type=None, containing_type=None,
+      is_extension=False, extension_scope=None,
+      serialized_options=None, file=DESCRIPTOR),
+  ],
+  extensions=[
+  ],
+  nested_types=[],
+  enum_types=[
+  ],
+  serialized_options=None,
+  is_extendable=False,
+  syntax='proto2',
+  extension_ranges=[],
+  oneofs=[
+  ],
+  serialized_start=1898,
+  serialized_end=2113,
+)
+
+
+_SAFE_LOCATION_REPORT_RES = _descriptor.Descriptor(
+  name='SAFE_LOCATION_REPORT_RES',
+  full_name='SAFE_LOCATION_REPORT_RES',
+  filename=None,
+  file=DESCRIPTOR,
+  containing_type=None,
+  fields=[
+    _descriptor.FieldDescriptor(
+      name='id', full_name='SAFE_LOCATION_REPORT_RES.id', index=0,
+      number=1, type=14, cpp_type=8, label=1,
+      has_default_value=True, default_value=1114,
+      message_type=None, enum_type=None, containing_type=None,
+      is_extension=False, extension_scope=None,
+      serialized_options=None, file=DESCRIPTOR),
+    _descriptor.FieldDescriptor(
+      name='var_result', full_name='SAFE_LOCATION_REPORT_RES.var_result', index=1,
+      number=2, type=14, cpp_type=8, label=1,
+      has_default_value=False, default_value=0,
+      message_type=None, enum_type=None, containing_type=None,
+      is_extension=False, extension_scope=None,
+      serialized_options=None, file=DESCRIPTOR),
+  ],
+  extensions=[
+  ],
+  nested_types=[],
+  enum_types=[
+  ],
+  serialized_options=None,
+  is_extendable=False,
+  syntax='proto2',
+  extension_ranges=[],
+  oneofs=[
+  ],
+  serialized_start=2115,
+  serialized_end=2236,
+)
+
+
+_SAFE_LOCATION_NTY = _descriptor.Descriptor(
+  name='SAFE_LOCATION_NTY',
+  full_name='SAFE_LOCATION_NTY',
+  filename=None,
+  file=DESCRIPTOR,
+  containing_type=None,
+  fields=[
+    _descriptor.FieldDescriptor(
+      name='id', full_name='SAFE_LOCATION_NTY.id', index=0,
+      number=1, type=14, cpp_type=8, label=1,
+      has_default_value=True, default_value=1115,
+      message_type=None, enum_type=None, containing_type=None,
+      is_extension=False, extension_scope=None,
+      serialized_options=None, file=DESCRIPTOR),
+    _descriptor.FieldDescriptor(
+      name='var_index', full_name='SAFE_LOCATION_NTY.var_index', index=1,
+      number=2, type=3, cpp_type=2, label=1,
+      has_default_value=False, default_value=0,
+      message_type=None, enum_type=None, containing_type=None,
+      is_extension=False, extension_scope=None,
+      serialized_options=None, file=DESCRIPTOR),
+    _descriptor.FieldDescriptor(
+      name='var_location', full_name='SAFE_LOCATION_NTY.var_location', index=2,
+      number=3, type=11, cpp_type=10, label=1,
+      has_default_value=False, default_value=None,
+      message_type=None, enum_type=None, containing_type=None,
+      is_extension=False, extension_scope=None,
+      serialized_options=None, file=DESCRIPTOR),
+  ],
+  extensions=[
+  ],
+  nested_types=[],
+  enum_types=[
+  ],
+  serialized_options=None,
+  is_extendable=False,
+  syntax='proto2',
+  extension_ranges=[],
+  oneofs=[
+  ],
+  serialized_start=2239,
+  serialized_end=2369,
+)
+
+_SAFE_LOCATION.fields_by_name['var_state'].enum_type = _SAFE_LOCATION_STATE
 _SAFE_MEMBER.fields_by_name['var_role'].enum_type = _SAFE_ROLE
+_SAFE_MEMBER.fields_by_name['var_location'].message_type = _SAFE_LOCATION
 _SAFE_FAMILY_REQ.fields_by_name['id'].enum_type = _SAFE_PROTOCOL
 _SAFE_FAMILY_RES.fields_by_name['id'].enum_type = _SAFE_PROTOCOL
 _SAFE_FAMILY_RES.fields_by_name['var_result'].enum_type = _SAFE_RESULT
@@ -816,6 +1078,13 @@ _SAFE_LEAVE_REQ.fields_by_name['id'].enum_type = _SAFE_PROTOCOL
 _SAFE_LEAVE_RES.fields_by_name['id'].enum_type = _SAFE_PROTOCOL
 _SAFE_LEAVE_RES.fields_by_name['var_result'].enum_type = _SAFE_RESULT
 _SAFE_FAMILY_NTY.fields_by_name['id'].enum_type = _SAFE_PROTOCOL
+_SAFE_LOCATION_REPORT_REQ.fields_by_name['id'].enum_type = _SAFE_PROTOCOL
+_SAFE_LOCATION_REPORT_REQ.fields_by_name['var_state'].enum_type = _SAFE_LOCATION_STATE
+_SAFE_LOCATION_REPORT_RES.fields_by_name['id'].enum_type = _SAFE_PROTOCOL
+_SAFE_LOCATION_REPORT_RES.fields_by_name['var_result'].enum_type = _SAFE_RESULT
+_SAFE_LOCATION_NTY.fields_by_name['id'].enum_type = _SAFE_PROTOCOL
+_SAFE_LOCATION_NTY.fields_by_name['var_location'].message_type = _SAFE_LOCATION
+DESCRIPTOR.message_types_by_name['SAFE_LOCATION'] = _SAFE_LOCATION
 DESCRIPTOR.message_types_by_name['SAFE_MEMBER'] = _SAFE_MEMBER
 DESCRIPTOR.message_types_by_name['SAFE_FAMILY_REQ'] = _SAFE_FAMILY_REQ
 DESCRIPTOR.message_types_by_name['SAFE_FAMILY_RES'] = _SAFE_FAMILY_RES
@@ -830,10 +1099,21 @@ DESCRIPTOR.message_types_by_name['SAFE_JOIN_RES'] = _SAFE_JOIN_RES
 DESCRIPTOR.message_types_by_name['SAFE_LEAVE_REQ'] = _SAFE_LEAVE_REQ
 DESCRIPTOR.message_types_by_name['SAFE_LEAVE_RES'] = _SAFE_LEAVE_RES
 DESCRIPTOR.message_types_by_name['SAFE_FAMILY_NTY'] = _SAFE_FAMILY_NTY
+DESCRIPTOR.message_types_by_name['SAFE_LOCATION_REPORT_REQ'] = _SAFE_LOCATION_REPORT_REQ
+DESCRIPTOR.message_types_by_name['SAFE_LOCATION_REPORT_RES'] = _SAFE_LOCATION_REPORT_RES
+DESCRIPTOR.message_types_by_name['SAFE_LOCATION_NTY'] = _SAFE_LOCATION_NTY
 DESCRIPTOR.enum_types_by_name['SAFE_PROTOCOL'] = _SAFE_PROTOCOL
 DESCRIPTOR.enum_types_by_name['SAFE_ROLE'] = _SAFE_ROLE
 DESCRIPTOR.enum_types_by_name['SAFE_RESULT'] = _SAFE_RESULT
+DESCRIPTOR.enum_types_by_name['SAFE_LOCATION_STATE'] = _SAFE_LOCATION_STATE
 _sym_db.RegisterFileDescriptor(DESCRIPTOR)
+
+SAFE_LOCATION = _reflection.GeneratedProtocolMessageType('SAFE_LOCATION', (_message.Message,), {
+  'DESCRIPTOR' : _SAFE_LOCATION,
+  '__module__' : 'SAFE_pb2'
+  # @@protoc_insertion_point(class_scope:SAFE_LOCATION)
+  })
+_sym_db.RegisterMessage(SAFE_LOCATION)
 
 SAFE_MEMBER = _reflection.GeneratedProtocolMessageType('SAFE_MEMBER', (_message.Message,), {
   'DESCRIPTOR' : _SAFE_MEMBER,
@@ -932,6 +1212,27 @@ SAFE_FAMILY_NTY = _reflection.GeneratedProtocolMessageType('SAFE_FAMILY_NTY', (_
   # @@protoc_insertion_point(class_scope:SAFE_FAMILY_NTY)
   })
 _sym_db.RegisterMessage(SAFE_FAMILY_NTY)
+
+SAFE_LOCATION_REPORT_REQ = _reflection.GeneratedProtocolMessageType('SAFE_LOCATION_REPORT_REQ', (_message.Message,), {
+  'DESCRIPTOR' : _SAFE_LOCATION_REPORT_REQ,
+  '__module__' : 'SAFE_pb2'
+  # @@protoc_insertion_point(class_scope:SAFE_LOCATION_REPORT_REQ)
+  })
+_sym_db.RegisterMessage(SAFE_LOCATION_REPORT_REQ)
+
+SAFE_LOCATION_REPORT_RES = _reflection.GeneratedProtocolMessageType('SAFE_LOCATION_REPORT_RES', (_message.Message,), {
+  'DESCRIPTOR' : _SAFE_LOCATION_REPORT_RES,
+  '__module__' : 'SAFE_pb2'
+  # @@protoc_insertion_point(class_scope:SAFE_LOCATION_REPORT_RES)
+  })
+_sym_db.RegisterMessage(SAFE_LOCATION_REPORT_RES)
+
+SAFE_LOCATION_NTY = _reflection.GeneratedProtocolMessageType('SAFE_LOCATION_NTY', (_message.Message,), {
+  'DESCRIPTOR' : _SAFE_LOCATION_NTY,
+  '__module__' : 'SAFE_pb2'
+  # @@protoc_insertion_point(class_scope:SAFE_LOCATION_NTY)
+  })
+_sym_db.RegisterMessage(SAFE_LOCATION_NTY)
 
 
 DESCRIPTOR._options = None

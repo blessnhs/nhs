@@ -20,6 +20,9 @@ enum SAFE_PROTOCOL
 	ID_PKT_SAFE_LEAVE_REQ = 1110;
 	ID_PKT_SAFE_LEAVE_RES = 1111;
 	ID_PKT_SAFE_FAMILY_NTY = 1112;
+	ID_PKT_SAFE_LOCATION_REPORT_REQ = 1113;
+	ID_PKT_SAFE_LOCATION_REPORT_RES = 1114;
+	ID_PKT_SAFE_LOCATION_NTY = 1115;
 }
 
 // 번호는 DB(SAFE_MEMBERS, SAFE_INVITES)에 저장되므로 바꾸지 않는다.
@@ -42,6 +45,23 @@ enum SAFE_RESULT
 	SafeConsentRequired = 7;	// 위치 공유 동의 없이 참여하려 함
 }
 
+// 번호는 DB(SAFE_MEMBERS)에 저장되므로 바꾸지 않는다.
+enum SAFE_LOCATION_STATE
+{
+	SafeLocationNone = 0;	// 아직 공유한 적 없음
+	SafeLocationOn = 1;
+	SafeLocationOff = 2;	// 자녀가 멈췄거나 권한, 위치 기능이 꺼짐. 좌표는 마지막 위치
+}
+
+message SAFE_LOCATION
+{
+    optional SAFE_LOCATION_STATE var_state  = 1;
+    optional double     var_latitude        = 2;	// 위치를 받은 적이 없으면 비어 있음
+    optional double     var_longitude       = 3;
+    optional float      var_accuracy        = 4;	// 오차 반경, 미터
+    optional int64      var_measured_at     = 5;	// 위치를 잰 시각. UTC, 밀리초
+}
+
 message SAFE_MEMBER
 {
     optional int64      var_index           = 1;	// 계정 번호
@@ -50,6 +70,7 @@ message SAFE_MEMBER
     optional bool       var_online          = 4;
     optional int64      var_joined_at       = 5;	// UTC, 밀리초
     optional bool       var_is_me           = 6;
+    optional SAFE_LOCATION var_location     = 7;	// 부모에게는 자녀의 위치, 자녀에게는 자기 위치만 온다
 }
 
 // 내 가족 조회. 앱은 60초마다 보내 접속 유지(하트비트)로도 쓴다.
@@ -140,4 +161,29 @@ message SAFE_LEAVE_RES
 message SAFE_FAMILY_NTY
 {
     optional SAFE_PROTOCOL id               = 1 [default = ID_PKT_SAFE_FAMILY_NTY];
+}
+
+// 자녀 폰이 자기 위치를 보고. 서버는 마지막 위치 하나만 저장한다.
+message SAFE_LOCATION_REPORT_REQ
+{
+    optional SAFE_PROTOCOL id               = 1 [default = ID_PKT_SAFE_LOCATION_REPORT_REQ];
+    optional SAFE_LOCATION_STATE var_state  = 2;	// SafeLocationOn 이면 좌표 필수, SafeLocationOff 면 좌표 없음
+    optional double     var_latitude        = 3;
+    optional double     var_longitude       = 4;
+    optional float      var_accuracy        = 5;
+    optional int64      var_age_ms          = 6;	// 위치를 잰 뒤 지난 시간. 폰의 시계가 틀려도 되도록 시각 대신 보낸다
+}
+
+message SAFE_LOCATION_REPORT_RES
+{
+    optional SAFE_PROTOCOL id               = 1 [default = ID_PKT_SAFE_LOCATION_REPORT_RES];
+    optional SAFE_RESULT var_result         = 2;
+}
+
+// HUB → 부모. 자녀의 위치나 공유 상태가 바뀜
+message SAFE_LOCATION_NTY
+{
+    optional SAFE_PROTOCOL id               = 1 [default = ID_PKT_SAFE_LOCATION_NTY];
+    optional int64      var_index           = 2;	// 자녀의 계정 번호
+    optional SAFE_LOCATION var_location     = 3;
 }

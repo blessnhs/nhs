@@ -15,6 +15,7 @@ using bsoncxx::builder::basic::make_document;
 namespace
 {
 	constexpr int RoleParent = 1;
+	constexpr int RoleChild = 2;
 	constexpr int DuplicateKeyError = 11000;
 
 	int64_t NowMs()
@@ -41,6 +42,12 @@ namespace
 		return value && value.type() == bsoncxx::type::k_int32 ? value.get_int32().value : 0;
 	}
 
+	double ReadDouble(const bsoncxx::document::view& doc, const char* key)
+	{
+		const auto value = doc[key];
+		return value && value.type() == bsoncxx::type::k_double ? value.get_double().value : 0;
+	}
+
 	MongoDB::SafeMember ReadMember(const bsoncxx::document::view& doc)
 	{
 		MongoDB::SafeMember member;
@@ -49,6 +56,11 @@ namespace
 		member.role = ReadInt32(doc, "Role");
 		member.name = ReadString(doc, "Name");
 		member.joinedAtMs = ReadInt64(doc, "JoinedAtMs", 0);
+		member.location.state = ReadInt32(doc, "LocationState");
+		member.location.latitude = ReadDouble(doc, "Latitude");
+		member.location.longitude = ReadDouble(doc, "Longitude");
+		member.location.accuracy = ReadDouble(doc, "Accuracy");
+		member.location.measuredAtMs = ReadInt64(doc, "LocatedAtMs", 0);
 		return member;
 	}
 
@@ -276,5 +288,35 @@ int MongoDB::SafeLeave(int64_t index)
 	catch (...)
 	{
 		return LogFailure("SafeLeave");
+	}
+}
+
+int MongoDB::SafeSetLocation(int64_t index, const SafeLocation& location)
+{
+	try
+	{
+		auto client = SharedMongoPool().acquire();
+		auto db = (*client)[default_db_name];
+
+		bsoncxx::builder::basic::document fields;
+		fields.append(kvp("LocationState", location.state));
+		if (location.measuredAtMs != 0)
+		{
+			fields.append(
+				kvp("Latitude", location.latitude),
+				kvp("Longitude", location.longitude),
+				kvp("Accuracy", location.accuracy),
+				kvp("LocatedAtMs", location.measuredAtMs));
+		}
+
+		// 새 문서를 만들지 않으므로, 가족에서 나가는 순간에 온 보고가 위치를 남기지 않는다.
+		const auto result = db["SAFE_MEMBERS"].update_one(
+			make_document(kvp("_id", index), kvp("Role", RoleChild)),
+			make_document(kvp("$set", fields.extract())));
+		return result && result->matched_count() == 1 ? 0 : 1;
+	}
+	catch (...)
+	{
+		return LogFailure("SafeSetLocation");
 	}
 }
