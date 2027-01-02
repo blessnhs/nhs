@@ -7,7 +7,7 @@
   - 푸시는 HUB의 기존 FCM 인증을 사용. 토큰은 CCA의 `PUSH_TOKENS`와 섞이지 않게 `SAFE_PUSH_TOKENS`에 따로 저장
   - `SAFE.proto`에 1116~1126번 추가, 기존 프로토콜은 변경 없음
   - 앱이 꺼져 있을 때도 알림을 받으려면 Firebase에 앱을 등록하고 `google-services.json`을 넣어야 함
-  - HUB 코드는 DB, 가짜 FCM과 함께 실행해 시험, 앱은 빌드와 통신 시험까지 함. 앱 화면과 알림, HUB의 Visual Studio 빌드, 실제 푸시, 실제 폰은 미확인
+  - HUB 코드는 DB, 가짜 FCM과 함께 실행해 시험, 앱의 보호자 화면과 SOS 알림은 에뮬레이터로 확인. 자녀 화면의 SOS 버튼, HUB의 Visual Studio 빌드, 실제 푸시, 실제 폰은 미확인
 
 ## 2027-01-01
 - **자녀 안심앱 2단계 (위치와 지도)**: 문서 `Doc/SAFE_자녀안심앱_2단계_위치와_지도.md`
