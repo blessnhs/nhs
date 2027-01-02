@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- 상태 표시줄 배경. 글자가 어둡게 나오므로 화면과 같은 밝은 색으로 한다 (Ui.Background) -->
+    <color name="colorPrimaryDark">#F5F5FA</color>
+</resources>

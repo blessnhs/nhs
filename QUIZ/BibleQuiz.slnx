@@ -1,0 +1,5 @@
+<Solution>
+  <Project Path="BibleQuiz.Maui/BibleQuiz.Maui.csproj">
+    <Deploy />
+  </Project>
+</Solution>
