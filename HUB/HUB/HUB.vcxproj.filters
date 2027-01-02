@@ -138,6 +138,9 @@
     <ClCompile Include="$(ProtocolCppDir)\SAFE.pb.cc">
       <Filter>Protocol</Filter>
     </ClCompile>
+    <ClCompile Include="$(ProtocolCppDir)\QUIZ.pb.cc">
+      <Filter>Protocol</Filter>
+    </ClCompile>
     <ClCompile Include="Channel\Channel.cpp">
       <Filter>Channel</Filter>
     </ClCompile>
@@ -145,6 +148,9 @@
       <Filter>Server</Filter>
     </ClCompile>
     <ClCompile Include="Server\HubPackets_Safe.cpp">
+      <Filter>Server</Filter>
+    </ClCompile>
+    <ClCompile Include="Server\HubPackets_Quiz.cpp">
       <Filter>Server</Filter>
     </ClCompile>
     <ClCompile Include="$(ProtocolCppDir)\CLI.GS.pb.cc">
@@ -174,6 +180,9 @@
       <Filter>Server</Filter>
     </ClInclude>
     <ClInclude Include="Server\SafeZones.h">
+      <Filter>Server</Filter>
+    </ClInclude>
+    <ClInclude Include="Server\QuizDays.h">
       <Filter>Server</Filter>
     </ClInclude>
     <ClInclude Include="Server\HubProcess.h">
@@ -237,6 +246,9 @@
       <Filter>Protocol</Filter>
     </ClInclude>
     <ClInclude Include="$(ProtocolCppDir)\SAFE.pb.h">
+      <Filter>Protocol</Filter>
+    </ClInclude>
+    <ClInclude Include="$(ProtocolCppDir)\QUIZ.pb.h">
       <Filter>Protocol</Filter>
     </ClInclude>
     <ClInclude Include="Channel\Channel.h">

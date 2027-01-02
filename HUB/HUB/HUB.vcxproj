@@ -181,6 +181,11 @@
       <PrecompiledHeader Condition="'$(Configuration)|$(Platform)'=='Release|x64'">NotUsing</PrecompiledHeader>
       <WarningLevel>TurnOffAllWarnings</WarningLevel>
     </ClCompile>
+    <ClCompile Include="$(ProtocolCppDir)\QUIZ.pb.cc">
+      <PrecompiledHeader Condition="'$(Configuration)|$(Platform)'=='Debug|x64'">NotUsing</PrecompiledHeader>
+      <PrecompiledHeader Condition="'$(Configuration)|$(Platform)'=='Release|x64'">NotUsing</PrecompiledHeader>
+      <WarningLevel>TurnOffAllWarnings</WarningLevel>
+    </ClCompile>
     <ClCompile Include="$(ProtocolCppDir)\CLI.GS.pb.cc">
       <PrecompiledHeader Condition="'$(Configuration)|$(Platform)'=='Debug|x64'">NotUsing</PrecompiledHeader>
       <PrecompiledHeader Condition="'$(Configuration)|$(Platform)'=='Release|x64'">NotUsing</PrecompiledHeader>
@@ -229,6 +234,7 @@
     <ClCompile Include="Server\HubPackets_Omok.cpp" />
     <ClCompile Include="Server\HubPackets_Room.cpp" />
     <ClCompile Include="Server\HubPackets_Safe.cpp" />
+    <ClCompile Include="Server\HubPackets_Quiz.cpp" />
     <ClCompile Include="Server\HubProcess.cpp" />
     <ClCompile Include="Server\IUdpProcess.cpp" />
     <ClCompile Include="stdafx.cpp">
@@ -242,6 +248,7 @@
   <ItemGroup>
     <ClInclude Include="$(ProtocolCppDir)\CHANNEL.pb.h" />
     <ClInclude Include="$(ProtocolCppDir)\SAFE.pb.h" />
+    <ClInclude Include="$(ProtocolCppDir)\QUIZ.pb.h" />
     <ClInclude Include="$(ProtocolCppDir)\CLI.GS.pb.h" />
     <ClInclude Include="$(ProtocolCppDir)\Enum.pb.h" />
     <ClInclude Include="$(ProtocolCppDir)\GS.CLI.pb.h" />
@@ -267,6 +274,7 @@
     <ClInclude Include="Server\HubProcess.h" />
     <ClInclude Include="Server\PacketRegistry.h" />
     <ClInclude Include="Server\SafeZones.h" />
+    <ClInclude Include="Server\QuizDays.h" />
     <ClInclude Include="Server\IUdpProcess.h" />
     <ClInclude Include="stdafx.h" />
     <ClInclude Include="Timer\ContentsTimer.h" />

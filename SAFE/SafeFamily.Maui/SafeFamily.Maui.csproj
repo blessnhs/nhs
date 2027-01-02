@@ -32,6 +32,7 @@
     <Compile Include="..\..\HUB\PROTOCOL\CSharp\SAFE.cs" Link="Network\Protocol\SAFE.cs" />
     <Compile Include="..\..\HUB\PROTOCOL\CSharp\Structure.cs" Link="Network\Protocol\Structure.cs" />
     <Compile Include="..\..\HUB\PROTOCOL\Client\GuestDevice.cs" Link="Network\GuestDevice.cs" />
+    <Compile Include="..\..\HUB\PROTOCOL\Client\PacketStream.cs" Link="Network\PacketStream.cs" />
   </ItemGroup>
   <ItemGroup>
     <!-- 푸시 알림용. 파일이 없어도 빌드되지만, 그러면 앱이 켜져 있을 때만 알림을 받는다. -->

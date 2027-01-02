@@ -275,15 +275,16 @@ const char descriptor_table_protodef_CHANNEL_2eproto[] PROTOBUF_SECTION_VARIABLE
   "\030\001 \001(\0162\021.CHANNEL_PROTOCOL:\036ID_PKT_CHANNE"
   "L_USER_SEARCH_RES\022\034\n\010var_code\030\002 \001(\0162\n.Er"
   "rorCode\022\023\n\013var_keyword\030\003 \001(\t\022%\n\tvar_user"
-  "s\030\004 \003(\0132\022.CHANNEL_USER_INFO*`\n\nCHANNEL_I"
+  "s\030\004 \003(\0132\022.CHANNEL_USER_INFO*q\n\nCHANNEL_I"
   "D\022\017\n\013ChannelNone\020\000\022\017\n\013ChannelOmok\020\001\022\016\n\nC"
   "hannelCca\020\002\022\017\n\013ChannelGwpm\020\003\022\017\n\013ChannelS"
-  "afe\020\004*\340\001\n\020CHANNEL_PROTOCOL\022\035\n\030ID_PKT_CHA"
-  "NNEL_ENTER_REQ\020\350\007\022\035\n\030ID_PKT_CHANNEL_ENTE"
-  "R_RES\020\351\007\022!\n\034ID_PKT_CHANNEL_USER_LIST_REQ"
-  "\020\352\007\022!\n\034ID_PKT_CHANNEL_USER_LIST_RES\020\353\007\022#"
-  "\n\036ID_PKT_CHANNEL_USER_SEARCH_REQ\020\354\007\022#\n\036I"
-  "D_PKT_CHANNEL_USER_SEARCH_RES\020\355\007B\002H\001"
+  "afe\020\004\022\017\n\013ChannelQuiz\020\005*\340\001\n\020CHANNEL_PROTO"
+  "COL\022\035\n\030ID_PKT_CHANNEL_ENTER_REQ\020\350\007\022\035\n\030ID"
+  "_PKT_CHANNEL_ENTER_RES\020\351\007\022!\n\034ID_PKT_CHAN"
+  "NEL_USER_LIST_REQ\020\352\007\022!\n\034ID_PKT_CHANNEL_U"
+  "SER_LIST_RES\020\353\007\022#\n\036ID_PKT_CHANNEL_USER_S"
+  "EARCH_REQ\020\354\007\022#\n\036ID_PKT_CHANNEL_USER_SEAR"
+  "CH_RES\020\355\007B\002H\001"
   ;
 static const ::PROTOBUF_NAMESPACE_ID::internal::DescriptorTable*const descriptor_table_CHANNEL_2eproto_deps[1] = {
   &::descriptor_table_Enum_2eproto,
@@ -300,7 +301,7 @@ static ::PROTOBUF_NAMESPACE_ID::internal::SCCInfoBase*const descriptor_table_CHA
 static ::PROTOBUF_NAMESPACE_ID::internal::once_flag descriptor_table_CHANNEL_2eproto_once;
 static bool descriptor_table_CHANNEL_2eproto_initialized = false;
 const ::PROTOBUF_NAMESPACE_ID::internal::DescriptorTable descriptor_table_CHANNEL_2eproto = {
-  &descriptor_table_CHANNEL_2eproto_initialized, descriptor_table_protodef_CHANNEL_2eproto, "CHANNEL.proto", 1316,
+  &descriptor_table_CHANNEL_2eproto_initialized, descriptor_table_protodef_CHANNEL_2eproto, "CHANNEL.proto", 1333,
   &descriptor_table_CHANNEL_2eproto_once, descriptor_table_CHANNEL_2eproto_sccs, descriptor_table_CHANNEL_2eproto_deps, 7, 1,
   schemas, file_default_instances, TableStruct_CHANNEL_2eproto::offsets,
   file_level_metadata_CHANNEL_2eproto, 7, file_level_enum_descriptors_CHANNEL_2eproto, file_level_service_descriptors_CHANNEL_2eproto,
@@ -319,6 +320,7 @@ bool CHANNEL_ID_IsValid(int value) {
     case 2:
     case 3:
     case 4:
+    case 5:
       return true;
     default:
       return false;

@@ -576,4 +576,52 @@ public:
 	/** @brief 더는 쓸 수 없는 FCM 토큰을 지웁니다. 0 = 성공, -1 = DB 오류 */
 	int SafeRemovePushToken(const std::string& token);
 #pragma endregion SAFE_FEATURE
+
+#pragma region QUIZ_FEATURE
+	// 성경 퀴즈의 오늘의 퀴즈 (구현: MongoDB_Quiz.cpp). 날짜는 한국 시간이고 20270102 처럼 쓴다.
+	//   QUIZ_DAILY: _id = "날짜:계정 번호", INDEX = 계정 번호, Correct, TimeMs
+	//   QUIZ_USERS: _id = 계정 번호, Name (별명을 정한 사람만), Streak, LastDate
+	struct QuizUser
+	{
+		std::string name;
+		int streak = 0;		// lastDate 까지 이어서 푼 날 수
+		int lastDate = 0;
+	};
+
+	struct QuizRank
+	{
+		int64_t index = -1;
+		int rank = 0;		// 0 = 기록 없음
+		std::string name;
+		int correct = 0;
+		int64_t timeMs = 0;
+		int days = 0;
+	};
+
+	struct QuizRanking
+	{
+		std::vector<QuizRank> top;
+		QuizRank mine;
+		int players = 0;
+	};
+
+	/** @brief 별명과 이어서 푼 날 수를 찾습니다. 0 = 찾음, 1 = 없음, -1 = DB 오류 */
+	int QuizFindUser(int64_t index, QuizUser& out);
+
+	/** @brief 랭킹에 나올 별명을 저장합니다. 0 = 성공, -1 = DB 오류 */
+	int QuizSetName(int64_t index, const std::string& name);
+
+	/**
+	 * @brief 하루의 기록을 저장하고 이어서 푼 날 수를 고칩니다.
+	 * @param previousDate date 의 전날
+	 * @return 0 = 저장함, 1 = 그날 기록이 이미 있어 저장하지 않음, -1 = DB 오류
+	 */
+	int QuizSaveResult(int date, int previousDate, int64_t index, int correct, int timeMs);
+
+	/** @brief 기간의 기록을 더해 순위를 냅니다 (맞힌 수가 많고 시간이 짧은 순서). limit 이 0 이면 내 순위와 사람 수만. 0 = 성공, -1 = DB 오류 */
+	int QuizGetRanking(int firstDate, int lastDate, int64_t index, int limit, QuizRanking& out);
+
+	/** @brief 기록과 별명을 모두 지웁니다. 0 = 성공, -1 = DB 오류 */
+	int QuizDeleteUser(int64_t index);
+#pragma endregion QUIZ_FEATURE
 };

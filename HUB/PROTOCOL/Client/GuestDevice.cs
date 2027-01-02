@@ -4,7 +4,7 @@ using System.Security.Cryptography;
 using Microsoft.Maui.Storage;
 
 /// <summary>
-/// 게스트 로그인에 쓰는 이 기기의 정보. 네 앱(CCApp, GWPM, SAFE, SJS_OMOK)이 같은 파일을 쓴다.
+/// 게스트 로그인에 쓰는 이 기기의 정보. CCApp, GWPM, SAFE, SJS_OMOK, 성경 퀴즈가 같은 파일을 쓴다.
 /// HUB 는 채널(앱) + 기기 ID + 기기 키가 같으면 같은 게스트 계정으로 본다.
 /// </summary>
 public static class GuestDevice

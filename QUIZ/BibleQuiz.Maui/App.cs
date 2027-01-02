@@ -1,3 +1,4 @@
+using BibleQuiz.Network;
 using BibleQuiz.Quiz;
 using BibleQuiz.Views;
 
@@ -16,6 +17,8 @@ public sealed class App : Application
     public Bible Bible => Bank.Result.Bible;
 
     public Progress Progress { get; } = new(Path.Combine(FileSystem.AppDataDirectory, "progress.json"));
+
+    public QuizServer Server { get; } = new("blessnhs.iptime.org", 20000);
 
     protected override Window CreateWindow(IActivationState? activationState) =>
         new(new NavigationPage(new HomePage()) { BarBackgroundColor = Ui.Background, BarTextColor = Ui.Text });

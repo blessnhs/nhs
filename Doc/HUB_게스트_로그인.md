@@ -2,6 +2,8 @@
 
 CCApp, GWPM, SAFE, SJS_OMOK에서 Google 계정 없이 쓸 수 있다. HUB는 기기 ID로 같은 기기인지 알아보고, 전에 쓰던 게스트 계정을 이어 준다.
 
+성경 퀴즈도 이 기능을 쓴다. 로그인 화면 없이 오늘의 퀴즈를 열 때 자동으로 로그인한다.
+
 **HUB를 다시 빌드해서 배포한 뒤에** 앱을 배포해야 한다. 옛 HUB에서는 게스트 로그인이 거절된다. Front는 그대로 써도 되고, 기존 앱의 Google 로그인도 그대로 된다.
 
 ## HUB가 알아보는 방법
@@ -47,7 +49,7 @@ CCApp, GWPM, SAFE, SJS_OMOK에서 Google 계정 없이 쓸 수 있다. HUB는 �
 | 파일 | 내용 |
 |---|---|
 | `HUB/HUB/Server/HubPackets_Account.cpp` | `GetGuestAuth`, `PostLoginDB` (Google과 게스트가 같이 쓰는 DB 단계) |
-| `HUB/PROTOCOL/Client/GuestDevice.cs` | 기기 ID와 기기 키. 네 앱이 연결해서 같이 쓴다 |
+| `HUB/PROTOCOL/Client/GuestDevice.cs` | 기기 ID와 기기 키. 네 앱과 성경 퀴즈가 연결해서 같이 쓴다 |
 | 각 앱의 `MainActivity.cs`, `NetProcess.cs` 등 | 로그인 선택과 안내 |
 
 ## 확인한 것과 못 한 것

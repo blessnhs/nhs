@@ -1,3 +1,4 @@
+using System.Diagnostics;
 using BibleQuiz.Quiz;
 using Microsoft.Maui.Layouts;
 
@@ -8,6 +9,8 @@ public sealed class QuizPage : ContentPage
 {
     private readonly IReadOnlyList<Question> _questions;
     private readonly bool _fromNotes;
+    private readonly bool _daily;
+    private readonly Stopwatch _time = new();   // 답을 고르는 시간만 잰다. 설명을 읽는 동안은 멈춘다.
     private readonly List<Question> _wrong = [];
     private readonly Label _count = Ui.Body("");
     private readonly ProgressBar _bar = new() { ProgressColor = Ui.Primary };
@@ -19,10 +22,14 @@ public sealed class QuizPage : ContentPage
     private bool _leaving;
 
     /// <param name="fromNotes">오답 노트에서 다시 푸는 것이면 true. 맞히면 오답 노트에서 빠진다.</param>
-    public QuizPage(IReadOnlyList<Question> questions, bool fromNotes)
+    /// <param name="daily">오늘의 퀴즈면 true. Progress.Daily 에 적힌 다음 문제부터 푼다.</param>
+    public QuizPage(IReadOnlyList<Question> questions, bool fromNotes, bool daily = false)
     {
         _questions = questions;
         _fromNotes = fromNotes;
+        _daily = daily;
+        if (daily)
+            _index = App.Current.Progress.Daily!.Results.Count;
         BackgroundColor = Ui.Background;
         SafeAreaEdges = SafeAreaEdges.Container;
         NavigationPage.SetHasNavigationBar(this, false);
@@ -68,8 +75,13 @@ public sealed class QuizPage : ContentPage
         if (_leaving)
             return;
         _leaving = true;
-        if (await DisplayAlertAsync("그만하기", "지금까지 푼 문제는 저장됩니다. 그만할까요?", "그만하기", "계속 풀기"))
-            await Navigation.PopToRootAsync();
+        if (await DisplayAlertAsync("그만하기", _daily ? "오늘 안에 다시 들어오면 이어서 풀 수 있습니다. 그만할까요?" : "지금까지 푼 문제는 저장됩니다. 그만할까요?",
+            "그만하기", "계속 풀기"))
+        {
+            if (_daily && !_answered)
+                App.Current.Progress.AddDailyTime((int)_time.ElapsedMilliseconds);
+            await Navigation.PopAsync();
+        }
         else
             _leaving = false;
     }
@@ -91,6 +103,7 @@ public sealed class QuizPage : ContentPage
         else
             ShowChoices(question);
         _ = _scroll.ScrollToAsync(0, 0, false);
+        _time.Restart();
     }
 
     private void ShowChoices(Question question)
@@ -180,7 +193,10 @@ public sealed class QuizPage : ContentPage
 
     private async void Finish(Question question, bool correct)
     {
+        _time.Stop();
         _answered = true;
+        if (_daily)
+            App.Current.Progress.RecordDaily(correct, (int)_time.ElapsedMilliseconds);
         App.Current.Progress.Record(question.Key, correct, _fromNotes);
         if (!correct)
             _wrong.Add(question);
@@ -211,7 +227,8 @@ public sealed class QuizPage : ContentPage
             return;
         }
         _leaving = true;
-        Navigation.InsertPageBefore(new ResultPage(_questions.Count, _wrong), this);
+        if (!_daily)
+            Navigation.InsertPageBefore(new ResultPage(_questions.Count, _wrong), this);
         await Navigation.PopAsync();
     }
 }

@@ -1,3 +1,6 @@
+using System.Buffers.Binary;
+using System.Security.Cryptography;
+using System.Text;
 using System.Text.RegularExpressions;
 
 namespace BibleQuiz.Quiz;
@@ -18,6 +21,9 @@ public sealed record Question(string Key, QuizKind Kind, string Prompt, string T
 public sealed class QuestionBank
 {
     public const string BlankMark = "＿＿＿";
+
+    /// <summary>오늘의 퀴즈의 문제 수. HUB 의 HubPackets_Quiz.cpp 와 같아야 한다.</summary>
+    public const int DailyCount = 10;
 
     private const int ChoiceCount = 4;
     private const int MaxPieces = 6;
@@ -102,28 +108,56 @@ public sealed class QuestionBank
         return [.. order.Select(key => Make(key)!)];
     }
 
-    /// <summary>이름으로 문제를 만든다. 오답과 순서는 만들 때마다 다르다.</summary>
-    /// <returns>문제 자료에서 빠진 문제면 null</returns>
-    public Question? Make(string key)
+    /// <summary>오늘의 퀴즈. 날짜가 같으면 누구에게나 같은 문제와 보기가 나온다. 쉬움 3, 보통 4, 어려움 3문제.</summary>
+    /// <param name="date">HUB 가 알려 준 날짜 (예: 20270102)</param>
+    public List<Question> PickDaily(int date)
     {
+        // 종류와 난이도의 짝은 날마다 바뀐다.
+        // 문제마다 날짜와 섞은 값을 매겨 가장 작은 것을 고른다. 앱을 업데이트해 문제가 조금 늘어도, 옛 앱과 거의 같은 문제가 나온다.
+        QuizKind[] kinds = [QuizKind.Blank, QuizKind.Book, QuizKind.Order, QuizKind.Trivia];
+        QuizLevel[] levels = [QuizLevel.Easy, QuizLevel.Easy, QuizLevel.Easy, QuizLevel.Normal, QuizLevel.Normal,
+            QuizLevel.Normal, QuizLevel.Normal, QuizLevel.Hard, QuizLevel.Hard, QuizLevel.Hard];
+        var references = new HashSet<string>();
+        var questions = new List<Question>();
+        for (int i = 0; i < DailyCount; i++)
+        {
+            string key = Keys(kinds[(i + date) % kinds.Length], levels[i]).Except(questions.Select(question => question.Key))
+                .Where(key => key[0] == 'T' || !references.Contains(key.Split('|')[1]))
+                .MinBy(key => Hash(date, key))!;
+            if (key[0] != 'T')
+                references.Add(key.Split('|')[1]);
+            questions.Add(Make(key, new Random((int)Hash(date, key)))!);
+        }
+        return questions;
+    }
+
+    private static uint Hash(int date, string key) =>
+        BinaryPrimitives.ReadUInt32LittleEndian(SHA256.HashData(Encoding.UTF8.GetBytes($"{date}|{key}")));
+
+    /// <summary>이름으로 문제를 만든다. 오답과 순서는 만들 때마다 다르다.</summary>
+    /// <param name="random">같은 문제를 똑같이 만들 때만 넣는다.</param>
+    /// <returns>문제 자료에서 빠진 문제면 null</returns>
+    public Question? Make(string key, Random? random = null)
+    {
+        random ??= _random;
         var parts = key.Split('|');
         if (parts.Length < 2)
             return null;
         if (parts[0] == "T")
             return _trivia.TryGetValue(parts[1], out var item)
-                ? new Question(key, QuizKind.Trivia, item.Prompt, "", Shuffled([item.Answer, .. item.Wrong]), item.Answer, item.Reference) : null;
+                ? new Question(key, QuizKind.Trivia, item.Prompt, "", Shuffled([item.Answer, .. item.Wrong], random), item.Answer, item.Reference) : null;
         if (!_verses.TryGetValue(parts[1], out var verse))
             return null;
         return parts[0] switch
         {
-            "B" when parts.Length == 3 && verse.Blanks.FirstOrDefault(blank => blank.Word == parts[2]) is { } blank => MakeBlank(key, verse, blank),
-            "K" when verse.AskBook => MakeBook(key, verse),
-            "O" => MakeOrder(key, verse),
+            "B" when parts.Length == 3 && verse.Blanks.FirstOrDefault(blank => blank.Word == parts[2]) is { } blank => MakeBlank(key, verse, blank, random),
+            "K" when verse.AskBook => MakeBook(key, verse, random),
+            "O" => MakeOrder(key, verse, random),
             _ => null,
         };
     }
 
-    private Question MakeBlank(string key, Verse verse, BlankWord blank)
+    private Question MakeBlank(string key, Verse verse, BlankWord blank, Random random)
     {
         string text = Bible[verse.Reference];
         var word = new Regex($"(?<=^| ){Regex.Escape(blank.Word)}");
@@ -137,14 +171,14 @@ public sealed class QuestionBank
             {
                 var fitting = groups.SelectMany(group => group).Distinct().Where(other => !text.Contains(other)
                     && !other.Contains(blank.Word) && !blank.Word.Contains(other) && Ending(other, ro) == Ending(blank.Word, ro)).ToArray();
-                _random.Shuffle(fitting);
+                random.Shuffle(fitting);
                 return fitting;
             }
             // 비슷한 종류의 낱말을 먼저 쓰고, 모자라면 나머지에서 채운다.
             wrong = [.. Fitting(_words.Where(group => group.Contains(blank.Word))).Concat(Fitting(_words)).Distinct().Take(ChoiceCount - 1)];
         }
         return new Question(key, QuizKind.Blank, $"{Bible.FullName(verse.Reference)}의 빈칸에 들어갈 말은?", word.Replace(text, BlankMark),
-            Shuffled([blank.Word, .. wrong]), blank.Word, verse.Reference);
+            Shuffled([blank.Word, .. wrong], random), blank.Word, verse.Reference);
     }
 
     // 0 받침 없음, 1 받침 있음, 2 ㄹ 받침 ("로"는 ㄹ 받침 뒤에도 오므로 그때만 나눈다)
@@ -154,30 +188,30 @@ public sealed class QuestionBank
         return final == 0 ? 0 : separateRieul && final == 8 ? 2 : 1;
     }
 
-    private Question MakeBook(string key, Verse verse)
+    private Question MakeBook(string key, Verse verse, Random random)
     {
         var answer = Bible.BookOf(verse.Reference);
         var others = Bible.Books.Where(book => book != answer && (verse.Level == QuizLevel.Easy || book.Old == answer.Old)).ToArray();
-        _random.Shuffle(others);
+        random.Shuffle(others);
         if (verse.Level == QuizLevel.Hard)   // 어려움은 성경에서 가까이 있는 책들 중에서
         {
             int at = Index(answer);
             others = [.. others.OrderBy(book => Math.Abs(Index(book) - at)).Take(8)];
-            _random.Shuffle(others);
+            random.Shuffle(others);
         }
         return new Question(key, QuizKind.Book, "어느 책에 나오는 말씀일까요?", Bible[verse.Reference],
-            Shuffled([answer.Name, .. others.Take(ChoiceCount - 1).Select(book => book.Name)]), answer.Name, verse.Reference);
+            Shuffled([answer.Name, .. others.Take(ChoiceCount - 1).Select(book => book.Name)], random), answer.Name, verse.Reference);
     }
 
     private static int Index(Book book) => Bible.Books.TakeWhile(other => other != book).Count();
 
-    private Question MakeOrder(string key, Verse verse)
+    private Question MakeOrder(string key, Verse verse, Random random)
     {
         string text = Bible[verse.Reference];
         var pieces = Pieces(text);
         string[] mixed;
         do
-            mixed = Shuffled(pieces);
+            mixed = Shuffled(pieces, random);
         while (string.Join(' ', mixed) == text);
         return new Question(key, QuizKind.Order, $"{Bible.FullName(verse.Reference)} 말씀을 순서대로 눌러 완성하세요.", "", mixed, text, verse.Reference);
     }
@@ -190,10 +224,10 @@ public sealed class QuestionBank
         return [.. Enumerable.Range(0, count).Select(i => string.Join(' ', words[(i * words.Length / count)..((i + 1) * words.Length / count)]))];
     }
 
-    private string[] Shuffled(string[] items)
+    private static string[] Shuffled(string[] items, Random random)
     {
         var copy = items.ToArray();
-        _random.Shuffle(copy);
+        random.Shuffle(copy);
         return copy;
     }
 }

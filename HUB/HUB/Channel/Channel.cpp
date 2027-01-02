@@ -52,6 +52,7 @@ ChannelContainer::ChannelContainer()
 	m_Channels.push_back(std::make_unique<Channel>(ChannelCca, "CCA", false));
 	m_Channels.push_back(std::make_unique<Channel>(ChannelGwpm, "GWPM", true));
 	m_Channels.push_back(std::make_unique<Channel>(ChannelSafe, "SAFE", false));
+	m_Channels.push_back(std::make_unique<Channel>(ChannelQuiz, "QUIZ", false));
 }
 
 Channel* ChannelContainer::Search(DWORD channelId) const

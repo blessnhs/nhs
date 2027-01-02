@@ -92,11 +92,12 @@ enum CHANNEL_ID : int {
   ChannelOmok = 1,
   ChannelCca = 2,
   ChannelGwpm = 3,
-  ChannelSafe = 4
+  ChannelSafe = 4,
+  ChannelQuiz = 5
 };
 bool CHANNEL_ID_IsValid(int value);
 constexpr CHANNEL_ID CHANNEL_ID_MIN = ChannelNone;
-constexpr CHANNEL_ID CHANNEL_ID_MAX = ChannelSafe;
+constexpr CHANNEL_ID CHANNEL_ID_MAX = ChannelQuiz;
 constexpr int CHANNEL_ID_ARRAYSIZE = CHANNEL_ID_MAX + 1;
 
 const ::PROTOBUF_NAMESPACE_ID::EnumDescriptor* CHANNEL_ID_descriptor();

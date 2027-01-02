@@ -3,9 +3,7 @@ using System.IO.Compression;
 using System.Net.Sockets;
 using Google.Protobuf;
 
-namespace SafeFamily.Network;
-
-/// <summary>HUB/Front 의 패킷 형식: 21바이트 헤더(0: 전체 길이, 4: 패킷 번호, 12: gzip 여부) + 본문</summary>
+/// <summary>HUB/Front 의 패킷 형식: 21바이트 헤더(0: 전체 길이, 4: 패킷 번호, 12: gzip 여부) + 본문. SAFE 와 성경 퀴즈가 같은 파일을 쓴다.</summary>
 public sealed class PacketStream(Stream stream) : IDisposable
 {
     private const int HeaderSize = 21;

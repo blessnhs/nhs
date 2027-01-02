@@ -15,6 +15,7 @@ enum CHANNEL_ID
 	ChannelCca  = 2;	// CCApp
 	ChannelGwpm = 3;	// GWPM
 	ChannelSafe = 4;	// SAFE (자녀 안심앱)
+	ChannelQuiz = 5;	// QUIZ (성경 퀴즈)
 }
 
 enum CHANNEL_PROTOCOL

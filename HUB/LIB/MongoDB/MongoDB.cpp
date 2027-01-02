@@ -76,7 +76,7 @@ using namespace std;
 
 
 
-// 다른 구현 파일(MongoDB_Safe.cpp)이 같은 커넥션 풀을 쓰기 위한 함수
+// 다른 구현 파일(MongoDB_Safe.cpp, MongoDB_Quiz.cpp)이 같은 커넥션 풀을 쓰기 위한 함수
 mongocxx::pool& SharedMongoPool()
 {
 	return GetPool();
@@ -2023,6 +2023,8 @@ int MongoDB::DeleteAccountData(int64_t index)
 
 	// 자녀 안심앱의 가족에서도 나간다. 마지막 부모면 가족 전체가 정리된다.
 	if (SafeLeave(index) < 0)
+		return -1;
+	if (QuizDeleteUser(index) < 0)
 		return -1;
 
 	try

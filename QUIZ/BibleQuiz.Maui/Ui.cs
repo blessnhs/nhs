@@ -58,4 +58,36 @@ public static class Ui
         button.BackgroundColor = background;
         button.TextColor = foreground;
     }
+
+    /// <summary>하나만 고르는 단추 묶음</summary>
+    public static Grid Selector<T>((T Value, string Name)[] items, T selected, int columns, Action<T> changed) where T : notnull
+    {
+        var grid = new Grid { ColumnSpacing = 10, RowSpacing = 10 };
+        for (int i = 0; i < columns; i++)
+            grid.ColumnDefinitions.Add(new ColumnDefinition(GridLength.Star));
+        var buttons = new List<Button>();
+        for (int i = 0; i < items.Length; i++)
+        {
+            if (i % columns == 0)
+                grid.RowDefinitions.Add(new RowDefinition(GridLength.Auto));
+            int index = i;
+            var button = SubButton(items[i].Name, () => { Show(index); changed(items[index].Value); });
+            buttons.Add(button);
+            grid.Add(button, i % columns, i / columns);
+        }
+        Show(Math.Max(0, Array.FindIndex(items, item => item.Value.Equals(selected))));
+        return grid;
+
+        void Show(int index)
+        {
+            for (int i = 0; i < buttons.Count; i++)
+            {
+                bool on = i == index;
+                Paint(buttons[i], on ? PrimarySoft : Colors.White, on ? Primary : SubText);
+                buttons[i].BorderColor = Primary;
+                buttons[i].BorderWidth = on ? 2 : 0;
+                SemanticProperties.SetDescription(buttons[i], on ? $"{items[i].Name}, 선택됨" : items[i].Name);
+            }
+        }
+    }
 }

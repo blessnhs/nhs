@@ -1,0 +1,112 @@
+syntax = "proto2";
+
+option optimize_for = SPEED;
+
+// 성경 퀴즈(QUIZ 채널) 전용 프로토콜. 기존 .proto 는 바꾸지 않고 여기에만 추가한다.
+// 패킷 번호는 1200 번부터 쓴다. QUIZ 채널로 로그인한 유저만 쓸 수 있다.
+
+enum QUIZ_PROTOCOL
+{
+	ID_PKT_QUIZ_DAILY_REQ = 1200;
+	ID_PKT_QUIZ_DAILY_RES = 1201;
+	ID_PKT_QUIZ_SUBMIT_REQ = 1202;
+	ID_PKT_QUIZ_SUBMIT_RES = 1203;
+	ID_PKT_QUIZ_RANKING_REQ = 1204;
+	ID_PKT_QUIZ_RANKING_RES = 1205;
+	ID_PKT_QUIZ_NAME_REQ = 1206;
+	ID_PKT_QUIZ_NAME_RES = 1207;
+}
+
+enum QUIZ_RESULT
+{
+	QuizOk = 0;
+	QuizDbError = 1;
+	QuizBadRequest = 2;		// 값이 범위를 벗어남
+	QuizExpired = 3;		// 기록을 받는 날짜(오늘과 어제)가 아님
+	QuizBadName = 4;		// 쓸 수 없는 별명
+}
+
+enum QUIZ_PERIOD
+{
+	QuizToday = 0;
+	QuizYesterday = 1;
+	QuizWeek = 2;			// 이번 주 월요일부터 오늘까지의 합계
+}
+
+// 날짜는 모두 한국 시간이고 20270102 처럼 쓴다.
+message QUIZ_DAILY_INFO
+{
+    optional int32      var_date            = 1;	// 오늘. 모두가 이 날짜로 같은 문제를 만든다
+    optional bool       var_done            = 2;	// 오늘 기록이 있음. 아래 네 값은 이때만 뜻이 있다
+    optional int32      var_correct         = 3;
+    optional int32      var_time_ms         = 4;
+    optional int32      var_rank            = 5;
+    optional int32      var_players         = 6;	// 오늘 푼 사람 수
+    optional int32      var_streak          = 7;	// 이어서 푼 날 수. 어제도 오늘도 안 풀었으면 0
+    optional string     var_name            = 8;	// 랭킹에 나오는 내 별명
+}
+
+message QUIZ_DAILY_REQ
+{
+    optional QUIZ_PROTOCOL id               = 1 [default = ID_PKT_QUIZ_DAILY_REQ];
+}
+
+message QUIZ_DAILY_RES
+{
+    optional QUIZ_PROTOCOL id               = 1 [default = ID_PKT_QUIZ_DAILY_RES];
+    optional QUIZ_RESULT var_result         = 2;
+    optional QUIZ_DAILY_INFO var_info       = 3;
+}
+
+// 오늘의 퀴즈 기록. 하루에 처음 보낸 것만 저장하고, 또 보내면 저장하지 않고 QuizOk 로 답한다.
+message QUIZ_SUBMIT_REQ
+{
+    optional QUIZ_PROTOCOL id               = 1 [default = ID_PKT_QUIZ_SUBMIT_REQ];
+    optional int32      var_date            = 2;
+    optional int32      var_correct         = 3;	// 0 ~ 10
+    optional int32      var_time_ms         = 4;	// 답을 고르는 데 쓴 시간의 합
+}
+
+message QUIZ_SUBMIT_RES
+{
+    optional QUIZ_PROTOCOL id               = 1 [default = ID_PKT_QUIZ_SUBMIT_RES];
+    optional QUIZ_RESULT var_result         = 2;
+    optional QUIZ_DAILY_INFO var_info       = 3;	// QuizOk, QuizExpired 일 때
+}
+
+message QUIZ_RANK
+{
+    optional int32      var_rank            = 1;	// 맞힌 수와 시간이 모두 같으면 같은 등수
+    optional string     var_name            = 2;
+    optional int32      var_correct         = 3;
+    optional int64      var_time_ms         = 4;
+    optional int32      var_days            = 5;	// 기간 안에 푼 날 수
+    optional bool       var_mine            = 6;
+}
+
+message QUIZ_RANKING_REQ
+{
+    optional QUIZ_PROTOCOL id               = 1 [default = ID_PKT_QUIZ_RANKING_REQ];
+    optional QUIZ_PERIOD var_period         = 2;
+}
+
+message QUIZ_RANKING_RES
+{
+    optional QUIZ_PROTOCOL id               = 1 [default = ID_PKT_QUIZ_RANKING_RES];
+    optional QUIZ_RESULT var_result         = 2;
+    optional QUIZ_PERIOD var_period         = 3;
+    optional int32      var_players         = 4;
+    repeated QUIZ_RANK  var_ranks           = 5;	// 1등부터 최대 50명. 내가 그 밖이면 맨 뒤에 내 줄을 붙인다
+}
+
+message QUIZ_NAME_REQ
+{
+    optional QUIZ_PROTOCOL id               = 1 [default = ID_PKT_QUIZ_NAME_REQ];
+    optional string     var_name            = 2;	// 2 ~ 10 글자
+}
+
+message QUIZ_NAME_RES
+{
+    optional QUIZ_PROTOCOL id               = 1 [default = ID_PKT_QUIZ_NAME_RES];
+    optional QUIZ_RESULT var_result         = 2;
+}
