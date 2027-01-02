@@ -21,6 +21,7 @@
     <PackageReference Include="Microsoft.Maui.Controls" Version="$(MauiVersion)" />
     <PackageReference Include="Google.Protobuf" Version="3.21.1" />
     <PackageReference Include="Xamarin.AndroidX.Credentials.PlayServicesAuth" Version="1.6.0.1" />
+    <PackageReference Include="Xamarin.Firebase.Messaging" Version="125.0.1" />
     <PackageReference Include="Xamarin.GooglePlayServices.Auth" Version="122.0.0.1" />
     <PackageReference Include="Xamarin.GooglePlayServices.Location" Version="121.3.0.7" />
     <PackageReference Include="Xamarin.AndroidX.Fragment.Ktx" Version="1.9.1" />
@@ -32,6 +33,8 @@
     <Compile Include="..\..\HUB\PROTOCOL\CSharp\Structure.cs" Link="Network\Protocol\Structure.cs" />
   </ItemGroup>
   <ItemGroup>
+    <!-- 푸시 알림용. 파일이 없어도 빌드되지만, 그러면 앱이 켜져 있을 때만 알림을 받는다. -->
+    <GoogleServicesJson Include="Platforms\Android\google-services.json" Condition="Exists('Platforms\Android\google-services.json')" />
     <MauiAsset Include="Resources\Raw\**" LogicalName="%(RecursiveDir)%(Filename)%(Extension)" />
     <MauiIcon Include="Resources\AppIcon\appicon.svg" ForegroundFile="Resources\AppIcon\appiconfg.svg" Color="#2F6FED" />
     <MauiSplashScreen Include="Resources\Splash\splash.svg" Color="#2F6FED" BaseSize="128,128" />

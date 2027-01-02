@@ -29,11 +29,12 @@ public sealed class LocationReporter
     /// <summary>서버가 더는 내 위치를 받지 않음 (가족에서 나갔거나 내보내짐)</summary>
     public event Action? Refused;
 
+    /// <param name="sharing">위치 공유를 켜 두었는지. 공유를 끈 채 SOS 를 보낼 때만 false</param>
     /// <returns>이 위치(또는 그 뒤의 더 새로운 위치)를 서버가 받으면 끝나는 작업</returns>
-    public Task ReportAsync(double latitude, double longitude, float accuracy, long measuredAtElapsedMs) =>
+    public Task ReportAsync(double latitude, double longitude, float accuracy, long measuredAtElapsedMs, bool sharing = true) =>
         EnqueueAsync(new Report(new SAFE_LOCATION_REPORT_REQ
         {
-            VarState = SAFE_LOCATION_STATE.SafeLocationOn,
+            VarState = sharing ? SAFE_LOCATION_STATE.SafeLocationOn : SAFE_LOCATION_STATE.SafeLocationOff,
             VarLatitude = latitude,
             VarLongitude = longitude,
             VarAccuracy = accuracy,
@@ -92,7 +93,7 @@ public sealed class LocationReporter
 
             try
             {
-                if (report.Request.VarState == SAFE_LOCATION_STATE.SafeLocationOn)
+                if (report.Request.HasVarLatitude)
                     report.Request.VarAgeMs = Math.Max(0, _elapsedMs() - report.MeasuredAt);
                 var res = await _hub.RequestAsync((int)SAFE_PROTOCOL.IdPktSafeLocationReportReq, report.Request,
                     (int)SAFE_PROTOCOL.IdPktSafeLocationReportRes, SAFE_LOCATION_REPORT_RES.Parser);

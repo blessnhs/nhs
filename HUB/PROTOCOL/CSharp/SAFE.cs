@@ -22,86 +22,131 @@ public static partial class SAFEReflection {
   static SAFEReflection() {
     byte[] descriptorData = global::System.Convert.FromBase64String(
         string.Concat(
-          "CgpTQUZFLnByb3RvIpQBCg1TQUZFX0xPQ0FUSU9OEicKCXZhcl9zdGF0ZRgB",
+          "CgpTQUZFLnByb3RvIqwBCg1TQUZFX0xPQ0FUSU9OEicKCXZhcl9zdGF0ZRgB",
           "IAEoDjIULlNBRkVfTE9DQVRJT05fU1RBVEUSFAoMdmFyX2xhdGl0dWRlGAIg",
           "ASgBEhUKDXZhcl9sb25naXR1ZGUYAyABKAESFAoMdmFyX2FjY3VyYWN5GAQg",
-          "ASgCEhcKD3Zhcl9tZWFzdXJlZF9hdBgFIAEoAyK0AQoLU0FGRV9NRU1CRVIS",
-          "EQoJdmFyX2luZGV4GAEgASgDEhwKCHZhcl9yb2xlGAIgASgOMgouU0FGRV9S",
-          "T0xFEhAKCHZhcl9uYW1lGAMgASgJEhIKCnZhcl9vbmxpbmUYBCABKAgSFQoN",
-          "dmFyX2pvaW5lZF9hdBgFIAEoAxIRCgl2YXJfaXNfbWUYBiABKAgSJAoMdmFy",
-          "X2xvY2F0aW9uGAcgASgLMg4uU0FGRV9MT0NBVElPTiJFCg9TQUZFX0ZBTUlM",
-          "WV9SRVESMgoCaWQYASABKA4yDi5TQUZFX1BST1RPQ09MOhZJRF9QS1RfU0FG",
-          "RV9GQU1JTFlfUkVRIqsBCg9TQUZFX0ZBTUlMWV9SRVMSMgoCaWQYASABKA4y",
-          "Di5TQUZFX1BST1RPQ09MOhZJRF9QS1RfU0FGRV9GQU1JTFlfUkVTEiAKCnZh",
-          "cl9yZXN1bHQYAiABKA4yDC5TQUZFX1JFU1VMVBIfCgt2YXJfbXlfcm9sZRgD",
-          "IAEoDjIKLlNBRkVfUk9MRRIhCgt2YXJfbWVtYmVycxgEIAMoCzIMLlNBRkVf",
-          "TUVNQkVSIlMKFlNBRkVfRkFNSUxZX0NSRUFURV9SRVESOQoCaWQYASABKA4y",
-          "Di5TQUZFX1BST1RPQ09MOh1JRF9QS1RfU0FGRV9GQU1JTFlfQ1JFQVRFX1JF",
-          "USJ1ChZTQUZFX0ZBTUlMWV9DUkVBVEVfUkVTEjkKAmlkGAEgASgOMg4uU0FG",
-          "RV9QUk9UT0NPTDodSURfUEtUX1NBRkVfRkFNSUxZX0NSRUFURV9SRVMSIAoK",
-          "dmFyX3Jlc3VsdBgCIAEoDjIMLlNBRkVfUkVTVUxUInEKFlNBRkVfSU5WSVRF",
-          "X0NSRUFURV9SRVESOQoCaWQYASABKA4yDi5TQUZFX1BST1RPQ09MOh1JRF9Q",
-          "S1RfU0FGRV9JTlZJVEVfQ1JFQVRFX1JFURIcCgh2YXJfcm9sZRgCIAEoDjIK",
-          "LlNBRkVfUk9MRSLHAQoWU0FGRV9JTlZJVEVfQ1JFQVRFX1JFUxI5CgJpZBgB",
-          "IAEoDjIOLlNBRkVfUFJPVE9DT0w6HUlEX1BLVF9TQUZFX0lOVklURV9DUkVB",
-          "VEVfUkVTEiAKCnZhcl9yZXN1bHQYAiABKA4yDC5TQUZFX1JFU1VMVBIXCg92",
-          "YXJfaW52aXRlX2NvZGUYAyABKAkSHAoIdmFyX3JvbGUYBCABKA4yCi5TQUZF",
-          "X1JPTEUSGQoRdmFyX3ZhbGlkX3NlY29uZHMYBSABKAUiagoVU0FGRV9JTlZJ",
-          "VEVfQ0hFQ0tfUkVREjgKAmlkGAEgASgOMg4uU0FGRV9QUk9UT0NPTDocSURf",
-          "UEtUX1NBRkVfSU5WSVRFX0NIRUNLX1JFURIXCg92YXJfaW52aXRlX2NvZGUY",
-          "AiABKAkixAEKFVNBRkVfSU5WSVRFX0NIRUNLX1JFUxI4CgJpZBgBIAEoDjIO",
-          "LlNBRkVfUFJPVE9DT0w6HElEX1BLVF9TQUZFX0lOVklURV9DSEVDS19SRVMS",
-          "IAoKdmFyX3Jlc3VsdBgCIAEoDjIMLlNBRkVfUkVTVUxUEhcKD3Zhcl9pbnZp",
-          "dGVfY29kZRgDIAEoCRIYChB2YXJfaW52aXRlcl9uYW1lGAQgASgJEhwKCHZh",
-          "cl9yb2xlGAUgASgOMgouU0FGRV9ST0xFIm8KDVNBRkVfSk9JTl9SRVESMAoC",
+          "ASgCEhcKD3Zhcl9tZWFzdXJlZF9hdBgFIAEoAxIWCg52YXJfem9uZV9uYW1l",
+          "cxgGIAMoCSJzCglTQUZFX1pPTkUSEwoLdmFyX3pvbmVfaWQYASABKAkSEAoI",
+          "dmFyX25hbWUYAiABKAkSFAoMdmFyX2xhdGl0dWRlGAMgASgBEhUKDXZhcl9s",
+          "b25naXR1ZGUYBCABKAESEgoKdmFyX3JhZGl1cxgFIAEoBSJaCghTQUZFX1NP",
+          "UxIiCgl2YXJfc3RhdGUYASABKA4yDy5TQUZFX1NPU19TVEFURRIVCg12YXJf",
+          "cmFpc2VkX2F0GAIgASgDEhMKC3Zhcl9zZWVuX2J5GAMgASgJItABCgtTQUZF",
+          "X01FTUJFUhIRCgl2YXJfaW5kZXgYASABKAMSHAoIdmFyX3JvbGUYAiABKA4y",
+          "Ci5TQUZFX1JPTEUSEAoIdmFyX25hbWUYAyABKAkSEgoKdmFyX29ubGluZRgE",
+          "IAEoCBIVCg12YXJfam9pbmVkX2F0GAUgASgDEhEKCXZhcl9pc19tZRgGIAEo",
+          "CBIkCgx2YXJfbG9jYXRpb24YByABKAsyDi5TQUZFX0xPQ0FUSU9OEhoKB3Zh",
+          "cl9zb3MYCCABKAsyCS5TQUZFX1NPUyJFCg9TQUZFX0ZBTUlMWV9SRVESMgoC",
+          "aWQYASABKA4yDi5TQUZFX1BST1RPQ09MOhZJRF9QS1RfU0FGRV9GQU1JTFlf",
+          "UkVRIsoBCg9TQUZFX0ZBTUlMWV9SRVMSMgoCaWQYASABKA4yDi5TQUZFX1BS",
+          "T1RPQ09MOhZJRF9QS1RfU0FGRV9GQU1JTFlfUkVTEiAKCnZhcl9yZXN1bHQY",
+          "AiABKA4yDC5TQUZFX1JFU1VMVBIfCgt2YXJfbXlfcm9sZRgDIAEoDjIKLlNB",
+          "RkVfUk9MRRIhCgt2YXJfbWVtYmVycxgEIAMoCzIMLlNBRkVfTUVNQkVSEh0K",
+          "CXZhcl96b25lcxgFIAMoCzIKLlNBRkVfWk9ORSJTChZTQUZFX0ZBTUlMWV9D",
+          "UkVBVEVfUkVREjkKAmlkGAEgASgOMg4uU0FGRV9QUk9UT0NPTDodSURfUEtU",
+          "X1NBRkVfRkFNSUxZX0NSRUFURV9SRVEidQoWU0FGRV9GQU1JTFlfQ1JFQVRF",
+          "X1JFUxI5CgJpZBgBIAEoDjIOLlNBRkVfUFJPVE9DT0w6HUlEX1BLVF9TQUZF",
+          "X0ZBTUlMWV9DUkVBVEVfUkVTEiAKCnZhcl9yZXN1bHQYAiABKA4yDC5TQUZF",
+          "X1JFU1VMVCJxChZTQUZFX0lOVklURV9DUkVBVEVfUkVREjkKAmlkGAEgASgO",
+          "Mg4uU0FGRV9QUk9UT0NPTDodSURfUEtUX1NBRkVfSU5WSVRFX0NSRUFURV9S",
+          "RVESHAoIdmFyX3JvbGUYAiABKA4yCi5TQUZFX1JPTEUixwEKFlNBRkVfSU5W",
+          "SVRFX0NSRUFURV9SRVMSOQoCaWQYASABKA4yDi5TQUZFX1BST1RPQ09MOh1J",
+          "RF9QS1RfU0FGRV9JTlZJVEVfQ1JFQVRFX1JFUxIgCgp2YXJfcmVzdWx0GAIg",
+          "ASgOMgwuU0FGRV9SRVNVTFQSFwoPdmFyX2ludml0ZV9jb2RlGAMgASgJEhwK",
+          "CHZhcl9yb2xlGAQgASgOMgouU0FGRV9ST0xFEhkKEXZhcl92YWxpZF9zZWNv",
+          "bmRzGAUgASgFImoKFVNBRkVfSU5WSVRFX0NIRUNLX1JFURI4CgJpZBgBIAEo",
+          "DjIOLlNBRkVfUFJPVE9DT0w6HElEX1BLVF9TQUZFX0lOVklURV9DSEVDS19S",
+          "RVESFwoPdmFyX2ludml0ZV9jb2RlGAIgASgJIsQBChVTQUZFX0lOVklURV9D",
+          "SEVDS19SRVMSOAoCaWQYASABKA4yDi5TQUZFX1BST1RPQ09MOhxJRF9QS1Rf",
+          "U0FGRV9JTlZJVEVfQ0hFQ0tfUkVTEiAKCnZhcl9yZXN1bHQYAiABKA4yDC5T",
+          "QUZFX1JFU1VMVBIXCg92YXJfaW52aXRlX2NvZGUYAyABKAkSGAoQdmFyX2lu",
+          "dml0ZXJfbmFtZRgEIAEoCRIcCgh2YXJfcm9sZRgFIAEoDjIKLlNBRkVfUk9M",
+          "RSJvCg1TQUZFX0pPSU5fUkVREjAKAmlkGAEgASgOMg4uU0FGRV9QUk9UT0NP",
+          "TDoUSURfUEtUX1NBRkVfSk9JTl9SRVESFwoPdmFyX2ludml0ZV9jb2RlGAIg",
+          "ASgJEhMKC3Zhcl9jb25zZW50GAMgASgIImMKDVNBRkVfSk9JTl9SRVMSMAoC",
           "aWQYASABKA4yDi5TQUZFX1BST1RPQ09MOhRJRF9QS1RfU0FGRV9KT0lOX1JF",
-          "URIXCg92YXJfaW52aXRlX2NvZGUYAiABKAkSEwoLdmFyX2NvbnNlbnQYAyAB",
-          "KAgiYwoNU0FGRV9KT0lOX1JFUxIwCgJpZBgBIAEoDjIOLlNBRkVfUFJPVE9D",
-          "T0w6FElEX1BLVF9TQUZFX0pPSU5fUkVTEiAKCnZhcl9yZXN1bHQYAiABKA4y",
-          "DC5TQUZFX1JFU1VMVCJWCg5TQUZFX0xFQVZFX1JFURIxCgJpZBgBIAEoDjIO",
-          "LlNBRkVfUFJPVE9DT0w6FUlEX1BLVF9TQUZFX0xFQVZFX1JFURIRCgl2YXJf",
-          "aW5kZXgYAiABKAMiZQoOU0FGRV9MRUFWRV9SRVMSMQoCaWQYASABKA4yDi5T",
-          "QUZFX1BST1RPQ09MOhVJRF9QS1RfU0FGRV9MRUFWRV9SRVMSIAoKdmFyX3Jl",
-          "c3VsdBgCIAEoDjIMLlNBRkVfUkVTVUxUIkUKD1NBRkVfRkFNSUxZX05UWRIy",
-          "CgJpZBgBIAEoDjIOLlNBRkVfUFJPVE9DT0w6FklEX1BLVF9TQUZFX0ZBTUlM",
-          "WV9OVFki1wEKGFNBRkVfTE9DQVRJT05fUkVQT1JUX1JFURI7CgJpZBgBIAEo",
-          "DjIOLlNBRkVfUFJPVE9DT0w6H0lEX1BLVF9TQUZFX0xPQ0FUSU9OX1JFUE9S",
-          "VF9SRVESJwoJdmFyX3N0YXRlGAIgASgOMhQuU0FGRV9MT0NBVElPTl9TVEFU",
-          "RRIUCgx2YXJfbGF0aXR1ZGUYAyABKAESFQoNdmFyX2xvbmdpdHVkZRgEIAEo",
-          "ARIUCgx2YXJfYWNjdXJhY3kYBSABKAISEgoKdmFyX2FnZV9tcxgGIAEoAyJ5",
-          "ChhTQUZFX0xPQ0FUSU9OX1JFUE9SVF9SRVMSOwoCaWQYASABKA4yDi5TQUZF",
-          "X1BST1RPQ09MOh9JRF9QS1RfU0FGRV9MT0NBVElPTl9SRVBPUlRfUkVTEiAK",
-          "CnZhcl9yZXN1bHQYAiABKA4yDC5TQUZFX1JFU1VMVCKCAQoRU0FGRV9MT0NB",
-          "VElPTl9OVFkSNAoCaWQYASABKA4yDi5TQUZFX1BST1RPQ09MOhhJRF9QS1Rf",
-          "U0FGRV9MT0NBVElPTl9OVFkSEQoJdmFyX2luZGV4GAIgASgDEiQKDHZhcl9s",
-          "b2NhdGlvbhgDIAEoCzIOLlNBRkVfTE9DQVRJT04qlQQKDVNBRkVfUFJPVE9D",
-          "T0wSGwoWSURfUEtUX1NBRkVfRkFNSUxZX1JFURDMCBIbChZJRF9QS1RfU0FG",
-          "RV9GQU1JTFlfUkVTEM0IEiIKHUlEX1BLVF9TQUZFX0ZBTUlMWV9DUkVBVEVf",
-          "UkVREM4IEiIKHUlEX1BLVF9TQUZFX0ZBTUlMWV9DUkVBVEVfUkVTEM8IEiIK",
-          "HUlEX1BLVF9TQUZFX0lOVklURV9DUkVBVEVfUkVRENAIEiIKHUlEX1BLVF9T",
-          "QUZFX0lOVklURV9DUkVBVEVfUkVTENEIEiEKHElEX1BLVF9TQUZFX0lOVklU",
-          "RV9DSEVDS19SRVEQ0ggSIQocSURfUEtUX1NBRkVfSU5WSVRFX0NIRUNLX1JF",
-          "UxDTCBIZChRJRF9QS1RfU0FGRV9KT0lOX1JFURDUCBIZChRJRF9QS1RfU0FG",
-          "RV9KT0lOX1JFUxDVCBIaChVJRF9QS1RfU0FGRV9MRUFWRV9SRVEQ1ggSGgoV",
-          "SURfUEtUX1NBRkVfTEVBVkVfUkVTENcIEhsKFklEX1BLVF9TQUZFX0ZBTUlM",
-          "WV9OVFkQ2AgSJAofSURfUEtUX1NBRkVfTE9DQVRJT05fUkVQT1JUX1JFURDZ",
-          "CBIkCh9JRF9QS1RfU0FGRV9MT0NBVElPTl9SRVBPUlRfUkVTENoIEh0KGElE",
-          "X1BLVF9TQUZFX0xPQ0FUSU9OX05UWRDbCCpECglTQUZFX1JPTEUSEAoMU2Fm",
-          "ZVJvbGVOb25lEAASEgoOU2FmZVJvbGVQYXJlbnQQARIRCg1TYWZlUm9sZUNo",
-          "aWxkEAIqsQEKC1NBRkVfUkVTVUxUEgoKBlNhZmVPaxAAEg8KC1NhZmVEYkVy",
-          "cm9yEAESEgoOU2FmZU5vdEFsbG93ZWQQAhIVChFTYWZlSW52aXRlSW52YWxp",
-          "ZBADEhcKE1NhZmVBbHJlYWR5SW5GYW1pbHkQBBISCg5TYWZlRmFtaWx5RnVs",
-          "bBAFEhQKEFNhZmVUb29NYW55VHJpZXMQBhIXChNTYWZlQ29uc2VudFJlcXVp",
-          "cmVkEAcqVAoTU0FGRV9MT0NBVElPTl9TVEFURRIUChBTYWZlTG9jYXRpb25O",
-          "b25lEAASEgoOU2FmZUxvY2F0aW9uT24QARITCg9TYWZlTG9jYXRpb25PZmYQ",
-          "AkICSAE="));
+          "UxIgCgp2YXJfcmVzdWx0GAIgASgOMgwuU0FGRV9SRVNVTFQiVgoOU0FGRV9M",
+          "RUFWRV9SRVESMQoCaWQYASABKA4yDi5TQUZFX1BST1RPQ09MOhVJRF9QS1Rf",
+          "U0FGRV9MRUFWRV9SRVESEQoJdmFyX2luZGV4GAIgASgDImUKDlNBRkVfTEVB",
+          "VkVfUkVTEjEKAmlkGAEgASgOMg4uU0FGRV9QUk9UT0NPTDoVSURfUEtUX1NB",
+          "RkVfTEVBVkVfUkVTEiAKCnZhcl9yZXN1bHQYAiABKA4yDC5TQUZFX1JFU1VM",
+          "VCJFCg9TQUZFX0ZBTUlMWV9OVFkSMgoCaWQYASABKA4yDi5TQUZFX1BST1RP",
+          "Q09MOhZJRF9QS1RfU0FGRV9GQU1JTFlfTlRZItcBChhTQUZFX0xPQ0FUSU9O",
+          "X1JFUE9SVF9SRVESOwoCaWQYASABKA4yDi5TQUZFX1BST1RPQ09MOh9JRF9Q",
+          "S1RfU0FGRV9MT0NBVElPTl9SRVBPUlRfUkVREicKCXZhcl9zdGF0ZRgCIAEo",
+          "DjIULlNBRkVfTE9DQVRJT05fU1RBVEUSFAoMdmFyX2xhdGl0dWRlGAMgASgB",
+          "EhUKDXZhcl9sb25naXR1ZGUYBCABKAESFAoMdmFyX2FjY3VyYWN5GAUgASgC",
+          "EhIKCnZhcl9hZ2VfbXMYBiABKAMieQoYU0FGRV9MT0NBVElPTl9SRVBPUlRf",
+          "UkVTEjsKAmlkGAEgASgOMg4uU0FGRV9QUk9UT0NPTDofSURfUEtUX1NBRkVf",
+          "TE9DQVRJT05fUkVQT1JUX1JFUxIgCgp2YXJfcmVzdWx0GAIgASgOMgwuU0FG",
+          "RV9SRVNVTFQiggEKEVNBRkVfTE9DQVRJT05fTlRZEjQKAmlkGAEgASgOMg4u",
+          "U0FGRV9QUk9UT0NPTDoYSURfUEtUX1NBRkVfTE9DQVRJT05fTlRZEhEKCXZh",
+          "cl9pbmRleBgCIAEoAxIkCgx2YXJfbG9jYXRpb24YAyABKAsyDi5TQUZFX0xP",
+          "Q0FUSU9OImcKEVNBRkVfWk9ORV9BRERfUkVREjQKAmlkGAEgASgOMg4uU0FG",
+          "RV9QUk9UT0NPTDoYSURfUEtUX1NBRkVfWk9ORV9BRERfUkVREhwKCHZhcl96",
+          "b25lGAIgASgLMgouU0FGRV9aT05FImsKEVNBRkVfWk9ORV9BRERfUkVTEjQK",
+          "AmlkGAEgASgOMg4uU0FGRV9QUk9UT0NPTDoYSURfUEtUX1NBRkVfWk9ORV9B",
+          "RERfUkVTEiAKCnZhcl9yZXN1bHQYAiABKA4yDC5TQUZFX1JFU1VMVCJkChRT",
+          "QUZFX1pPTkVfREVMRVRFX1JFURI3CgJpZBgBIAEoDjIOLlNBRkVfUFJPVE9D",
+          "T0w6G0lEX1BLVF9TQUZFX1pPTkVfREVMRVRFX1JFURITCgt2YXJfem9uZV9p",
+          "ZBgCIAEoCSJxChRTQUZFX1pPTkVfREVMRVRFX1JFUxI3CgJpZBgBIAEoDjIO",
+          "LlNBRkVfUFJPVE9DT0w6G0lEX1BLVF9TQUZFX1pPTkVfREVMRVRFX1JFUxIg",
+          "Cgp2YXJfcmVzdWx0GAIgASgOMgwuU0FGRV9SRVNVTFQiPwoMU0FGRV9TT1Nf",
+          "UkVREi8KAmlkGAEgASgOMg4uU0FGRV9QUk9UT0NPTDoTSURfUEtUX1NBRkVf",
+          "U09TX1JFUSJhCgxTQUZFX1NPU19SRVMSLwoCaWQYASABKA4yDi5TQUZFX1BS",
+          "T1RPQ09MOhNJRF9QS1RfU0FGRV9TT1NfUkVTEiAKCnZhcl9yZXN1bHQYAiAB",
+          "KA4yDC5TQUZFX1JFU1VMVCJeChJTQUZFX1NPU19DTE9TRV9SRVESNQoCaWQY",
+          "ASABKA4yDi5TQUZFX1BST1RPQ09MOhlJRF9QS1RfU0FGRV9TT1NfQ0xPU0Vf",
+          "UkVREhEKCXZhcl9pbmRleBgCIAEoAyJtChJTQUZFX1NPU19DTE9TRV9SRVMS",
+          "NQoCaWQYASABKA4yDi5TQUZFX1BST1RPQ09MOhlJRF9QS1RfU0FGRV9TT1Nf",
+          "Q0xPU0VfUkVTEiAKCnZhcl9yZXN1bHQYAiABKA4yDC5TQUZFX1JFU1VMVCJg",
+          "ChNTQUZFX1BVU0hfVE9LRU5fUkVREjYKAmlkGAEgASgOMg4uU0FGRV9QUk9U",
+          "T0NPTDoaSURfUEtUX1NBRkVfUFVTSF9UT0tFTl9SRVESEQoJdmFyX3Rva2Vu",
+          "GAIgASgJIm8KE1NBRkVfUFVTSF9UT0tFTl9SRVMSNgoCaWQYASABKA4yDi5T",
+          "QUZFX1BST1RPQ09MOhpJRF9QS1RfU0FGRV9QVVNIX1RPS0VOX1JFUxIgCgp2",
+          "YXJfcmVzdWx0GAIgASgOMgwuU0FGRV9SRVNVTFQinQEKDlNBRkVfQUxFUlRf",
+          "TlRZEjEKAmlkGAEgASgOMg4uU0FGRV9QUk9UT0NPTDoVSURfUEtUX1NBRkVf",
+          "QUxFUlRfTlRZEiIKCHZhcl9raW5kGAIgASgOMhAuU0FGRV9BTEVSVF9LSU5E",
+          "EhEKCXZhcl90aXRsZRgDIAEoCRIQCgh2YXJfYm9keRgEIAEoCRIPCgd2YXJf",
+          "dGFnGAUgASgJKukGCg1TQUZFX1BST1RPQ09MEhsKFklEX1BLVF9TQUZFX0ZB",
+          "TUlMWV9SRVEQzAgSGwoWSURfUEtUX1NBRkVfRkFNSUxZX1JFUxDNCBIiCh1J",
+          "RF9QS1RfU0FGRV9GQU1JTFlfQ1JFQVRFX1JFURDOCBIiCh1JRF9QS1RfU0FG",
+          "RV9GQU1JTFlfQ1JFQVRFX1JFUxDPCBIiCh1JRF9QS1RfU0FGRV9JTlZJVEVf",
+          "Q1JFQVRFX1JFURDQCBIiCh1JRF9QS1RfU0FGRV9JTlZJVEVfQ1JFQVRFX1JF",
+          "UxDRCBIhChxJRF9QS1RfU0FGRV9JTlZJVEVfQ0hFQ0tfUkVRENIIEiEKHElE",
+          "X1BLVF9TQUZFX0lOVklURV9DSEVDS19SRVMQ0wgSGQoUSURfUEtUX1NBRkVf",
+          "Sk9JTl9SRVEQ1AgSGQoUSURfUEtUX1NBRkVfSk9JTl9SRVMQ1QgSGgoVSURf",
+          "UEtUX1NBRkVfTEVBVkVfUkVRENYIEhoKFUlEX1BLVF9TQUZFX0xFQVZFX1JF",
+          "UxDXCBIbChZJRF9QS1RfU0FGRV9GQU1JTFlfTlRZENgIEiQKH0lEX1BLVF9T",
+          "QUZFX0xPQ0FUSU9OX1JFUE9SVF9SRVEQ2QgSJAofSURfUEtUX1NBRkVfTE9D",
+          "QVRJT05fUkVQT1JUX1JFUxDaCBIdChhJRF9QS1RfU0FGRV9MT0NBVElPTl9O",
+          "VFkQ2wgSHQoYSURfUEtUX1NBRkVfWk9ORV9BRERfUkVRENwIEh0KGElEX1BL",
+          "VF9TQUZFX1pPTkVfQUREX1JFUxDdCBIgChtJRF9QS1RfU0FGRV9aT05FX0RF",
+          "TEVURV9SRVEQ3ggSIAobSURfUEtUX1NBRkVfWk9ORV9ERUxFVEVfUkVTEN8I",
+          "EhgKE0lEX1BLVF9TQUZFX1NPU19SRVEQ4AgSGAoTSURfUEtUX1NBRkVfU09T",
+          "X1JFUxDhCBIeChlJRF9QS1RfU0FGRV9TT1NfQ0xPU0VfUkVREOIIEh4KGUlE",
+          "X1BLVF9TQUZFX1NPU19DTE9TRV9SRVMQ4wgSHwoaSURfUEtUX1NBRkVfUFVT",
+          "SF9UT0tFTl9SRVEQ5AgSHwoaSURfUEtUX1NBRkVfUFVTSF9UT0tFTl9SRVMQ",
+          "5QgSGgoVSURfUEtUX1NBRkVfQUxFUlRfTlRZEOYIKkQKCVNBRkVfUk9MRRIQ",
+          "CgxTYWZlUm9sZU5vbmUQABISCg5TYWZlUm9sZVBhcmVudBABEhEKDVNhZmVS",
+          "b2xlQ2hpbGQQAirDAQoLU0FGRV9SRVNVTFQSCgoGU2FmZU9rEAASDwoLU2Fm",
+          "ZURiRXJyb3IQARISCg5TYWZlTm90QWxsb3dlZBACEhUKEVNhZmVJbnZpdGVJ",
+          "bnZhbGlkEAMSFwoTU2FmZUFscmVhZHlJbkZhbWlseRAEEhIKDlNhZmVGYW1p",
+          "bHlGdWxsEAUSFAoQU2FmZVRvb01hbnlUcmllcxAGEhcKE1NhZmVDb25zZW50",
+          "UmVxdWlyZWQQBxIQCgxTYWZlWm9uZUZ1bGwQCCpbCg5TQUZFX1NPU19TVEFU",
+          "RRIPCgtTYWZlU29zTm9uZRAAEhEKDVNhZmVTb3NBY3RpdmUQARIPCgtTYWZl",
+          "U29zU2VlbhACEhQKEFNhZmVTb3NDYW5jZWxsZWQQAyo2Cg9TQUZFX0FMRVJU",
+          "X0tJTkQSEQoNU2FmZUFsZXJ0SW5mbxAAEhAKDFNhZmVBbGVydFNvcxABKlQK",
+          "E1NBRkVfTE9DQVRJT05fU1RBVEUSFAoQU2FmZUxvY2F0aW9uTm9uZRAAEhIK",
+          "DlNhZmVMb2NhdGlvbk9uEAESEwoPU2FmZUxvY2F0aW9uT2ZmEAJCAkgB"));
     descriptor = pbr::FileDescriptor.FromGeneratedCode(descriptorData,
         new pbr::FileDescriptor[] { },
-        new pbr::GeneratedClrTypeInfo(new[] {typeof(global::SAFE_PROTOCOL), typeof(global::SAFE_ROLE), typeof(global::SAFE_RESULT), typeof(global::SAFE_LOCATION_STATE), }, null, new pbr::GeneratedClrTypeInfo[] {
-          new pbr::GeneratedClrTypeInfo(typeof(global::SAFE_LOCATION), global::SAFE_LOCATION.Parser, new[]{ "VarState", "VarLatitude", "VarLongitude", "VarAccuracy", "VarMeasuredAt" }, null, null, null, null),
-          new pbr::GeneratedClrTypeInfo(typeof(global::SAFE_MEMBER), global::SAFE_MEMBER.Parser, new[]{ "VarIndex", "VarRole", "VarName", "VarOnline", "VarJoinedAt", "VarIsMe", "VarLocation" }, null, null, null, null),
+        new pbr::GeneratedClrTypeInfo(new[] {typeof(global::SAFE_PROTOCOL), typeof(global::SAFE_ROLE), typeof(global::SAFE_RESULT), typeof(global::SAFE_SOS_STATE), typeof(global::SAFE_ALERT_KIND), typeof(global::SAFE_LOCATION_STATE), }, null, new pbr::GeneratedClrTypeInfo[] {
+          new pbr::GeneratedClrTypeInfo(typeof(global::SAFE_LOCATION), global::SAFE_LOCATION.Parser, new[]{ "VarState", "VarLatitude", "VarLongitude", "VarAccuracy", "VarMeasuredAt", "VarZoneNames" }, null, null, null, null),
+          new pbr::GeneratedClrTypeInfo(typeof(global::SAFE_ZONE), global::SAFE_ZONE.Parser, new[]{ "VarZoneId", "VarName", "VarLatitude", "VarLongitude", "VarRadius" }, null, null, null, null),
+          new pbr::GeneratedClrTypeInfo(typeof(global::SAFE_SOS), global::SAFE_SOS.Parser, new[]{ "VarState", "VarRaisedAt", "VarSeenBy" }, null, null, null, null),
+          new pbr::GeneratedClrTypeInfo(typeof(global::SAFE_MEMBER), global::SAFE_MEMBER.Parser, new[]{ "VarIndex", "VarRole", "VarName", "VarOnline", "VarJoinedAt", "VarIsMe", "VarLocation", "VarSos" }, null, null, null, null),
           new pbr::GeneratedClrTypeInfo(typeof(global::SAFE_FAMILY_REQ), global::SAFE_FAMILY_REQ.Parser, new[]{ "Id" }, null, null, null, null),
-          new pbr::GeneratedClrTypeInfo(typeof(global::SAFE_FAMILY_RES), global::SAFE_FAMILY_RES.Parser, new[]{ "Id", "VarResult", "VarMyRole", "VarMembers" }, null, null, null, null),
+          new pbr::GeneratedClrTypeInfo(typeof(global::SAFE_FAMILY_RES), global::SAFE_FAMILY_RES.Parser, new[]{ "Id", "VarResult", "VarMyRole", "VarMembers", "VarZones" }, null, null, null, null),
           new pbr::GeneratedClrTypeInfo(typeof(global::SAFE_FAMILY_CREATE_REQ), global::SAFE_FAMILY_CREATE_REQ.Parser, new[]{ "Id" }, null, null, null, null),
           new pbr::GeneratedClrTypeInfo(typeof(global::SAFE_FAMILY_CREATE_RES), global::SAFE_FAMILY_CREATE_RES.Parser, new[]{ "Id", "VarResult" }, null, null, null, null),
           new pbr::GeneratedClrTypeInfo(typeof(global::SAFE_INVITE_CREATE_REQ), global::SAFE_INVITE_CREATE_REQ.Parser, new[]{ "Id", "VarRole" }, null, null, null, null),
@@ -115,7 +160,18 @@ public static partial class SAFEReflection {
           new pbr::GeneratedClrTypeInfo(typeof(global::SAFE_FAMILY_NTY), global::SAFE_FAMILY_NTY.Parser, new[]{ "Id" }, null, null, null, null),
           new pbr::GeneratedClrTypeInfo(typeof(global::SAFE_LOCATION_REPORT_REQ), global::SAFE_LOCATION_REPORT_REQ.Parser, new[]{ "Id", "VarState", "VarLatitude", "VarLongitude", "VarAccuracy", "VarAgeMs" }, null, null, null, null),
           new pbr::GeneratedClrTypeInfo(typeof(global::SAFE_LOCATION_REPORT_RES), global::SAFE_LOCATION_REPORT_RES.Parser, new[]{ "Id", "VarResult" }, null, null, null, null),
-          new pbr::GeneratedClrTypeInfo(typeof(global::SAFE_LOCATION_NTY), global::SAFE_LOCATION_NTY.Parser, new[]{ "Id", "VarIndex", "VarLocation" }, null, null, null, null)
+          new pbr::GeneratedClrTypeInfo(typeof(global::SAFE_LOCATION_NTY), global::SAFE_LOCATION_NTY.Parser, new[]{ "Id", "VarIndex", "VarLocation" }, null, null, null, null),
+          new pbr::GeneratedClrTypeInfo(typeof(global::SAFE_ZONE_ADD_REQ), global::SAFE_ZONE_ADD_REQ.Parser, new[]{ "Id", "VarZone" }, null, null, null, null),
+          new pbr::GeneratedClrTypeInfo(typeof(global::SAFE_ZONE_ADD_RES), global::SAFE_ZONE_ADD_RES.Parser, new[]{ "Id", "VarResult" }, null, null, null, null),
+          new pbr::GeneratedClrTypeInfo(typeof(global::SAFE_ZONE_DELETE_REQ), global::SAFE_ZONE_DELETE_REQ.Parser, new[]{ "Id", "VarZoneId" }, null, null, null, null),
+          new pbr::GeneratedClrTypeInfo(typeof(global::SAFE_ZONE_DELETE_RES), global::SAFE_ZONE_DELETE_RES.Parser, new[]{ "Id", "VarResult" }, null, null, null, null),
+          new pbr::GeneratedClrTypeInfo(typeof(global::SAFE_SOS_REQ), global::SAFE_SOS_REQ.Parser, new[]{ "Id" }, null, null, null, null),
+          new pbr::GeneratedClrTypeInfo(typeof(global::SAFE_SOS_RES), global::SAFE_SOS_RES.Parser, new[]{ "Id", "VarResult" }, null, null, null, null),
+          new pbr::GeneratedClrTypeInfo(typeof(global::SAFE_SOS_CLOSE_REQ), global::SAFE_SOS_CLOSE_REQ.Parser, new[]{ "Id", "VarIndex" }, null, null, null, null),
+          new pbr::GeneratedClrTypeInfo(typeof(global::SAFE_SOS_CLOSE_RES), global::SAFE_SOS_CLOSE_RES.Parser, new[]{ "Id", "VarResult" }, null, null, null, null),
+          new pbr::GeneratedClrTypeInfo(typeof(global::SAFE_PUSH_TOKEN_REQ), global::SAFE_PUSH_TOKEN_REQ.Parser, new[]{ "Id", "VarToken" }, null, null, null, null),
+          new pbr::GeneratedClrTypeInfo(typeof(global::SAFE_PUSH_TOKEN_RES), global::SAFE_PUSH_TOKEN_RES.Parser, new[]{ "Id", "VarResult" }, null, null, null, null),
+          new pbr::GeneratedClrTypeInfo(typeof(global::SAFE_ALERT_NTY), global::SAFE_ALERT_NTY.Parser, new[]{ "Id", "VarKind", "VarTitle", "VarBody", "VarTag" }, null, null, null, null)
         }));
   }
   #endregion
@@ -139,6 +195,17 @@ public enum SAFE_PROTOCOL {
   [pbr::OriginalName("ID_PKT_SAFE_LOCATION_REPORT_REQ")] IdPktSafeLocationReportReq = 1113,
   [pbr::OriginalName("ID_PKT_SAFE_LOCATION_REPORT_RES")] IdPktSafeLocationReportRes = 1114,
   [pbr::OriginalName("ID_PKT_SAFE_LOCATION_NTY")] IdPktSafeLocationNty = 1115,
+  [pbr::OriginalName("ID_PKT_SAFE_ZONE_ADD_REQ")] IdPktSafeZoneAddReq = 1116,
+  [pbr::OriginalName("ID_PKT_SAFE_ZONE_ADD_RES")] IdPktSafeZoneAddRes = 1117,
+  [pbr::OriginalName("ID_PKT_SAFE_ZONE_DELETE_REQ")] IdPktSafeZoneDeleteReq = 1118,
+  [pbr::OriginalName("ID_PKT_SAFE_ZONE_DELETE_RES")] IdPktSafeZoneDeleteRes = 1119,
+  [pbr::OriginalName("ID_PKT_SAFE_SOS_REQ")] IdPktSafeSosReq = 1120,
+  [pbr::OriginalName("ID_PKT_SAFE_SOS_RES")] IdPktSafeSosRes = 1121,
+  [pbr::OriginalName("ID_PKT_SAFE_SOS_CLOSE_REQ")] IdPktSafeSosCloseReq = 1122,
+  [pbr::OriginalName("ID_PKT_SAFE_SOS_CLOSE_RES")] IdPktSafeSosCloseRes = 1123,
+  [pbr::OriginalName("ID_PKT_SAFE_PUSH_TOKEN_REQ")] IdPktSafePushTokenReq = 1124,
+  [pbr::OriginalName("ID_PKT_SAFE_PUSH_TOKEN_RES")] IdPktSafePushTokenRes = 1125,
+  [pbr::OriginalName("ID_PKT_SAFE_ALERT_NTY")] IdPktSafeAlertNty = 1126,
 }
 
 /// <summary>
@@ -174,6 +241,40 @@ public enum SAFE_RESULT {
   /// 위치 공유 동의 없이 참여하려 함
   /// </summary>
   [pbr::OriginalName("SafeConsentRequired")] SafeConsentRequired = 7,
+  /// <summary>
+  /// 안심 구역을 더 만들 수 없음
+  /// </summary>
+  [pbr::OriginalName("SafeZoneFull")] SafeZoneFull = 8,
+}
+
+/// <summary>
+/// 번호는 DB(SAFE_MEMBERS)에 저장되므로 바꾸지 않는다.
+/// </summary>
+public enum SAFE_SOS_STATE {
+  [pbr::OriginalName("SafeSosNone")] SafeSosNone = 0,
+  /// <summary>
+  /// 보호자가 아직 확인하지 않음
+  /// </summary>
+  [pbr::OriginalName("SafeSosActive")] SafeSosActive = 1,
+  /// <summary>
+  /// 보호자가 확인함
+  /// </summary>
+  [pbr::OriginalName("SafeSosSeen")] SafeSosSeen = 2,
+  /// <summary>
+  /// 자녀가 취소함
+  /// </summary>
+  [pbr::OriginalName("SafeSosCancelled")] SafeSosCancelled = 3,
+}
+
+public enum SAFE_ALERT_KIND {
+  /// <summary>
+  /// 안심 구역 출입, 위치 공유 꺼짐 등
+  /// </summary>
+  [pbr::OriginalName("SafeAlertInfo")] SafeAlertInfo = 0,
+  /// <summary>
+  /// SOS. 크게 울린다
+  /// </summary>
+  [pbr::OriginalName("SafeAlertSos")] SafeAlertSos = 1,
 }
 
 /// <summary>
@@ -226,6 +327,7 @@ public sealed partial class SAFE_LOCATION : pb::IMessage<SAFE_LOCATION> {
     varLongitude_ = other.varLongitude_;
     varAccuracy_ = other.varAccuracy_;
     varMeasuredAt_ = other.varMeasuredAt_;
+    varZoneNames_ = other.varZoneNames_.Clone();
     _unknownFields = pb::UnknownFieldSet.Clone(other._unknownFields);
   }
 
@@ -363,6 +465,19 @@ public sealed partial class SAFE_LOCATION : pb::IMessage<SAFE_LOCATION> {
     _hasBits0 &= ~16;
   }
 
+  /// <summary>Field number for the "var_zone_names" field.</summary>
+  public const int VarZoneNamesFieldNumber = 6;
+  private static readonly pb::FieldCodec<string> _repeated_varZoneNames_codec
+      = pb::FieldCodec.ForString(50);
+  private readonly pbc::RepeatedField<string> varZoneNames_ = new pbc::RepeatedField<string>();
+  /// <summary>
+  /// 지금 들어가 있는 안심 구역. 부모에게만 온다
+  /// </summary>
+  [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
+  public pbc::RepeatedField<string> VarZoneNames {
+    get { return varZoneNames_; }
+  }
+
   [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
   public override bool Equals(object other) {
     return Equals(other as SAFE_LOCATION);
@@ -381,6 +496,7 @@ public sealed partial class SAFE_LOCATION : pb::IMessage<SAFE_LOCATION> {
     if (!pbc::ProtobufEqualityComparers.BitwiseDoubleEqualityComparer.Equals(VarLongitude, other.VarLongitude)) return false;
     if (!pbc::ProtobufEqualityComparers.BitwiseSingleEqualityComparer.Equals(VarAccuracy, other.VarAccuracy)) return false;
     if (VarMeasuredAt != other.VarMeasuredAt) return false;
+    if(!varZoneNames_.Equals(other.varZoneNames_)) return false;
     return Equals(_unknownFields, other._unknownFields);
   }
 
@@ -392,6 +508,7 @@ public sealed partial class SAFE_LOCATION : pb::IMessage<SAFE_LOCATION> {
     if (HasVarLongitude) hash ^= pbc::ProtobufEqualityComparers.BitwiseDoubleEqualityComparer.GetHashCode(VarLongitude);
     if (HasVarAccuracy) hash ^= pbc::ProtobufEqualityComparers.BitwiseSingleEqualityComparer.GetHashCode(VarAccuracy);
     if (HasVarMeasuredAt) hash ^= VarMeasuredAt.GetHashCode();
+    hash ^= varZoneNames_.GetHashCode();
     if (_unknownFields != null) {
       hash ^= _unknownFields.GetHashCode();
     }
@@ -425,6 +542,7 @@ public sealed partial class SAFE_LOCATION : pb::IMessage<SAFE_LOCATION> {
       output.WriteRawTag(40);
       output.WriteInt64(VarMeasuredAt);
     }
+    varZoneNames_.WriteTo(output, _repeated_varZoneNames_codec);
     if (_unknownFields != null) {
       _unknownFields.WriteTo(output);
     }
@@ -448,6 +566,7 @@ public sealed partial class SAFE_LOCATION : pb::IMessage<SAFE_LOCATION> {
     if (HasVarMeasuredAt) {
       size += 1 + pb::CodedOutputStream.ComputeInt64Size(VarMeasuredAt);
     }
+    size += varZoneNames_.CalculateSize(_repeated_varZoneNames_codec);
     if (_unknownFields != null) {
       size += _unknownFields.CalculateSize();
     }
@@ -474,6 +593,7 @@ public sealed partial class SAFE_LOCATION : pb::IMessage<SAFE_LOCATION> {
     if (other.HasVarMeasuredAt) {
       VarMeasuredAt = other.VarMeasuredAt;
     }
+    varZoneNames_.Add(other.varZoneNames_);
     _unknownFields = pb::UnknownFieldSet.MergeFrom(_unknownFields, other._unknownFields);
   }
 
@@ -505,6 +625,556 @@ public sealed partial class SAFE_LOCATION : pb::IMessage<SAFE_LOCATION> {
           VarMeasuredAt = input.ReadInt64();
           break;
         }
+        case 50: {
+          varZoneNames_.AddEntriesFrom(input, _repeated_varZoneNames_codec);
+          break;
+        }
+      }
+    }
+  }
+
+}
+
+/// <summary>
+/// 안심 구역. 가족의 모든 자녀에게 적용된다.
+/// </summary>
+public sealed partial class SAFE_ZONE : pb::IMessage<SAFE_ZONE> {
+  private static readonly pb::MessageParser<SAFE_ZONE> _parser = new pb::MessageParser<SAFE_ZONE>(() => new SAFE_ZONE());
+  private pb::UnknownFieldSet _unknownFields;
+  private int _hasBits0;
+  [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
+  public static pb::MessageParser<SAFE_ZONE> Parser { get { return _parser; } }
+
+  [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
+  public static pbr::MessageDescriptor Descriptor {
+    get { return global::SAFEReflection.Descriptor.MessageTypes[1]; }
+  }
+
+  [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
+  pbr::MessageDescriptor pb::IMessage.Descriptor {
+    get { return Descriptor; }
+  }
+
+  [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
+  public SAFE_ZONE() {
+    OnConstruction();
+  }
+
+  partial void OnConstruction();
+
+  [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
+  public SAFE_ZONE(SAFE_ZONE other) : this() {
+    _hasBits0 = other._hasBits0;
+    varZoneId_ = other.varZoneId_;
+    varName_ = other.varName_;
+    varLatitude_ = other.varLatitude_;
+    varLongitude_ = other.varLongitude_;
+    varRadius_ = other.varRadius_;
+    _unknownFields = pb::UnknownFieldSet.Clone(other._unknownFields);
+  }
+
+  [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
+  public SAFE_ZONE Clone() {
+    return new SAFE_ZONE(this);
+  }
+
+  /// <summary>Field number for the "var_zone_id" field.</summary>
+  public const int VarZoneIdFieldNumber = 1;
+  private readonly static string VarZoneIdDefaultValue = "";
+
+  private string varZoneId_;
+  /// <summary>
+  /// 서버가 정한다
+  /// </summary>
+  [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
+  public string VarZoneId {
+    get { return varZoneId_ ?? VarZoneIdDefaultValue; }
+    set {
+      varZoneId_ = pb::ProtoPreconditions.CheckNotNull(value, "value");
+    }
+  }
+  /// <summary>Gets whether the "var_zone_id" field is set</summary>
+  [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
+  public bool HasVarZoneId {
+    get { return varZoneId_ != null; }
+  }
+  /// <summary>Clears the value of the "var_zone_id" field</summary>
+  [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
+  public void ClearVarZoneId() {
+    varZoneId_ = null;
+  }
+
+  /// <summary>Field number for the "var_name" field.</summary>
+  public const int VarNameFieldNumber = 2;
+  private readonly static string VarNameDefaultValue = "";
+
+  private string varName_;
+  [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
+  public string VarName {
+    get { return varName_ ?? VarNameDefaultValue; }
+    set {
+      varName_ = pb::ProtoPreconditions.CheckNotNull(value, "value");
+    }
+  }
+  /// <summary>Gets whether the "var_name" field is set</summary>
+  [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
+  public bool HasVarName {
+    get { return varName_ != null; }
+  }
+  /// <summary>Clears the value of the "var_name" field</summary>
+  [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
+  public void ClearVarName() {
+    varName_ = null;
+  }
+
+  /// <summary>Field number for the "var_latitude" field.</summary>
+  public const int VarLatitudeFieldNumber = 3;
+  private readonly static double VarLatitudeDefaultValue = 0D;
+
+  private double varLatitude_;
+  [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
+  public double VarLatitude {
+    get { if ((_hasBits0 & 1) != 0) { return varLatitude_; } else { return VarLatitudeDefaultValue; } }
+    set {
+      _hasBits0 |= 1;
+      varLatitude_ = value;
+    }
+  }
+  /// <summary>Gets whether the "var_latitude" field is set</summary>
+  [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
+  public bool HasVarLatitude {
+    get { return (_hasBits0 & 1) != 0; }
+  }
+  /// <summary>Clears the value of the "var_latitude" field</summary>
+  [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
+  public void ClearVarLatitude() {
+    _hasBits0 &= ~1;
+  }
+
+  /// <summary>Field number for the "var_longitude" field.</summary>
+  public const int VarLongitudeFieldNumber = 4;
+  private readonly static double VarLongitudeDefaultValue = 0D;
+
+  private double varLongitude_;
+  [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
+  public double VarLongitude {
+    get { if ((_hasBits0 & 2) != 0) { return varLongitude_; } else { return VarLongitudeDefaultValue; } }
+    set {
+      _hasBits0 |= 2;
+      varLongitude_ = value;
+    }
+  }
+  /// <summary>Gets whether the "var_longitude" field is set</summary>
+  [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
+  public bool HasVarLongitude {
+    get { return (_hasBits0 & 2) != 0; }
+  }
+  /// <summary>Clears the value of the "var_longitude" field</summary>
+  [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
+  public void ClearVarLongitude() {
+    _hasBits0 &= ~2;
+  }
+
+  /// <summary>Field number for the "var_radius" field.</summary>
+  public const int VarRadiusFieldNumber = 5;
+  private readonly static int VarRadiusDefaultValue = 0;
+
+  private int varRadius_;
+  /// <summary>
+  /// 미터
+  /// </summary>
+  [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
+  public int VarRadius {
+    get { if ((_hasBits0 & 4) != 0) { return varRadius_; } else { return VarRadiusDefaultValue; } }
+    set {
+      _hasBits0 |= 4;
+      varRadius_ = value;
+    }
+  }
+  /// <summary>Gets whether the "var_radius" field is set</summary>
+  [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
+  public bool HasVarRadius {
+    get { return (_hasBits0 & 4) != 0; }
+  }
+  /// <summary>Clears the value of the "var_radius" field</summary>
+  [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
+  public void ClearVarRadius() {
+    _hasBits0 &= ~4;
+  }
+
+  [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
+  public override bool Equals(object other) {
+    return Equals(other as SAFE_ZONE);
+  }
+
+  [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
+  public bool Equals(SAFE_ZONE other) {
+    if (ReferenceEquals(other, null)) {
+      return false;
+    }
+    if (ReferenceEquals(other, this)) {
+      return true;
+    }
+    if (VarZoneId != other.VarZoneId) return false;
+    if (VarName != other.VarName) return false;
+    if (!pbc::ProtobufEqualityComparers.BitwiseDoubleEqualityComparer.Equals(VarLatitude, other.VarLatitude)) return false;
+    if (!pbc::ProtobufEqualityComparers.BitwiseDoubleEqualityComparer.Equals(VarLongitude, other.VarLongitude)) return false;
+    if (VarRadius != other.VarRadius) return false;
+    return Equals(_unknownFields, other._unknownFields);
+  }
+
+  [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
+  public override int GetHashCode() {
+    int hash = 1;
+    if (HasVarZoneId) hash ^= VarZoneId.GetHashCode();
+    if (HasVarName) hash ^= VarName.GetHashCode();
+    if (HasVarLatitude) hash ^= pbc::ProtobufEqualityComparers.BitwiseDoubleEqualityComparer.GetHashCode(VarLatitude);
+    if (HasVarLongitude) hash ^= pbc::ProtobufEqualityComparers.BitwiseDoubleEqualityComparer.GetHashCode(VarLongitude);
+    if (HasVarRadius) hash ^= VarRadius.GetHashCode();
+    if (_unknownFields != null) {
+      hash ^= _unknownFields.GetHashCode();
+    }
+    return hash;
+  }
+
+  [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
+  public override string ToString() {
+    return pb::JsonFormatter.ToDiagnosticString(this);
+  }
+
+  [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
+  public void WriteTo(pb::CodedOutputStream output) {
+    if (HasVarZoneId) {
+      output.WriteRawTag(10);
+      output.WriteString(VarZoneId);
+    }
+    if (HasVarName) {
+      output.WriteRawTag(18);
+      output.WriteString(VarName);
+    }
+    if (HasVarLatitude) {
+      output.WriteRawTag(25);
+      output.WriteDouble(VarLatitude);
+    }
+    if (HasVarLongitude) {
+      output.WriteRawTag(33);
+      output.WriteDouble(VarLongitude);
+    }
+    if (HasVarRadius) {
+      output.WriteRawTag(40);
+      output.WriteInt32(VarRadius);
+    }
+    if (_unknownFields != null) {
+      _unknownFields.WriteTo(output);
+    }
+  }
+
+  [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
+  public int CalculateSize() {
+    int size = 0;
+    if (HasVarZoneId) {
+      size += 1 + pb::CodedOutputStream.ComputeStringSize(VarZoneId);
+    }
+    if (HasVarName) {
+      size += 1 + pb::CodedOutputStream.ComputeStringSize(VarName);
+    }
+    if (HasVarLatitude) {
+      size += 1 + 8;
+    }
+    if (HasVarLongitude) {
+      size += 1 + 8;
+    }
+    if (HasVarRadius) {
+      size += 1 + pb::CodedOutputStream.ComputeInt32Size(VarRadius);
+    }
+    if (_unknownFields != null) {
+      size += _unknownFields.CalculateSize();
+    }
+    return size;
+  }
+
+  [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
+  public void MergeFrom(SAFE_ZONE other) {
+    if (other == null) {
+      return;
+    }
+    if (other.HasVarZoneId) {
+      VarZoneId = other.VarZoneId;
+    }
+    if (other.HasVarName) {
+      VarName = other.VarName;
+    }
+    if (other.HasVarLatitude) {
+      VarLatitude = other.VarLatitude;
+    }
+    if (other.HasVarLongitude) {
+      VarLongitude = other.VarLongitude;
+    }
+    if (other.HasVarRadius) {
+      VarRadius = other.VarRadius;
+    }
+    _unknownFields = pb::UnknownFieldSet.MergeFrom(_unknownFields, other._unknownFields);
+  }
+
+  [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
+  public void MergeFrom(pb::CodedInputStream input) {
+    uint tag;
+    while ((tag = input.ReadTag()) != 0) {
+      switch(tag) {
+        default:
+          _unknownFields = pb::UnknownFieldSet.MergeFieldFrom(_unknownFields, input);
+          break;
+        case 10: {
+          VarZoneId = input.ReadString();
+          break;
+        }
+        case 18: {
+          VarName = input.ReadString();
+          break;
+        }
+        case 25: {
+          VarLatitude = input.ReadDouble();
+          break;
+        }
+        case 33: {
+          VarLongitude = input.ReadDouble();
+          break;
+        }
+        case 40: {
+          VarRadius = input.ReadInt32();
+          break;
+        }
+      }
+    }
+  }
+
+}
+
+public sealed partial class SAFE_SOS : pb::IMessage<SAFE_SOS> {
+  private static readonly pb::MessageParser<SAFE_SOS> _parser = new pb::MessageParser<SAFE_SOS>(() => new SAFE_SOS());
+  private pb::UnknownFieldSet _unknownFields;
+  private int _hasBits0;
+  [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
+  public static pb::MessageParser<SAFE_SOS> Parser { get { return _parser; } }
+
+  [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
+  public static pbr::MessageDescriptor Descriptor {
+    get { return global::SAFEReflection.Descriptor.MessageTypes[2]; }
+  }
+
+  [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
+  pbr::MessageDescriptor pb::IMessage.Descriptor {
+    get { return Descriptor; }
+  }
+
+  [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
+  public SAFE_SOS() {
+    OnConstruction();
+  }
+
+  partial void OnConstruction();
+
+  [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
+  public SAFE_SOS(SAFE_SOS other) : this() {
+    _hasBits0 = other._hasBits0;
+    varState_ = other.varState_;
+    varRaisedAt_ = other.varRaisedAt_;
+    varSeenBy_ = other.varSeenBy_;
+    _unknownFields = pb::UnknownFieldSet.Clone(other._unknownFields);
+  }
+
+  [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
+  public SAFE_SOS Clone() {
+    return new SAFE_SOS(this);
+  }
+
+  /// <summary>Field number for the "var_state" field.</summary>
+  public const int VarStateFieldNumber = 1;
+  private readonly static global::SAFE_SOS_STATE VarStateDefaultValue = global::SAFE_SOS_STATE.SafeSosNone;
+
+  private global::SAFE_SOS_STATE varState_;
+  [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
+  public global::SAFE_SOS_STATE VarState {
+    get { if ((_hasBits0 & 1) != 0) { return varState_; } else { return VarStateDefaultValue; } }
+    set {
+      _hasBits0 |= 1;
+      varState_ = value;
+    }
+  }
+  /// <summary>Gets whether the "var_state" field is set</summary>
+  [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
+  public bool HasVarState {
+    get { return (_hasBits0 & 1) != 0; }
+  }
+  /// <summary>Clears the value of the "var_state" field</summary>
+  [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
+  public void ClearVarState() {
+    _hasBits0 &= ~1;
+  }
+
+  /// <summary>Field number for the "var_raised_at" field.</summary>
+  public const int VarRaisedAtFieldNumber = 2;
+  private readonly static long VarRaisedAtDefaultValue = 0L;
+
+  private long varRaisedAt_;
+  /// <summary>
+  /// UTC, 밀리초
+  /// </summary>
+  [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
+  public long VarRaisedAt {
+    get { if ((_hasBits0 & 2) != 0) { return varRaisedAt_; } else { return VarRaisedAtDefaultValue; } }
+    set {
+      _hasBits0 |= 2;
+      varRaisedAt_ = value;
+    }
+  }
+  /// <summary>Gets whether the "var_raised_at" field is set</summary>
+  [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
+  public bool HasVarRaisedAt {
+    get { return (_hasBits0 & 2) != 0; }
+  }
+  /// <summary>Clears the value of the "var_raised_at" field</summary>
+  [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
+  public void ClearVarRaisedAt() {
+    _hasBits0 &= ~2;
+  }
+
+  /// <summary>Field number for the "var_seen_by" field.</summary>
+  public const int VarSeenByFieldNumber = 3;
+  private readonly static string VarSeenByDefaultValue = "";
+
+  private string varSeenBy_;
+  /// <summary>
+  /// 확인한 보호자의 이름
+  /// </summary>
+  [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
+  public string VarSeenBy {
+    get { return varSeenBy_ ?? VarSeenByDefaultValue; }
+    set {
+      varSeenBy_ = pb::ProtoPreconditions.CheckNotNull(value, "value");
+    }
+  }
+  /// <summary>Gets whether the "var_seen_by" field is set</summary>
+  [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
+  public bool HasVarSeenBy {
+    get { return varSeenBy_ != null; }
+  }
+  /// <summary>Clears the value of the "var_seen_by" field</summary>
+  [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
+  public void ClearVarSeenBy() {
+    varSeenBy_ = null;
+  }
+
+  [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
+  public override bool Equals(object other) {
+    return Equals(other as SAFE_SOS);
+  }
+
+  [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
+  public bool Equals(SAFE_SOS other) {
+    if (ReferenceEquals(other, null)) {
+      return false;
+    }
+    if (ReferenceEquals(other, this)) {
+      return true;
+    }
+    if (VarState != other.VarState) return false;
+    if (VarRaisedAt != other.VarRaisedAt) return false;
+    if (VarSeenBy != other.VarSeenBy) return false;
+    return Equals(_unknownFields, other._unknownFields);
+  }
+
+  [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
+  public override int GetHashCode() {
+    int hash = 1;
+    if (HasVarState) hash ^= VarState.GetHashCode();
+    if (HasVarRaisedAt) hash ^= VarRaisedAt.GetHashCode();
+    if (HasVarSeenBy) hash ^= VarSeenBy.GetHashCode();
+    if (_unknownFields != null) {
+      hash ^= _unknownFields.GetHashCode();
+    }
+    return hash;
+  }
+
+  [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
+  public override string ToString() {
+    return pb::JsonFormatter.ToDiagnosticString(this);
+  }
+
+  [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
+  public void WriteTo(pb::CodedOutputStream output) {
+    if (HasVarState) {
+      output.WriteRawTag(8);
+      output.WriteEnum((int) VarState);
+    }
+    if (HasVarRaisedAt) {
+      output.WriteRawTag(16);
+      output.WriteInt64(VarRaisedAt);
+    }
+    if (HasVarSeenBy) {
+      output.WriteRawTag(26);
+      output.WriteString(VarSeenBy);
+    }
+    if (_unknownFields != null) {
+      _unknownFields.WriteTo(output);
+    }
+  }
+
+  [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
+  public int CalculateSize() {
+    int size = 0;
+    if (HasVarState) {
+      size += 1 + pb::CodedOutputStream.ComputeEnumSize((int) VarState);
+    }
+    if (HasVarRaisedAt) {
+      size += 1 + pb::CodedOutputStream.ComputeInt64Size(VarRaisedAt);
+    }
+    if (HasVarSeenBy) {
+      size += 1 + pb::CodedOutputStream.ComputeStringSize(VarSeenBy);
+    }
+    if (_unknownFields != null) {
+      size += _unknownFields.CalculateSize();
+    }
+    return size;
+  }
+
+  [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
+  public void MergeFrom(SAFE_SOS other) {
+    if (other == null) {
+      return;
+    }
+    if (other.HasVarState) {
+      VarState = other.VarState;
+    }
+    if (other.HasVarRaisedAt) {
+      VarRaisedAt = other.VarRaisedAt;
+    }
+    if (other.HasVarSeenBy) {
+      VarSeenBy = other.VarSeenBy;
+    }
+    _unknownFields = pb::UnknownFieldSet.MergeFrom(_unknownFields, other._unknownFields);
+  }
+
+  [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
+  public void MergeFrom(pb::CodedInputStream input) {
+    uint tag;
+    while ((tag = input.ReadTag()) != 0) {
+      switch(tag) {
+        default:
+          _unknownFields = pb::UnknownFieldSet.MergeFieldFrom(_unknownFields, input);
+          break;
+        case 8: {
+          VarState = (global::SAFE_SOS_STATE) input.ReadEnum();
+          break;
+        }
+        case 16: {
+          VarRaisedAt = input.ReadInt64();
+          break;
+        }
+        case 26: {
+          VarSeenBy = input.ReadString();
+          break;
+        }
       }
     }
   }
@@ -520,7 +1190,7 @@ public sealed partial class SAFE_MEMBER : pb::IMessage<SAFE_MEMBER> {
 
   [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
   public static pbr::MessageDescriptor Descriptor {
-    get { return global::SAFEReflection.Descriptor.MessageTypes[1]; }
+    get { return global::SAFEReflection.Descriptor.MessageTypes[3]; }
   }
 
   [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
@@ -545,6 +1215,7 @@ public sealed partial class SAFE_MEMBER : pb::IMessage<SAFE_MEMBER> {
     varJoinedAt_ = other.varJoinedAt_;
     varIsMe_ = other.varIsMe_;
     varLocation_ = other.HasVarLocation ? other.varLocation_.Clone() : null;
+    varSos_ = other.HasVarSos ? other.varSos_.Clone() : null;
     _unknownFields = pb::UnknownFieldSet.Clone(other._unknownFields);
   }
 
@@ -726,6 +1397,30 @@ public sealed partial class SAFE_MEMBER : pb::IMessage<SAFE_MEMBER> {
     varLocation_ = null;
   }
 
+  /// <summary>Field number for the "var_sos" field.</summary>
+  public const int VarSosFieldNumber = 8;
+  private global::SAFE_SOS varSos_;
+  /// <summary>
+  /// 부모에게는 자녀의 SOS, 자녀에게는 자기 SOS 만 온다
+  /// </summary>
+  [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
+  public global::SAFE_SOS VarSos {
+    get { return varSos_; }
+    set {
+      varSos_ = value;
+    }
+  }
+  /// <summary>Gets whether the var_sos field is set</summary>
+  [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
+  public bool HasVarSos {
+    get { return varSos_ != null; }
+  }
+  /// <summary>Clears the value of the var_sos field</summary>
+  [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
+  public void ClearVarSos() {
+    varSos_ = null;
+  }
+
   [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
   public override bool Equals(object other) {
     return Equals(other as SAFE_MEMBER);
@@ -746,6 +1441,7 @@ public sealed partial class SAFE_MEMBER : pb::IMessage<SAFE_MEMBER> {
     if (VarJoinedAt != other.VarJoinedAt) return false;
     if (VarIsMe != other.VarIsMe) return false;
     if (!object.Equals(VarLocation, other.VarLocation)) return false;
+    if (!object.Equals(VarSos, other.VarSos)) return false;
     return Equals(_unknownFields, other._unknownFields);
   }
 
@@ -759,6 +1455,7 @@ public sealed partial class SAFE_MEMBER : pb::IMessage<SAFE_MEMBER> {
     if (HasVarJoinedAt) hash ^= VarJoinedAt.GetHashCode();
     if (HasVarIsMe) hash ^= VarIsMe.GetHashCode();
     if (HasVarLocation) hash ^= VarLocation.GetHashCode();
+    if (HasVarSos) hash ^= VarSos.GetHashCode();
     if (_unknownFields != null) {
       hash ^= _unknownFields.GetHashCode();
     }
@@ -800,6 +1497,10 @@ public sealed partial class SAFE_MEMBER : pb::IMessage<SAFE_MEMBER> {
       output.WriteRawTag(58);
       output.WriteMessage(VarLocation);
     }
+    if (HasVarSos) {
+      output.WriteRawTag(66);
+      output.WriteMessage(VarSos);
+    }
     if (_unknownFields != null) {
       _unknownFields.WriteTo(output);
     }
@@ -828,6 +1529,9 @@ public sealed partial class SAFE_MEMBER : pb::IMessage<SAFE_MEMBER> {
     }
     if (HasVarLocation) {
       size += 1 + pb::CodedOutputStream.ComputeMessageSize(VarLocation);
+    }
+    if (HasVarSos) {
+      size += 1 + pb::CodedOutputStream.ComputeMessageSize(VarSos);
     }
     if (_unknownFields != null) {
       size += _unknownFields.CalculateSize();
@@ -863,6 +1567,12 @@ public sealed partial class SAFE_MEMBER : pb::IMessage<SAFE_MEMBER> {
         VarLocation = new global::SAFE_LOCATION();
       }
       VarLocation.MergeFrom(other.VarLocation);
+    }
+    if (other.HasVarSos) {
+      if (!HasVarSos) {
+        VarSos = new global::SAFE_SOS();
+      }
+      VarSos.MergeFrom(other.VarSos);
     }
     _unknownFields = pb::UnknownFieldSet.MergeFrom(_unknownFields, other._unknownFields);
   }
@@ -906,6 +1616,13 @@ public sealed partial class SAFE_MEMBER : pb::IMessage<SAFE_MEMBER> {
           input.ReadMessage(VarLocation);
           break;
         }
+        case 66: {
+          if (!HasVarSos) {
+            VarSos = new global::SAFE_SOS();
+          }
+          input.ReadMessage(VarSos);
+          break;
+        }
       }
     }
   }
@@ -924,7 +1641,7 @@ public sealed partial class SAFE_FAMILY_REQ : pb::IMessage<SAFE_FAMILY_REQ> {
 
   [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
   public static pbr::MessageDescriptor Descriptor {
-    get { return global::SAFEReflection.Descriptor.MessageTypes[2]; }
+    get { return global::SAFEReflection.Descriptor.MessageTypes[4]; }
   }
 
   [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
@@ -1068,7 +1785,7 @@ public sealed partial class SAFE_FAMILY_RES : pb::IMessage<SAFE_FAMILY_RES> {
 
   [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
   public static pbr::MessageDescriptor Descriptor {
-    get { return global::SAFEReflection.Descriptor.MessageTypes[3]; }
+    get { return global::SAFEReflection.Descriptor.MessageTypes[5]; }
   }
 
   [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
@@ -1090,6 +1807,7 @@ public sealed partial class SAFE_FAMILY_RES : pb::IMessage<SAFE_FAMILY_RES> {
     varResult_ = other.varResult_;
     varMyRole_ = other.varMyRole_;
     varMembers_ = other.varMembers_.Clone();
+    varZones_ = other.varZones_.Clone();
     _unknownFields = pb::UnknownFieldSet.Clone(other._unknownFields);
   }
 
@@ -1183,6 +1901,19 @@ public sealed partial class SAFE_FAMILY_RES : pb::IMessage<SAFE_FAMILY_RES> {
     get { return varMembers_; }
   }
 
+  /// <summary>Field number for the "var_zones" field.</summary>
+  public const int VarZonesFieldNumber = 5;
+  private static readonly pb::FieldCodec<global::SAFE_ZONE> _repeated_varZones_codec
+      = pb::FieldCodec.ForMessage(42, global::SAFE_ZONE.Parser);
+  private readonly pbc::RepeatedField<global::SAFE_ZONE> varZones_ = new pbc::RepeatedField<global::SAFE_ZONE>();
+  /// <summary>
+  /// 부모에게만 온다
+  /// </summary>
+  [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
+  public pbc::RepeatedField<global::SAFE_ZONE> VarZones {
+    get { return varZones_; }
+  }
+
   [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
   public override bool Equals(object other) {
     return Equals(other as SAFE_FAMILY_RES);
@@ -1200,6 +1931,7 @@ public sealed partial class SAFE_FAMILY_RES : pb::IMessage<SAFE_FAMILY_RES> {
     if (VarResult != other.VarResult) return false;
     if (VarMyRole != other.VarMyRole) return false;
     if(!varMembers_.Equals(other.varMembers_)) return false;
+    if(!varZones_.Equals(other.varZones_)) return false;
     return Equals(_unknownFields, other._unknownFields);
   }
 
@@ -1210,6 +1942,7 @@ public sealed partial class SAFE_FAMILY_RES : pb::IMessage<SAFE_FAMILY_RES> {
     if (HasVarResult) hash ^= VarResult.GetHashCode();
     if (HasVarMyRole) hash ^= VarMyRole.GetHashCode();
     hash ^= varMembers_.GetHashCode();
+    hash ^= varZones_.GetHashCode();
     if (_unknownFields != null) {
       hash ^= _unknownFields.GetHashCode();
     }
@@ -1236,6 +1969,7 @@ public sealed partial class SAFE_FAMILY_RES : pb::IMessage<SAFE_FAMILY_RES> {
       output.WriteEnum((int) VarMyRole);
     }
     varMembers_.WriteTo(output, _repeated_varMembers_codec);
+    varZones_.WriteTo(output, _repeated_varZones_codec);
     if (_unknownFields != null) {
       _unknownFields.WriteTo(output);
     }
@@ -1254,6 +1988,7 @@ public sealed partial class SAFE_FAMILY_RES : pb::IMessage<SAFE_FAMILY_RES> {
       size += 1 + pb::CodedOutputStream.ComputeEnumSize((int) VarMyRole);
     }
     size += varMembers_.CalculateSize(_repeated_varMembers_codec);
+    size += varZones_.CalculateSize(_repeated_varZones_codec);
     if (_unknownFields != null) {
       size += _unknownFields.CalculateSize();
     }
@@ -1275,6 +2010,7 @@ public sealed partial class SAFE_FAMILY_RES : pb::IMessage<SAFE_FAMILY_RES> {
       VarMyRole = other.VarMyRole;
     }
     varMembers_.Add(other.varMembers_);
+    varZones_.Add(other.varZones_);
     _unknownFields = pb::UnknownFieldSet.MergeFrom(_unknownFields, other._unknownFields);
   }
 
@@ -1302,6 +2038,10 @@ public sealed partial class SAFE_FAMILY_RES : pb::IMessage<SAFE_FAMILY_RES> {
           varMembers_.AddEntriesFrom(input, _repeated_varMembers_codec);
           break;
         }
+        case 42: {
+          varZones_.AddEntriesFrom(input, _repeated_varZones_codec);
+          break;
+        }
       }
     }
   }
@@ -1320,7 +2060,7 @@ public sealed partial class SAFE_FAMILY_CREATE_REQ : pb::IMessage<SAFE_FAMILY_CR
 
   [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
   public static pbr::MessageDescriptor Descriptor {
-    get { return global::SAFEReflection.Descriptor.MessageTypes[4]; }
+    get { return global::SAFEReflection.Descriptor.MessageTypes[6]; }
   }
 
   [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
@@ -1464,7 +2204,7 @@ public sealed partial class SAFE_FAMILY_CREATE_RES : pb::IMessage<SAFE_FAMILY_CR
 
   [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
   public static pbr::MessageDescriptor Descriptor {
-    get { return global::SAFEReflection.Descriptor.MessageTypes[5]; }
+    get { return global::SAFEReflection.Descriptor.MessageTypes[7]; }
   }
 
   [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
@@ -1652,7 +2392,7 @@ public sealed partial class SAFE_INVITE_CREATE_REQ : pb::IMessage<SAFE_INVITE_CR
 
   [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
   public static pbr::MessageDescriptor Descriptor {
-    get { return global::SAFEReflection.Descriptor.MessageTypes[6]; }
+    get { return global::SAFEReflection.Descriptor.MessageTypes[8]; }
   }
 
   [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
@@ -1840,7 +2580,7 @@ public sealed partial class SAFE_INVITE_CREATE_RES : pb::IMessage<SAFE_INVITE_CR
 
   [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
   public static pbr::MessageDescriptor Descriptor {
-    get { return global::SAFEReflection.Descriptor.MessageTypes[7]; }
+    get { return global::SAFEReflection.Descriptor.MessageTypes[9]; }
   }
 
   [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
@@ -2150,7 +2890,7 @@ public sealed partial class SAFE_INVITE_CHECK_REQ : pb::IMessage<SAFE_INVITE_CHE
 
   [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
   public static pbr::MessageDescriptor Descriptor {
-    get { return global::SAFEReflection.Descriptor.MessageTypes[8]; }
+    get { return global::SAFEReflection.Descriptor.MessageTypes[10]; }
   }
 
   [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
@@ -2334,7 +3074,7 @@ public sealed partial class SAFE_INVITE_CHECK_RES : pb::IMessage<SAFE_INVITE_CHE
 
   [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
   public static pbr::MessageDescriptor Descriptor {
-    get { return global::SAFEReflection.Descriptor.MessageTypes[9]; }
+    get { return global::SAFEReflection.Descriptor.MessageTypes[11]; }
   }
 
   [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
@@ -2640,7 +3380,7 @@ public sealed partial class SAFE_JOIN_REQ : pb::IMessage<SAFE_JOIN_REQ> {
 
   [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
   public static pbr::MessageDescriptor Descriptor {
-    get { return global::SAFEReflection.Descriptor.MessageTypes[10]; }
+    get { return global::SAFEReflection.Descriptor.MessageTypes[12]; }
   }
 
   [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
@@ -2868,7 +3608,7 @@ public sealed partial class SAFE_JOIN_RES : pb::IMessage<SAFE_JOIN_RES> {
 
   [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
   public static pbr::MessageDescriptor Descriptor {
-    get { return global::SAFEReflection.Descriptor.MessageTypes[11]; }
+    get { return global::SAFEReflection.Descriptor.MessageTypes[13]; }
   }
 
   [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
@@ -3056,7 +3796,7 @@ public sealed partial class SAFE_LEAVE_REQ : pb::IMessage<SAFE_LEAVE_REQ> {
 
   [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
   public static pbr::MessageDescriptor Descriptor {
-    get { return global::SAFEReflection.Descriptor.MessageTypes[12]; }
+    get { return global::SAFEReflection.Descriptor.MessageTypes[14]; }
   }
 
   [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
@@ -3244,7 +3984,7 @@ public sealed partial class SAFE_LEAVE_RES : pb::IMessage<SAFE_LEAVE_RES> {
 
   [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
   public static pbr::MessageDescriptor Descriptor {
-    get { return global::SAFEReflection.Descriptor.MessageTypes[13]; }
+    get { return global::SAFEReflection.Descriptor.MessageTypes[15]; }
   }
 
   [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
@@ -3432,7 +4172,7 @@ public sealed partial class SAFE_FAMILY_NTY : pb::IMessage<SAFE_FAMILY_NTY> {
 
   [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
   public static pbr::MessageDescriptor Descriptor {
-    get { return global::SAFEReflection.Descriptor.MessageTypes[14]; }
+    get { return global::SAFEReflection.Descriptor.MessageTypes[16]; }
   }
 
   [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
@@ -3579,7 +4319,7 @@ public sealed partial class SAFE_LOCATION_REPORT_REQ : pb::IMessage<SAFE_LOCATIO
 
   [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
   public static pbr::MessageDescriptor Descriptor {
-    get { return global::SAFEReflection.Descriptor.MessageTypes[15]; }
+    get { return global::SAFEReflection.Descriptor.MessageTypes[17]; }
   }
 
   [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
@@ -3641,7 +4381,7 @@ public sealed partial class SAFE_LOCATION_REPORT_REQ : pb::IMessage<SAFE_LOCATIO
 
   private global::SAFE_LOCATION_STATE varState_;
   /// <summary>
-  /// SafeLocationOn 이면 좌표 필수, SafeLocationOff 면 좌표 없음
+  /// SafeLocationOn 이면 좌표 필수. SafeLocationOff 면 보통 좌표가 없고, 공유를 끈 채 SOS 를 보낼 때만 있다
   /// </summary>
   [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
   public global::SAFE_LOCATION_STATE VarState {
@@ -3934,7 +4674,7 @@ public sealed partial class SAFE_LOCATION_REPORT_RES : pb::IMessage<SAFE_LOCATIO
 
   [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
   public static pbr::MessageDescriptor Descriptor {
-    get { return global::SAFEReflection.Descriptor.MessageTypes[16]; }
+    get { return global::SAFEReflection.Descriptor.MessageTypes[18]; }
   }
 
   [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
@@ -4122,7 +4862,7 @@ public sealed partial class SAFE_LOCATION_NTY : pb::IMessage<SAFE_LOCATION_NTY> 
 
   [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
   public static pbr::MessageDescriptor Descriptor {
-    get { return global::SAFEReflection.Descriptor.MessageTypes[17]; }
+    get { return global::SAFEReflection.Descriptor.MessageTypes[19]; }
   }
 
   [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
@@ -4337,6 +5077,2142 @@ public sealed partial class SAFE_LOCATION_NTY : pb::IMessage<SAFE_LOCATION_NTY> 
             VarLocation = new global::SAFE_LOCATION();
           }
           input.ReadMessage(VarLocation);
+          break;
+        }
+      }
+    }
+  }
+
+}
+
+/// <summary>
+/// 부모가 안심 구역 추가. 고치려면 지우고 다시 만든다.
+/// </summary>
+public sealed partial class SAFE_ZONE_ADD_REQ : pb::IMessage<SAFE_ZONE_ADD_REQ> {
+  private static readonly pb::MessageParser<SAFE_ZONE_ADD_REQ> _parser = new pb::MessageParser<SAFE_ZONE_ADD_REQ>(() => new SAFE_ZONE_ADD_REQ());
+  private pb::UnknownFieldSet _unknownFields;
+  private int _hasBits0;
+  [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
+  public static pb::MessageParser<SAFE_ZONE_ADD_REQ> Parser { get { return _parser; } }
+
+  [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
+  public static pbr::MessageDescriptor Descriptor {
+    get { return global::SAFEReflection.Descriptor.MessageTypes[20]; }
+  }
+
+  [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
+  pbr::MessageDescriptor pb::IMessage.Descriptor {
+    get { return Descriptor; }
+  }
+
+  [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
+  public SAFE_ZONE_ADD_REQ() {
+    OnConstruction();
+  }
+
+  partial void OnConstruction();
+
+  [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
+  public SAFE_ZONE_ADD_REQ(SAFE_ZONE_ADD_REQ other) : this() {
+    _hasBits0 = other._hasBits0;
+    id_ = other.id_;
+    varZone_ = other.HasVarZone ? other.varZone_.Clone() : null;
+    _unknownFields = pb::UnknownFieldSet.Clone(other._unknownFields);
+  }
+
+  [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
+  public SAFE_ZONE_ADD_REQ Clone() {
+    return new SAFE_ZONE_ADD_REQ(this);
+  }
+
+  /// <summary>Field number for the "id" field.</summary>
+  public const int IdFieldNumber = 1;
+  private readonly static global::SAFE_PROTOCOL IdDefaultValue = global::SAFE_PROTOCOL.IdPktSafeZoneAddReq;
+
+  private global::SAFE_PROTOCOL id_;
+  [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
+  public global::SAFE_PROTOCOL Id {
+    get { if ((_hasBits0 & 1) != 0) { return id_; } else { return IdDefaultValue; } }
+    set {
+      _hasBits0 |= 1;
+      id_ = value;
+    }
+  }
+  /// <summary>Gets whether the "id" field is set</summary>
+  [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
+  public bool HasId {
+    get { return (_hasBits0 & 1) != 0; }
+  }
+  /// <summary>Clears the value of the "id" field</summary>
+  [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
+  public void ClearId() {
+    _hasBits0 &= ~1;
+  }
+
+  /// <summary>Field number for the "var_zone" field.</summary>
+  public const int VarZoneFieldNumber = 2;
+  private global::SAFE_ZONE varZone_;
+  [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
+  public global::SAFE_ZONE VarZone {
+    get { return varZone_; }
+    set {
+      varZone_ = value;
+    }
+  }
+  /// <summary>Gets whether the var_zone field is set</summary>
+  [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
+  public bool HasVarZone {
+    get { return varZone_ != null; }
+  }
+  /// <summary>Clears the value of the var_zone field</summary>
+  [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
+  public void ClearVarZone() {
+    varZone_ = null;
+  }
+
+  [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
+  public override bool Equals(object other) {
+    return Equals(other as SAFE_ZONE_ADD_REQ);
+  }
+
+  [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
+  public bool Equals(SAFE_ZONE_ADD_REQ other) {
+    if (ReferenceEquals(other, null)) {
+      return false;
+    }
+    if (ReferenceEquals(other, this)) {
+      return true;
+    }
+    if (Id != other.Id) return false;
+    if (!object.Equals(VarZone, other.VarZone)) return false;
+    return Equals(_unknownFields, other._unknownFields);
+  }
+
+  [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
+  public override int GetHashCode() {
+    int hash = 1;
+    if (HasId) hash ^= Id.GetHashCode();
+    if (HasVarZone) hash ^= VarZone.GetHashCode();
+    if (_unknownFields != null) {
+      hash ^= _unknownFields.GetHashCode();
+    }
+    return hash;
+  }
+
+  [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
+  public override string ToString() {
+    return pb::JsonFormatter.ToDiagnosticString(this);
+  }
+
+  [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
+  public void WriteTo(pb::CodedOutputStream output) {
+    if (HasId) {
+      output.WriteRawTag(8);
+      output.WriteEnum((int) Id);
+    }
+    if (HasVarZone) {
+      output.WriteRawTag(18);
+      output.WriteMessage(VarZone);
+    }
+    if (_unknownFields != null) {
+      _unknownFields.WriteTo(output);
+    }
+  }
+
+  [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
+  public int CalculateSize() {
+    int size = 0;
+    if (HasId) {
+      size += 1 + pb::CodedOutputStream.ComputeEnumSize((int) Id);
+    }
+    if (HasVarZone) {
+      size += 1 + pb::CodedOutputStream.ComputeMessageSize(VarZone);
+    }
+    if (_unknownFields != null) {
+      size += _unknownFields.CalculateSize();
+    }
+    return size;
+  }
+
+  [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
+  public void MergeFrom(SAFE_ZONE_ADD_REQ other) {
+    if (other == null) {
+      return;
+    }
+    if (other.HasId) {
+      Id = other.Id;
+    }
+    if (other.HasVarZone) {
+      if (!HasVarZone) {
+        VarZone = new global::SAFE_ZONE();
+      }
+      VarZone.MergeFrom(other.VarZone);
+    }
+    _unknownFields = pb::UnknownFieldSet.MergeFrom(_unknownFields, other._unknownFields);
+  }
+
+  [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
+  public void MergeFrom(pb::CodedInputStream input) {
+    uint tag;
+    while ((tag = input.ReadTag()) != 0) {
+      switch(tag) {
+        default:
+          _unknownFields = pb::UnknownFieldSet.MergeFieldFrom(_unknownFields, input);
+          break;
+        case 8: {
+          Id = (global::SAFE_PROTOCOL) input.ReadEnum();
+          break;
+        }
+        case 18: {
+          if (!HasVarZone) {
+            VarZone = new global::SAFE_ZONE();
+          }
+          input.ReadMessage(VarZone);
+          break;
+        }
+      }
+    }
+  }
+
+}
+
+public sealed partial class SAFE_ZONE_ADD_RES : pb::IMessage<SAFE_ZONE_ADD_RES> {
+  private static readonly pb::MessageParser<SAFE_ZONE_ADD_RES> _parser = new pb::MessageParser<SAFE_ZONE_ADD_RES>(() => new SAFE_ZONE_ADD_RES());
+  private pb::UnknownFieldSet _unknownFields;
+  private int _hasBits0;
+  [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
+  public static pb::MessageParser<SAFE_ZONE_ADD_RES> Parser { get { return _parser; } }
+
+  [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
+  public static pbr::MessageDescriptor Descriptor {
+    get { return global::SAFEReflection.Descriptor.MessageTypes[21]; }
+  }
+
+  [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
+  pbr::MessageDescriptor pb::IMessage.Descriptor {
+    get { return Descriptor; }
+  }
+
+  [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
+  public SAFE_ZONE_ADD_RES() {
+    OnConstruction();
+  }
+
+  partial void OnConstruction();
+
+  [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
+  public SAFE_ZONE_ADD_RES(SAFE_ZONE_ADD_RES other) : this() {
+    _hasBits0 = other._hasBits0;
+    id_ = other.id_;
+    varResult_ = other.varResult_;
+    _unknownFields = pb::UnknownFieldSet.Clone(other._unknownFields);
+  }
+
+  [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
+  public SAFE_ZONE_ADD_RES Clone() {
+    return new SAFE_ZONE_ADD_RES(this);
+  }
+
+  /// <summary>Field number for the "id" field.</summary>
+  public const int IdFieldNumber = 1;
+  private readonly static global::SAFE_PROTOCOL IdDefaultValue = global::SAFE_PROTOCOL.IdPktSafeZoneAddRes;
+
+  private global::SAFE_PROTOCOL id_;
+  [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
+  public global::SAFE_PROTOCOL Id {
+    get { if ((_hasBits0 & 1) != 0) { return id_; } else { return IdDefaultValue; } }
+    set {
+      _hasBits0 |= 1;
+      id_ = value;
+    }
+  }
+  /// <summary>Gets whether the "id" field is set</summary>
+  [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
+  public bool HasId {
+    get { return (_hasBits0 & 1) != 0; }
+  }
+  /// <summary>Clears the value of the "id" field</summary>
+  [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
+  public void ClearId() {
+    _hasBits0 &= ~1;
+  }
+
+  /// <summary>Field number for the "var_result" field.</summary>
+  public const int VarResultFieldNumber = 2;
+  private readonly static global::SAFE_RESULT VarResultDefaultValue = global::SAFE_RESULT.SafeOk;
+
+  private global::SAFE_RESULT varResult_;
+  [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
+  public global::SAFE_RESULT VarResult {
+    get { if ((_hasBits0 & 2) != 0) { return varResult_; } else { return VarResultDefaultValue; } }
+    set {
+      _hasBits0 |= 2;
+      varResult_ = value;
+    }
+  }
+  /// <summary>Gets whether the "var_result" field is set</summary>
+  [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
+  public bool HasVarResult {
+    get { return (_hasBits0 & 2) != 0; }
+  }
+  /// <summary>Clears the value of the "var_result" field</summary>
+  [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
+  public void ClearVarResult() {
+    _hasBits0 &= ~2;
+  }
+
+  [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
+  public override bool Equals(object other) {
+    return Equals(other as SAFE_ZONE_ADD_RES);
+  }
+
+  [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
+  public bool Equals(SAFE_ZONE_ADD_RES other) {
+    if (ReferenceEquals(other, null)) {
+      return false;
+    }
+    if (ReferenceEquals(other, this)) {
+      return true;
+    }
+    if (Id != other.Id) return false;
+    if (VarResult != other.VarResult) return false;
+    return Equals(_unknownFields, other._unknownFields);
+  }
+
+  [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
+  public override int GetHashCode() {
+    int hash = 1;
+    if (HasId) hash ^= Id.GetHashCode();
+    if (HasVarResult) hash ^= VarResult.GetHashCode();
+    if (_unknownFields != null) {
+      hash ^= _unknownFields.GetHashCode();
+    }
+    return hash;
+  }
+
+  [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
+  public override string ToString() {
+    return pb::JsonFormatter.ToDiagnosticString(this);
+  }
+
+  [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
+  public void WriteTo(pb::CodedOutputStream output) {
+    if (HasId) {
+      output.WriteRawTag(8);
+      output.WriteEnum((int) Id);
+    }
+    if (HasVarResult) {
+      output.WriteRawTag(16);
+      output.WriteEnum((int) VarResult);
+    }
+    if (_unknownFields != null) {
+      _unknownFields.WriteTo(output);
+    }
+  }
+
+  [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
+  public int CalculateSize() {
+    int size = 0;
+    if (HasId) {
+      size += 1 + pb::CodedOutputStream.ComputeEnumSize((int) Id);
+    }
+    if (HasVarResult) {
+      size += 1 + pb::CodedOutputStream.ComputeEnumSize((int) VarResult);
+    }
+    if (_unknownFields != null) {
+      size += _unknownFields.CalculateSize();
+    }
+    return size;
+  }
+
+  [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
+  public void MergeFrom(SAFE_ZONE_ADD_RES other) {
+    if (other == null) {
+      return;
+    }
+    if (other.HasId) {
+      Id = other.Id;
+    }
+    if (other.HasVarResult) {
+      VarResult = other.VarResult;
+    }
+    _unknownFields = pb::UnknownFieldSet.MergeFrom(_unknownFields, other._unknownFields);
+  }
+
+  [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
+  public void MergeFrom(pb::CodedInputStream input) {
+    uint tag;
+    while ((tag = input.ReadTag()) != 0) {
+      switch(tag) {
+        default:
+          _unknownFields = pb::UnknownFieldSet.MergeFieldFrom(_unknownFields, input);
+          break;
+        case 8: {
+          Id = (global::SAFE_PROTOCOL) input.ReadEnum();
+          break;
+        }
+        case 16: {
+          VarResult = (global::SAFE_RESULT) input.ReadEnum();
+          break;
+        }
+      }
+    }
+  }
+
+}
+
+public sealed partial class SAFE_ZONE_DELETE_REQ : pb::IMessage<SAFE_ZONE_DELETE_REQ> {
+  private static readonly pb::MessageParser<SAFE_ZONE_DELETE_REQ> _parser = new pb::MessageParser<SAFE_ZONE_DELETE_REQ>(() => new SAFE_ZONE_DELETE_REQ());
+  private pb::UnknownFieldSet _unknownFields;
+  private int _hasBits0;
+  [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
+  public static pb::MessageParser<SAFE_ZONE_DELETE_REQ> Parser { get { return _parser; } }
+
+  [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
+  public static pbr::MessageDescriptor Descriptor {
+    get { return global::SAFEReflection.Descriptor.MessageTypes[22]; }
+  }
+
+  [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
+  pbr::MessageDescriptor pb::IMessage.Descriptor {
+    get { return Descriptor; }
+  }
+
+  [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
+  public SAFE_ZONE_DELETE_REQ() {
+    OnConstruction();
+  }
+
+  partial void OnConstruction();
+
+  [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
+  public SAFE_ZONE_DELETE_REQ(SAFE_ZONE_DELETE_REQ other) : this() {
+    _hasBits0 = other._hasBits0;
+    id_ = other.id_;
+    varZoneId_ = other.varZoneId_;
+    _unknownFields = pb::UnknownFieldSet.Clone(other._unknownFields);
+  }
+
+  [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
+  public SAFE_ZONE_DELETE_REQ Clone() {
+    return new SAFE_ZONE_DELETE_REQ(this);
+  }
+
+  /// <summary>Field number for the "id" field.</summary>
+  public const int IdFieldNumber = 1;
+  private readonly static global::SAFE_PROTOCOL IdDefaultValue = global::SAFE_PROTOCOL.IdPktSafeZoneDeleteReq;
+
+  private global::SAFE_PROTOCOL id_;
+  [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
+  public global::SAFE_PROTOCOL Id {
+    get { if ((_hasBits0 & 1) != 0) { return id_; } else { return IdDefaultValue; } }
+    set {
+      _hasBits0 |= 1;
+      id_ = value;
+    }
+  }
+  /// <summary>Gets whether the "id" field is set</summary>
+  [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
+  public bool HasId {
+    get { return (_hasBits0 & 1) != 0; }
+  }
+  /// <summary>Clears the value of the "id" field</summary>
+  [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
+  public void ClearId() {
+    _hasBits0 &= ~1;
+  }
+
+  /// <summary>Field number for the "var_zone_id" field.</summary>
+  public const int VarZoneIdFieldNumber = 2;
+  private readonly static string VarZoneIdDefaultValue = "";
+
+  private string varZoneId_;
+  [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
+  public string VarZoneId {
+    get { return varZoneId_ ?? VarZoneIdDefaultValue; }
+    set {
+      varZoneId_ = pb::ProtoPreconditions.CheckNotNull(value, "value");
+    }
+  }
+  /// <summary>Gets whether the "var_zone_id" field is set</summary>
+  [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
+  public bool HasVarZoneId {
+    get { return varZoneId_ != null; }
+  }
+  /// <summary>Clears the value of the "var_zone_id" field</summary>
+  [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
+  public void ClearVarZoneId() {
+    varZoneId_ = null;
+  }
+
+  [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
+  public override bool Equals(object other) {
+    return Equals(other as SAFE_ZONE_DELETE_REQ);
+  }
+
+  [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
+  public bool Equals(SAFE_ZONE_DELETE_REQ other) {
+    if (ReferenceEquals(other, null)) {
+      return false;
+    }
+    if (ReferenceEquals(other, this)) {
+      return true;
+    }
+    if (Id != other.Id) return false;
+    if (VarZoneId != other.VarZoneId) return false;
+    return Equals(_unknownFields, other._unknownFields);
+  }
+
+  [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
+  public override int GetHashCode() {
+    int hash = 1;
+    if (HasId) hash ^= Id.GetHashCode();
+    if (HasVarZoneId) hash ^= VarZoneId.GetHashCode();
+    if (_unknownFields != null) {
+      hash ^= _unknownFields.GetHashCode();
+    }
+    return hash;
+  }
+
+  [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
+  public override string ToString() {
+    return pb::JsonFormatter.ToDiagnosticString(this);
+  }
+
+  [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
+  public void WriteTo(pb::CodedOutputStream output) {
+    if (HasId) {
+      output.WriteRawTag(8);
+      output.WriteEnum((int) Id);
+    }
+    if (HasVarZoneId) {
+      output.WriteRawTag(18);
+      output.WriteString(VarZoneId);
+    }
+    if (_unknownFields != null) {
+      _unknownFields.WriteTo(output);
+    }
+  }
+
+  [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
+  public int CalculateSize() {
+    int size = 0;
+    if (HasId) {
+      size += 1 + pb::CodedOutputStream.ComputeEnumSize((int) Id);
+    }
+    if (HasVarZoneId) {
+      size += 1 + pb::CodedOutputStream.ComputeStringSize(VarZoneId);
+    }
+    if (_unknownFields != null) {
+      size += _unknownFields.CalculateSize();
+    }
+    return size;
+  }
+
+  [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
+  public void MergeFrom(SAFE_ZONE_DELETE_REQ other) {
+    if (other == null) {
+      return;
+    }
+    if (other.HasId) {
+      Id = other.Id;
+    }
+    if (other.HasVarZoneId) {
+      VarZoneId = other.VarZoneId;
+    }
+    _unknownFields = pb::UnknownFieldSet.MergeFrom(_unknownFields, other._unknownFields);
+  }
+
+  [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
+  public void MergeFrom(pb::CodedInputStream input) {
+    uint tag;
+    while ((tag = input.ReadTag()) != 0) {
+      switch(tag) {
+        default:
+          _unknownFields = pb::UnknownFieldSet.MergeFieldFrom(_unknownFields, input);
+          break;
+        case 8: {
+          Id = (global::SAFE_PROTOCOL) input.ReadEnum();
+          break;
+        }
+        case 18: {
+          VarZoneId = input.ReadString();
+          break;
+        }
+      }
+    }
+  }
+
+}
+
+public sealed partial class SAFE_ZONE_DELETE_RES : pb::IMessage<SAFE_ZONE_DELETE_RES> {
+  private static readonly pb::MessageParser<SAFE_ZONE_DELETE_RES> _parser = new pb::MessageParser<SAFE_ZONE_DELETE_RES>(() => new SAFE_ZONE_DELETE_RES());
+  private pb::UnknownFieldSet _unknownFields;
+  private int _hasBits0;
+  [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
+  public static pb::MessageParser<SAFE_ZONE_DELETE_RES> Parser { get { return _parser; } }
+
+  [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
+  public static pbr::MessageDescriptor Descriptor {
+    get { return global::SAFEReflection.Descriptor.MessageTypes[23]; }
+  }
+
+  [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
+  pbr::MessageDescriptor pb::IMessage.Descriptor {
+    get { return Descriptor; }
+  }
+
+  [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
+  public SAFE_ZONE_DELETE_RES() {
+    OnConstruction();
+  }
+
+  partial void OnConstruction();
+
+  [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
+  public SAFE_ZONE_DELETE_RES(SAFE_ZONE_DELETE_RES other) : this() {
+    _hasBits0 = other._hasBits0;
+    id_ = other.id_;
+    varResult_ = other.varResult_;
+    _unknownFields = pb::UnknownFieldSet.Clone(other._unknownFields);
+  }
+
+  [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
+  public SAFE_ZONE_DELETE_RES Clone() {
+    return new SAFE_ZONE_DELETE_RES(this);
+  }
+
+  /// <summary>Field number for the "id" field.</summary>
+  public const int IdFieldNumber = 1;
+  private readonly static global::SAFE_PROTOCOL IdDefaultValue = global::SAFE_PROTOCOL.IdPktSafeZoneDeleteRes;
+
+  private global::SAFE_PROTOCOL id_;
+  [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
+  public global::SAFE_PROTOCOL Id {
+    get { if ((_hasBits0 & 1) != 0) { return id_; } else { return IdDefaultValue; } }
+    set {
+      _hasBits0 |= 1;
+      id_ = value;
+    }
+  }
+  /// <summary>Gets whether the "id" field is set</summary>
+  [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
+  public bool HasId {
+    get { return (_hasBits0 & 1) != 0; }
+  }
+  /// <summary>Clears the value of the "id" field</summary>
+  [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
+  public void ClearId() {
+    _hasBits0 &= ~1;
+  }
+
+  /// <summary>Field number for the "var_result" field.</summary>
+  public const int VarResultFieldNumber = 2;
+  private readonly static global::SAFE_RESULT VarResultDefaultValue = global::SAFE_RESULT.SafeOk;
+
+  private global::SAFE_RESULT varResult_;
+  [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
+  public global::SAFE_RESULT VarResult {
+    get { if ((_hasBits0 & 2) != 0) { return varResult_; } else { return VarResultDefaultValue; } }
+    set {
+      _hasBits0 |= 2;
+      varResult_ = value;
+    }
+  }
+  /// <summary>Gets whether the "var_result" field is set</summary>
+  [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
+  public bool HasVarResult {
+    get { return (_hasBits0 & 2) != 0; }
+  }
+  /// <summary>Clears the value of the "var_result" field</summary>
+  [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
+  public void ClearVarResult() {
+    _hasBits0 &= ~2;
+  }
+
+  [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
+  public override bool Equals(object other) {
+    return Equals(other as SAFE_ZONE_DELETE_RES);
+  }
+
+  [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
+  public bool Equals(SAFE_ZONE_DELETE_RES other) {
+    if (ReferenceEquals(other, null)) {
+      return false;
+    }
+    if (ReferenceEquals(other, this)) {
+      return true;
+    }
+    if (Id != other.Id) return false;
+    if (VarResult != other.VarResult) return false;
+    return Equals(_unknownFields, other._unknownFields);
+  }
+
+  [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
+  public override int GetHashCode() {
+    int hash = 1;
+    if (HasId) hash ^= Id.GetHashCode();
+    if (HasVarResult) hash ^= VarResult.GetHashCode();
+    if (_unknownFields != null) {
+      hash ^= _unknownFields.GetHashCode();
+    }
+    return hash;
+  }
+
+  [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
+  public override string ToString() {
+    return pb::JsonFormatter.ToDiagnosticString(this);
+  }
+
+  [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
+  public void WriteTo(pb::CodedOutputStream output) {
+    if (HasId) {
+      output.WriteRawTag(8);
+      output.WriteEnum((int) Id);
+    }
+    if (HasVarResult) {
+      output.WriteRawTag(16);
+      output.WriteEnum((int) VarResult);
+    }
+    if (_unknownFields != null) {
+      _unknownFields.WriteTo(output);
+    }
+  }
+
+  [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
+  public int CalculateSize() {
+    int size = 0;
+    if (HasId) {
+      size += 1 + pb::CodedOutputStream.ComputeEnumSize((int) Id);
+    }
+    if (HasVarResult) {
+      size += 1 + pb::CodedOutputStream.ComputeEnumSize((int) VarResult);
+    }
+    if (_unknownFields != null) {
+      size += _unknownFields.CalculateSize();
+    }
+    return size;
+  }
+
+  [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
+  public void MergeFrom(SAFE_ZONE_DELETE_RES other) {
+    if (other == null) {
+      return;
+    }
+    if (other.HasId) {
+      Id = other.Id;
+    }
+    if (other.HasVarResult) {
+      VarResult = other.VarResult;
+    }
+    _unknownFields = pb::UnknownFieldSet.MergeFrom(_unknownFields, other._unknownFields);
+  }
+
+  [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
+  public void MergeFrom(pb::CodedInputStream input) {
+    uint tag;
+    while ((tag = input.ReadTag()) != 0) {
+      switch(tag) {
+        default:
+          _unknownFields = pb::UnknownFieldSet.MergeFieldFrom(_unknownFields, input);
+          break;
+        case 8: {
+          Id = (global::SAFE_PROTOCOL) input.ReadEnum();
+          break;
+        }
+        case 16: {
+          VarResult = (global::SAFE_RESULT) input.ReadEnum();
+          break;
+        }
+      }
+    }
+  }
+
+}
+
+/// <summary>
+/// 자녀가 SOS 를 보냄. 가족의 모든 부모에게 알린다. 위치는 SAFE_LOCATION_REPORT_REQ 로 이어서 보낸다.
+/// </summary>
+public sealed partial class SAFE_SOS_REQ : pb::IMessage<SAFE_SOS_REQ> {
+  private static readonly pb::MessageParser<SAFE_SOS_REQ> _parser = new pb::MessageParser<SAFE_SOS_REQ>(() => new SAFE_SOS_REQ());
+  private pb::UnknownFieldSet _unknownFields;
+  private int _hasBits0;
+  [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
+  public static pb::MessageParser<SAFE_SOS_REQ> Parser { get { return _parser; } }
+
+  [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
+  public static pbr::MessageDescriptor Descriptor {
+    get { return global::SAFEReflection.Descriptor.MessageTypes[24]; }
+  }
+
+  [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
+  pbr::MessageDescriptor pb::IMessage.Descriptor {
+    get { return Descriptor; }
+  }
+
+  [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
+  public SAFE_SOS_REQ() {
+    OnConstruction();
+  }
+
+  partial void OnConstruction();
+
+  [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
+  public SAFE_SOS_REQ(SAFE_SOS_REQ other) : this() {
+    _hasBits0 = other._hasBits0;
+    id_ = other.id_;
+    _unknownFields = pb::UnknownFieldSet.Clone(other._unknownFields);
+  }
+
+  [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
+  public SAFE_SOS_REQ Clone() {
+    return new SAFE_SOS_REQ(this);
+  }
+
+  /// <summary>Field number for the "id" field.</summary>
+  public const int IdFieldNumber = 1;
+  private readonly static global::SAFE_PROTOCOL IdDefaultValue = global::SAFE_PROTOCOL.IdPktSafeSosReq;
+
+  private global::SAFE_PROTOCOL id_;
+  [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
+  public global::SAFE_PROTOCOL Id {
+    get { if ((_hasBits0 & 1) != 0) { return id_; } else { return IdDefaultValue; } }
+    set {
+      _hasBits0 |= 1;
+      id_ = value;
+    }
+  }
+  /// <summary>Gets whether the "id" field is set</summary>
+  [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
+  public bool HasId {
+    get { return (_hasBits0 & 1) != 0; }
+  }
+  /// <summary>Clears the value of the "id" field</summary>
+  [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
+  public void ClearId() {
+    _hasBits0 &= ~1;
+  }
+
+  [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
+  public override bool Equals(object other) {
+    return Equals(other as SAFE_SOS_REQ);
+  }
+
+  [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
+  public bool Equals(SAFE_SOS_REQ other) {
+    if (ReferenceEquals(other, null)) {
+      return false;
+    }
+    if (ReferenceEquals(other, this)) {
+      return true;
+    }
+    if (Id != other.Id) return false;
+    return Equals(_unknownFields, other._unknownFields);
+  }
+
+  [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
+  public override int GetHashCode() {
+    int hash = 1;
+    if (HasId) hash ^= Id.GetHashCode();
+    if (_unknownFields != null) {
+      hash ^= _unknownFields.GetHashCode();
+    }
+    return hash;
+  }
+
+  [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
+  public override string ToString() {
+    return pb::JsonFormatter.ToDiagnosticString(this);
+  }
+
+  [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
+  public void WriteTo(pb::CodedOutputStream output) {
+    if (HasId) {
+      output.WriteRawTag(8);
+      output.WriteEnum((int) Id);
+    }
+    if (_unknownFields != null) {
+      _unknownFields.WriteTo(output);
+    }
+  }
+
+  [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
+  public int CalculateSize() {
+    int size = 0;
+    if (HasId) {
+      size += 1 + pb::CodedOutputStream.ComputeEnumSize((int) Id);
+    }
+    if (_unknownFields != null) {
+      size += _unknownFields.CalculateSize();
+    }
+    return size;
+  }
+
+  [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
+  public void MergeFrom(SAFE_SOS_REQ other) {
+    if (other == null) {
+      return;
+    }
+    if (other.HasId) {
+      Id = other.Id;
+    }
+    _unknownFields = pb::UnknownFieldSet.MergeFrom(_unknownFields, other._unknownFields);
+  }
+
+  [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
+  public void MergeFrom(pb::CodedInputStream input) {
+    uint tag;
+    while ((tag = input.ReadTag()) != 0) {
+      switch(tag) {
+        default:
+          _unknownFields = pb::UnknownFieldSet.MergeFieldFrom(_unknownFields, input);
+          break;
+        case 8: {
+          Id = (global::SAFE_PROTOCOL) input.ReadEnum();
+          break;
+        }
+      }
+    }
+  }
+
+}
+
+public sealed partial class SAFE_SOS_RES : pb::IMessage<SAFE_SOS_RES> {
+  private static readonly pb::MessageParser<SAFE_SOS_RES> _parser = new pb::MessageParser<SAFE_SOS_RES>(() => new SAFE_SOS_RES());
+  private pb::UnknownFieldSet _unknownFields;
+  private int _hasBits0;
+  [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
+  public static pb::MessageParser<SAFE_SOS_RES> Parser { get { return _parser; } }
+
+  [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
+  public static pbr::MessageDescriptor Descriptor {
+    get { return global::SAFEReflection.Descriptor.MessageTypes[25]; }
+  }
+
+  [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
+  pbr::MessageDescriptor pb::IMessage.Descriptor {
+    get { return Descriptor; }
+  }
+
+  [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
+  public SAFE_SOS_RES() {
+    OnConstruction();
+  }
+
+  partial void OnConstruction();
+
+  [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
+  public SAFE_SOS_RES(SAFE_SOS_RES other) : this() {
+    _hasBits0 = other._hasBits0;
+    id_ = other.id_;
+    varResult_ = other.varResult_;
+    _unknownFields = pb::UnknownFieldSet.Clone(other._unknownFields);
+  }
+
+  [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
+  public SAFE_SOS_RES Clone() {
+    return new SAFE_SOS_RES(this);
+  }
+
+  /// <summary>Field number for the "id" field.</summary>
+  public const int IdFieldNumber = 1;
+  private readonly static global::SAFE_PROTOCOL IdDefaultValue = global::SAFE_PROTOCOL.IdPktSafeSosRes;
+
+  private global::SAFE_PROTOCOL id_;
+  [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
+  public global::SAFE_PROTOCOL Id {
+    get { if ((_hasBits0 & 1) != 0) { return id_; } else { return IdDefaultValue; } }
+    set {
+      _hasBits0 |= 1;
+      id_ = value;
+    }
+  }
+  /// <summary>Gets whether the "id" field is set</summary>
+  [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
+  public bool HasId {
+    get { return (_hasBits0 & 1) != 0; }
+  }
+  /// <summary>Clears the value of the "id" field</summary>
+  [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
+  public void ClearId() {
+    _hasBits0 &= ~1;
+  }
+
+  /// <summary>Field number for the "var_result" field.</summary>
+  public const int VarResultFieldNumber = 2;
+  private readonly static global::SAFE_RESULT VarResultDefaultValue = global::SAFE_RESULT.SafeOk;
+
+  private global::SAFE_RESULT varResult_;
+  [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
+  public global::SAFE_RESULT VarResult {
+    get { if ((_hasBits0 & 2) != 0) { return varResult_; } else { return VarResultDefaultValue; } }
+    set {
+      _hasBits0 |= 2;
+      varResult_ = value;
+    }
+  }
+  /// <summary>Gets whether the "var_result" field is set</summary>
+  [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
+  public bool HasVarResult {
+    get { return (_hasBits0 & 2) != 0; }
+  }
+  /// <summary>Clears the value of the "var_result" field</summary>
+  [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
+  public void ClearVarResult() {
+    _hasBits0 &= ~2;
+  }
+
+  [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
+  public override bool Equals(object other) {
+    return Equals(other as SAFE_SOS_RES);
+  }
+
+  [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
+  public bool Equals(SAFE_SOS_RES other) {
+    if (ReferenceEquals(other, null)) {
+      return false;
+    }
+    if (ReferenceEquals(other, this)) {
+      return true;
+    }
+    if (Id != other.Id) return false;
+    if (VarResult != other.VarResult) return false;
+    return Equals(_unknownFields, other._unknownFields);
+  }
+
+  [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
+  public override int GetHashCode() {
+    int hash = 1;
+    if (HasId) hash ^= Id.GetHashCode();
+    if (HasVarResult) hash ^= VarResult.GetHashCode();
+    if (_unknownFields != null) {
+      hash ^= _unknownFields.GetHashCode();
+    }
+    return hash;
+  }
+
+  [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
+  public override string ToString() {
+    return pb::JsonFormatter.ToDiagnosticString(this);
+  }
+
+  [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
+  public void WriteTo(pb::CodedOutputStream output) {
+    if (HasId) {
+      output.WriteRawTag(8);
+      output.WriteEnum((int) Id);
+    }
+    if (HasVarResult) {
+      output.WriteRawTag(16);
+      output.WriteEnum((int) VarResult);
+    }
+    if (_unknownFields != null) {
+      _unknownFields.WriteTo(output);
+    }
+  }
+
+  [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
+  public int CalculateSize() {
+    int size = 0;
+    if (HasId) {
+      size += 1 + pb::CodedOutputStream.ComputeEnumSize((int) Id);
+    }
+    if (HasVarResult) {
+      size += 1 + pb::CodedOutputStream.ComputeEnumSize((int) VarResult);
+    }
+    if (_unknownFields != null) {
+      size += _unknownFields.CalculateSize();
+    }
+    return size;
+  }
+
+  [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
+  public void MergeFrom(SAFE_SOS_RES other) {
+    if (other == null) {
+      return;
+    }
+    if (other.HasId) {
+      Id = other.Id;
+    }
+    if (other.HasVarResult) {
+      VarResult = other.VarResult;
+    }
+    _unknownFields = pb::UnknownFieldSet.MergeFrom(_unknownFields, other._unknownFields);
+  }
+
+  [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
+  public void MergeFrom(pb::CodedInputStream input) {
+    uint tag;
+    while ((tag = input.ReadTag()) != 0) {
+      switch(tag) {
+        default:
+          _unknownFields = pb::UnknownFieldSet.MergeFieldFrom(_unknownFields, input);
+          break;
+        case 8: {
+          Id = (global::SAFE_PROTOCOL) input.ReadEnum();
+          break;
+        }
+        case 16: {
+          VarResult = (global::SAFE_RESULT) input.ReadEnum();
+          break;
+        }
+      }
+    }
+  }
+
+}
+
+/// <summary>
+/// 부모가 자녀의 SOS 를 확인하거나, 자녀가 자기 SOS 를 취소
+/// </summary>
+public sealed partial class SAFE_SOS_CLOSE_REQ : pb::IMessage<SAFE_SOS_CLOSE_REQ> {
+  private static readonly pb::MessageParser<SAFE_SOS_CLOSE_REQ> _parser = new pb::MessageParser<SAFE_SOS_CLOSE_REQ>(() => new SAFE_SOS_CLOSE_REQ());
+  private pb::UnknownFieldSet _unknownFields;
+  private int _hasBits0;
+  [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
+  public static pb::MessageParser<SAFE_SOS_CLOSE_REQ> Parser { get { return _parser; } }
+
+  [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
+  public static pbr::MessageDescriptor Descriptor {
+    get { return global::SAFEReflection.Descriptor.MessageTypes[26]; }
+  }
+
+  [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
+  pbr::MessageDescriptor pb::IMessage.Descriptor {
+    get { return Descriptor; }
+  }
+
+  [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
+  public SAFE_SOS_CLOSE_REQ() {
+    OnConstruction();
+  }
+
+  partial void OnConstruction();
+
+  [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
+  public SAFE_SOS_CLOSE_REQ(SAFE_SOS_CLOSE_REQ other) : this() {
+    _hasBits0 = other._hasBits0;
+    id_ = other.id_;
+    varIndex_ = other.varIndex_;
+    _unknownFields = pb::UnknownFieldSet.Clone(other._unknownFields);
+  }
+
+  [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
+  public SAFE_SOS_CLOSE_REQ Clone() {
+    return new SAFE_SOS_CLOSE_REQ(this);
+  }
+
+  /// <summary>Field number for the "id" field.</summary>
+  public const int IdFieldNumber = 1;
+  private readonly static global::SAFE_PROTOCOL IdDefaultValue = global::SAFE_PROTOCOL.IdPktSafeSosCloseReq;
+
+  private global::SAFE_PROTOCOL id_;
+  [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
+  public global::SAFE_PROTOCOL Id {
+    get { if ((_hasBits0 & 1) != 0) { return id_; } else { return IdDefaultValue; } }
+    set {
+      _hasBits0 |= 1;
+      id_ = value;
+    }
+  }
+  /// <summary>Gets whether the "id" field is set</summary>
+  [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
+  public bool HasId {
+    get { return (_hasBits0 & 1) != 0; }
+  }
+  /// <summary>Clears the value of the "id" field</summary>
+  [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
+  public void ClearId() {
+    _hasBits0 &= ~1;
+  }
+
+  /// <summary>Field number for the "var_index" field.</summary>
+  public const int VarIndexFieldNumber = 2;
+  private readonly static long VarIndexDefaultValue = 0L;
+
+  private long varIndex_;
+  /// <summary>
+  /// 확인할 자녀의 계정 번호. 비우면 나 자신(취소)
+  /// </summary>
+  [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
+  public long VarIndex {
+    get { if ((_hasBits0 & 2) != 0) { return varIndex_; } else { return VarIndexDefaultValue; } }
+    set {
+      _hasBits0 |= 2;
+      varIndex_ = value;
+    }
+  }
+  /// <summary>Gets whether the "var_index" field is set</summary>
+  [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
+  public bool HasVarIndex {
+    get { return (_hasBits0 & 2) != 0; }
+  }
+  /// <summary>Clears the value of the "var_index" field</summary>
+  [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
+  public void ClearVarIndex() {
+    _hasBits0 &= ~2;
+  }
+
+  [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
+  public override bool Equals(object other) {
+    return Equals(other as SAFE_SOS_CLOSE_REQ);
+  }
+
+  [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
+  public bool Equals(SAFE_SOS_CLOSE_REQ other) {
+    if (ReferenceEquals(other, null)) {
+      return false;
+    }
+    if (ReferenceEquals(other, this)) {
+      return true;
+    }
+    if (Id != other.Id) return false;
+    if (VarIndex != other.VarIndex) return false;
+    return Equals(_unknownFields, other._unknownFields);
+  }
+
+  [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
+  public override int GetHashCode() {
+    int hash = 1;
+    if (HasId) hash ^= Id.GetHashCode();
+    if (HasVarIndex) hash ^= VarIndex.GetHashCode();
+    if (_unknownFields != null) {
+      hash ^= _unknownFields.GetHashCode();
+    }
+    return hash;
+  }
+
+  [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
+  public override string ToString() {
+    return pb::JsonFormatter.ToDiagnosticString(this);
+  }
+
+  [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
+  public void WriteTo(pb::CodedOutputStream output) {
+    if (HasId) {
+      output.WriteRawTag(8);
+      output.WriteEnum((int) Id);
+    }
+    if (HasVarIndex) {
+      output.WriteRawTag(16);
+      output.WriteInt64(VarIndex);
+    }
+    if (_unknownFields != null) {
+      _unknownFields.WriteTo(output);
+    }
+  }
+
+  [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
+  public int CalculateSize() {
+    int size = 0;
+    if (HasId) {
+      size += 1 + pb::CodedOutputStream.ComputeEnumSize((int) Id);
+    }
+    if (HasVarIndex) {
+      size += 1 + pb::CodedOutputStream.ComputeInt64Size(VarIndex);
+    }
+    if (_unknownFields != null) {
+      size += _unknownFields.CalculateSize();
+    }
+    return size;
+  }
+
+  [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
+  public void MergeFrom(SAFE_SOS_CLOSE_REQ other) {
+    if (other == null) {
+      return;
+    }
+    if (other.HasId) {
+      Id = other.Id;
+    }
+    if (other.HasVarIndex) {
+      VarIndex = other.VarIndex;
+    }
+    _unknownFields = pb::UnknownFieldSet.MergeFrom(_unknownFields, other._unknownFields);
+  }
+
+  [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
+  public void MergeFrom(pb::CodedInputStream input) {
+    uint tag;
+    while ((tag = input.ReadTag()) != 0) {
+      switch(tag) {
+        default:
+          _unknownFields = pb::UnknownFieldSet.MergeFieldFrom(_unknownFields, input);
+          break;
+        case 8: {
+          Id = (global::SAFE_PROTOCOL) input.ReadEnum();
+          break;
+        }
+        case 16: {
+          VarIndex = input.ReadInt64();
+          break;
+        }
+      }
+    }
+  }
+
+}
+
+public sealed partial class SAFE_SOS_CLOSE_RES : pb::IMessage<SAFE_SOS_CLOSE_RES> {
+  private static readonly pb::MessageParser<SAFE_SOS_CLOSE_RES> _parser = new pb::MessageParser<SAFE_SOS_CLOSE_RES>(() => new SAFE_SOS_CLOSE_RES());
+  private pb::UnknownFieldSet _unknownFields;
+  private int _hasBits0;
+  [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
+  public static pb::MessageParser<SAFE_SOS_CLOSE_RES> Parser { get { return _parser; } }
+
+  [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
+  public static pbr::MessageDescriptor Descriptor {
+    get { return global::SAFEReflection.Descriptor.MessageTypes[27]; }
+  }
+
+  [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
+  pbr::MessageDescriptor pb::IMessage.Descriptor {
+    get { return Descriptor; }
+  }
+
+  [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
+  public SAFE_SOS_CLOSE_RES() {
+    OnConstruction();
+  }
+
+  partial void OnConstruction();
+
+  [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
+  public SAFE_SOS_CLOSE_RES(SAFE_SOS_CLOSE_RES other) : this() {
+    _hasBits0 = other._hasBits0;
+    id_ = other.id_;
+    varResult_ = other.varResult_;
+    _unknownFields = pb::UnknownFieldSet.Clone(other._unknownFields);
+  }
+
+  [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
+  public SAFE_SOS_CLOSE_RES Clone() {
+    return new SAFE_SOS_CLOSE_RES(this);
+  }
+
+  /// <summary>Field number for the "id" field.</summary>
+  public const int IdFieldNumber = 1;
+  private readonly static global::SAFE_PROTOCOL IdDefaultValue = global::SAFE_PROTOCOL.IdPktSafeSosCloseRes;
+
+  private global::SAFE_PROTOCOL id_;
+  [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
+  public global::SAFE_PROTOCOL Id {
+    get { if ((_hasBits0 & 1) != 0) { return id_; } else { return IdDefaultValue; } }
+    set {
+      _hasBits0 |= 1;
+      id_ = value;
+    }
+  }
+  /// <summary>Gets whether the "id" field is set</summary>
+  [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
+  public bool HasId {
+    get { return (_hasBits0 & 1) != 0; }
+  }
+  /// <summary>Clears the value of the "id" field</summary>
+  [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
+  public void ClearId() {
+    _hasBits0 &= ~1;
+  }
+
+  /// <summary>Field number for the "var_result" field.</summary>
+  public const int VarResultFieldNumber = 2;
+  private readonly static global::SAFE_RESULT VarResultDefaultValue = global::SAFE_RESULT.SafeOk;
+
+  private global::SAFE_RESULT varResult_;
+  [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
+  public global::SAFE_RESULT VarResult {
+    get { if ((_hasBits0 & 2) != 0) { return varResult_; } else { return VarResultDefaultValue; } }
+    set {
+      _hasBits0 |= 2;
+      varResult_ = value;
+    }
+  }
+  /// <summary>Gets whether the "var_result" field is set</summary>
+  [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
+  public bool HasVarResult {
+    get { return (_hasBits0 & 2) != 0; }
+  }
+  /// <summary>Clears the value of the "var_result" field</summary>
+  [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
+  public void ClearVarResult() {
+    _hasBits0 &= ~2;
+  }
+
+  [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
+  public override bool Equals(object other) {
+    return Equals(other as SAFE_SOS_CLOSE_RES);
+  }
+
+  [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
+  public bool Equals(SAFE_SOS_CLOSE_RES other) {
+    if (ReferenceEquals(other, null)) {
+      return false;
+    }
+    if (ReferenceEquals(other, this)) {
+      return true;
+    }
+    if (Id != other.Id) return false;
+    if (VarResult != other.VarResult) return false;
+    return Equals(_unknownFields, other._unknownFields);
+  }
+
+  [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
+  public override int GetHashCode() {
+    int hash = 1;
+    if (HasId) hash ^= Id.GetHashCode();
+    if (HasVarResult) hash ^= VarResult.GetHashCode();
+    if (_unknownFields != null) {
+      hash ^= _unknownFields.GetHashCode();
+    }
+    return hash;
+  }
+
+  [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
+  public override string ToString() {
+    return pb::JsonFormatter.ToDiagnosticString(this);
+  }
+
+  [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
+  public void WriteTo(pb::CodedOutputStream output) {
+    if (HasId) {
+      output.WriteRawTag(8);
+      output.WriteEnum((int) Id);
+    }
+    if (HasVarResult) {
+      output.WriteRawTag(16);
+      output.WriteEnum((int) VarResult);
+    }
+    if (_unknownFields != null) {
+      _unknownFields.WriteTo(output);
+    }
+  }
+
+  [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
+  public int CalculateSize() {
+    int size = 0;
+    if (HasId) {
+      size += 1 + pb::CodedOutputStream.ComputeEnumSize((int) Id);
+    }
+    if (HasVarResult) {
+      size += 1 + pb::CodedOutputStream.ComputeEnumSize((int) VarResult);
+    }
+    if (_unknownFields != null) {
+      size += _unknownFields.CalculateSize();
+    }
+    return size;
+  }
+
+  [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
+  public void MergeFrom(SAFE_SOS_CLOSE_RES other) {
+    if (other == null) {
+      return;
+    }
+    if (other.HasId) {
+      Id = other.Id;
+    }
+    if (other.HasVarResult) {
+      VarResult = other.VarResult;
+    }
+    _unknownFields = pb::UnknownFieldSet.MergeFrom(_unknownFields, other._unknownFields);
+  }
+
+  [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
+  public void MergeFrom(pb::CodedInputStream input) {
+    uint tag;
+    while ((tag = input.ReadTag()) != 0) {
+      switch(tag) {
+        default:
+          _unknownFields = pb::UnknownFieldSet.MergeFieldFrom(_unknownFields, input);
+          break;
+        case 8: {
+          Id = (global::SAFE_PROTOCOL) input.ReadEnum();
+          break;
+        }
+        case 16: {
+          VarResult = (global::SAFE_RESULT) input.ReadEnum();
+          break;
+        }
+      }
+    }
+  }
+
+}
+
+/// <summary>
+/// 이 폰의 FCM 푸시 토큰 등록. 로그인할 때마다 보낸다.
+/// </summary>
+public sealed partial class SAFE_PUSH_TOKEN_REQ : pb::IMessage<SAFE_PUSH_TOKEN_REQ> {
+  private static readonly pb::MessageParser<SAFE_PUSH_TOKEN_REQ> _parser = new pb::MessageParser<SAFE_PUSH_TOKEN_REQ>(() => new SAFE_PUSH_TOKEN_REQ());
+  private pb::UnknownFieldSet _unknownFields;
+  private int _hasBits0;
+  [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
+  public static pb::MessageParser<SAFE_PUSH_TOKEN_REQ> Parser { get { return _parser; } }
+
+  [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
+  public static pbr::MessageDescriptor Descriptor {
+    get { return global::SAFEReflection.Descriptor.MessageTypes[28]; }
+  }
+
+  [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
+  pbr::MessageDescriptor pb::IMessage.Descriptor {
+    get { return Descriptor; }
+  }
+
+  [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
+  public SAFE_PUSH_TOKEN_REQ() {
+    OnConstruction();
+  }
+
+  partial void OnConstruction();
+
+  [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
+  public SAFE_PUSH_TOKEN_REQ(SAFE_PUSH_TOKEN_REQ other) : this() {
+    _hasBits0 = other._hasBits0;
+    id_ = other.id_;
+    varToken_ = other.varToken_;
+    _unknownFields = pb::UnknownFieldSet.Clone(other._unknownFields);
+  }
+
+  [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
+  public SAFE_PUSH_TOKEN_REQ Clone() {
+    return new SAFE_PUSH_TOKEN_REQ(this);
+  }
+
+  /// <summary>Field number for the "id" field.</summary>
+  public const int IdFieldNumber = 1;
+  private readonly static global::SAFE_PROTOCOL IdDefaultValue = global::SAFE_PROTOCOL.IdPktSafePushTokenReq;
+
+  private global::SAFE_PROTOCOL id_;
+  [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
+  public global::SAFE_PROTOCOL Id {
+    get { if ((_hasBits0 & 1) != 0) { return id_; } else { return IdDefaultValue; } }
+    set {
+      _hasBits0 |= 1;
+      id_ = value;
+    }
+  }
+  /// <summary>Gets whether the "id" field is set</summary>
+  [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
+  public bool HasId {
+    get { return (_hasBits0 & 1) != 0; }
+  }
+  /// <summary>Clears the value of the "id" field</summary>
+  [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
+  public void ClearId() {
+    _hasBits0 &= ~1;
+  }
+
+  /// <summary>Field number for the "var_token" field.</summary>
+  public const int VarTokenFieldNumber = 2;
+  private readonly static string VarTokenDefaultValue = "";
+
+  private string varToken_;
+  [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
+  public string VarToken {
+    get { return varToken_ ?? VarTokenDefaultValue; }
+    set {
+      varToken_ = pb::ProtoPreconditions.CheckNotNull(value, "value");
+    }
+  }
+  /// <summary>Gets whether the "var_token" field is set</summary>
+  [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
+  public bool HasVarToken {
+    get { return varToken_ != null; }
+  }
+  /// <summary>Clears the value of the "var_token" field</summary>
+  [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
+  public void ClearVarToken() {
+    varToken_ = null;
+  }
+
+  [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
+  public override bool Equals(object other) {
+    return Equals(other as SAFE_PUSH_TOKEN_REQ);
+  }
+
+  [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
+  public bool Equals(SAFE_PUSH_TOKEN_REQ other) {
+    if (ReferenceEquals(other, null)) {
+      return false;
+    }
+    if (ReferenceEquals(other, this)) {
+      return true;
+    }
+    if (Id != other.Id) return false;
+    if (VarToken != other.VarToken) return false;
+    return Equals(_unknownFields, other._unknownFields);
+  }
+
+  [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
+  public override int GetHashCode() {
+    int hash = 1;
+    if (HasId) hash ^= Id.GetHashCode();
+    if (HasVarToken) hash ^= VarToken.GetHashCode();
+    if (_unknownFields != null) {
+      hash ^= _unknownFields.GetHashCode();
+    }
+    return hash;
+  }
+
+  [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
+  public override string ToString() {
+    return pb::JsonFormatter.ToDiagnosticString(this);
+  }
+
+  [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
+  public void WriteTo(pb::CodedOutputStream output) {
+    if (HasId) {
+      output.WriteRawTag(8);
+      output.WriteEnum((int) Id);
+    }
+    if (HasVarToken) {
+      output.WriteRawTag(18);
+      output.WriteString(VarToken);
+    }
+    if (_unknownFields != null) {
+      _unknownFields.WriteTo(output);
+    }
+  }
+
+  [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
+  public int CalculateSize() {
+    int size = 0;
+    if (HasId) {
+      size += 1 + pb::CodedOutputStream.ComputeEnumSize((int) Id);
+    }
+    if (HasVarToken) {
+      size += 1 + pb::CodedOutputStream.ComputeStringSize(VarToken);
+    }
+    if (_unknownFields != null) {
+      size += _unknownFields.CalculateSize();
+    }
+    return size;
+  }
+
+  [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
+  public void MergeFrom(SAFE_PUSH_TOKEN_REQ other) {
+    if (other == null) {
+      return;
+    }
+    if (other.HasId) {
+      Id = other.Id;
+    }
+    if (other.HasVarToken) {
+      VarToken = other.VarToken;
+    }
+    _unknownFields = pb::UnknownFieldSet.MergeFrom(_unknownFields, other._unknownFields);
+  }
+
+  [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
+  public void MergeFrom(pb::CodedInputStream input) {
+    uint tag;
+    while ((tag = input.ReadTag()) != 0) {
+      switch(tag) {
+        default:
+          _unknownFields = pb::UnknownFieldSet.MergeFieldFrom(_unknownFields, input);
+          break;
+        case 8: {
+          Id = (global::SAFE_PROTOCOL) input.ReadEnum();
+          break;
+        }
+        case 18: {
+          VarToken = input.ReadString();
+          break;
+        }
+      }
+    }
+  }
+
+}
+
+public sealed partial class SAFE_PUSH_TOKEN_RES : pb::IMessage<SAFE_PUSH_TOKEN_RES> {
+  private static readonly pb::MessageParser<SAFE_PUSH_TOKEN_RES> _parser = new pb::MessageParser<SAFE_PUSH_TOKEN_RES>(() => new SAFE_PUSH_TOKEN_RES());
+  private pb::UnknownFieldSet _unknownFields;
+  private int _hasBits0;
+  [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
+  public static pb::MessageParser<SAFE_PUSH_TOKEN_RES> Parser { get { return _parser; } }
+
+  [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
+  public static pbr::MessageDescriptor Descriptor {
+    get { return global::SAFEReflection.Descriptor.MessageTypes[29]; }
+  }
+
+  [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
+  pbr::MessageDescriptor pb::IMessage.Descriptor {
+    get { return Descriptor; }
+  }
+
+  [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
+  public SAFE_PUSH_TOKEN_RES() {
+    OnConstruction();
+  }
+
+  partial void OnConstruction();
+
+  [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
+  public SAFE_PUSH_TOKEN_RES(SAFE_PUSH_TOKEN_RES other) : this() {
+    _hasBits0 = other._hasBits0;
+    id_ = other.id_;
+    varResult_ = other.varResult_;
+    _unknownFields = pb::UnknownFieldSet.Clone(other._unknownFields);
+  }
+
+  [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
+  public SAFE_PUSH_TOKEN_RES Clone() {
+    return new SAFE_PUSH_TOKEN_RES(this);
+  }
+
+  /// <summary>Field number for the "id" field.</summary>
+  public const int IdFieldNumber = 1;
+  private readonly static global::SAFE_PROTOCOL IdDefaultValue = global::SAFE_PROTOCOL.IdPktSafePushTokenRes;
+
+  private global::SAFE_PROTOCOL id_;
+  [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
+  public global::SAFE_PROTOCOL Id {
+    get { if ((_hasBits0 & 1) != 0) { return id_; } else { return IdDefaultValue; } }
+    set {
+      _hasBits0 |= 1;
+      id_ = value;
+    }
+  }
+  /// <summary>Gets whether the "id" field is set</summary>
+  [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
+  public bool HasId {
+    get { return (_hasBits0 & 1) != 0; }
+  }
+  /// <summary>Clears the value of the "id" field</summary>
+  [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
+  public void ClearId() {
+    _hasBits0 &= ~1;
+  }
+
+  /// <summary>Field number for the "var_result" field.</summary>
+  public const int VarResultFieldNumber = 2;
+  private readonly static global::SAFE_RESULT VarResultDefaultValue = global::SAFE_RESULT.SafeOk;
+
+  private global::SAFE_RESULT varResult_;
+  [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
+  public global::SAFE_RESULT VarResult {
+    get { if ((_hasBits0 & 2) != 0) { return varResult_; } else { return VarResultDefaultValue; } }
+    set {
+      _hasBits0 |= 2;
+      varResult_ = value;
+    }
+  }
+  /// <summary>Gets whether the "var_result" field is set</summary>
+  [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
+  public bool HasVarResult {
+    get { return (_hasBits0 & 2) != 0; }
+  }
+  /// <summary>Clears the value of the "var_result" field</summary>
+  [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
+  public void ClearVarResult() {
+    _hasBits0 &= ~2;
+  }
+
+  [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
+  public override bool Equals(object other) {
+    return Equals(other as SAFE_PUSH_TOKEN_RES);
+  }
+
+  [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
+  public bool Equals(SAFE_PUSH_TOKEN_RES other) {
+    if (ReferenceEquals(other, null)) {
+      return false;
+    }
+    if (ReferenceEquals(other, this)) {
+      return true;
+    }
+    if (Id != other.Id) return false;
+    if (VarResult != other.VarResult) return false;
+    return Equals(_unknownFields, other._unknownFields);
+  }
+
+  [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
+  public override int GetHashCode() {
+    int hash = 1;
+    if (HasId) hash ^= Id.GetHashCode();
+    if (HasVarResult) hash ^= VarResult.GetHashCode();
+    if (_unknownFields != null) {
+      hash ^= _unknownFields.GetHashCode();
+    }
+    return hash;
+  }
+
+  [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
+  public override string ToString() {
+    return pb::JsonFormatter.ToDiagnosticString(this);
+  }
+
+  [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
+  public void WriteTo(pb::CodedOutputStream output) {
+    if (HasId) {
+      output.WriteRawTag(8);
+      output.WriteEnum((int) Id);
+    }
+    if (HasVarResult) {
+      output.WriteRawTag(16);
+      output.WriteEnum((int) VarResult);
+    }
+    if (_unknownFields != null) {
+      _unknownFields.WriteTo(output);
+    }
+  }
+
+  [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
+  public int CalculateSize() {
+    int size = 0;
+    if (HasId) {
+      size += 1 + pb::CodedOutputStream.ComputeEnumSize((int) Id);
+    }
+    if (HasVarResult) {
+      size += 1 + pb::CodedOutputStream.ComputeEnumSize((int) VarResult);
+    }
+    if (_unknownFields != null) {
+      size += _unknownFields.CalculateSize();
+    }
+    return size;
+  }
+
+  [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
+  public void MergeFrom(SAFE_PUSH_TOKEN_RES other) {
+    if (other == null) {
+      return;
+    }
+    if (other.HasId) {
+      Id = other.Id;
+    }
+    if (other.HasVarResult) {
+      VarResult = other.VarResult;
+    }
+    _unknownFields = pb::UnknownFieldSet.MergeFrom(_unknownFields, other._unknownFields);
+  }
+
+  [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
+  public void MergeFrom(pb::CodedInputStream input) {
+    uint tag;
+    while ((tag = input.ReadTag()) != 0) {
+      switch(tag) {
+        default:
+          _unknownFields = pb::UnknownFieldSet.MergeFieldFrom(_unknownFields, input);
+          break;
+        case 8: {
+          Id = (global::SAFE_PROTOCOL) input.ReadEnum();
+          break;
+        }
+        case 16: {
+          VarResult = (global::SAFE_RESULT) input.ReadEnum();
+          break;
+        }
+      }
+    }
+  }
+
+}
+
+/// <summary>
+/// HUB → 접속 중인 클라이언트. 같은 내용을 FCM 으로도 보낸다.
+/// </summary>
+public sealed partial class SAFE_ALERT_NTY : pb::IMessage<SAFE_ALERT_NTY> {
+  private static readonly pb::MessageParser<SAFE_ALERT_NTY> _parser = new pb::MessageParser<SAFE_ALERT_NTY>(() => new SAFE_ALERT_NTY());
+  private pb::UnknownFieldSet _unknownFields;
+  private int _hasBits0;
+  [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
+  public static pb::MessageParser<SAFE_ALERT_NTY> Parser { get { return _parser; } }
+
+  [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
+  public static pbr::MessageDescriptor Descriptor {
+    get { return global::SAFEReflection.Descriptor.MessageTypes[30]; }
+  }
+
+  [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
+  pbr::MessageDescriptor pb::IMessage.Descriptor {
+    get { return Descriptor; }
+  }
+
+  [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
+  public SAFE_ALERT_NTY() {
+    OnConstruction();
+  }
+
+  partial void OnConstruction();
+
+  [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
+  public SAFE_ALERT_NTY(SAFE_ALERT_NTY other) : this() {
+    _hasBits0 = other._hasBits0;
+    id_ = other.id_;
+    varKind_ = other.varKind_;
+    varTitle_ = other.varTitle_;
+    varBody_ = other.varBody_;
+    varTag_ = other.varTag_;
+    _unknownFields = pb::UnknownFieldSet.Clone(other._unknownFields);
+  }
+
+  [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
+  public SAFE_ALERT_NTY Clone() {
+    return new SAFE_ALERT_NTY(this);
+  }
+
+  /// <summary>Field number for the "id" field.</summary>
+  public const int IdFieldNumber = 1;
+  private readonly static global::SAFE_PROTOCOL IdDefaultValue = global::SAFE_PROTOCOL.IdPktSafeAlertNty;
+
+  private global::SAFE_PROTOCOL id_;
+  [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
+  public global::SAFE_PROTOCOL Id {
+    get { if ((_hasBits0 & 1) != 0) { return id_; } else { return IdDefaultValue; } }
+    set {
+      _hasBits0 |= 1;
+      id_ = value;
+    }
+  }
+  /// <summary>Gets whether the "id" field is set</summary>
+  [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
+  public bool HasId {
+    get { return (_hasBits0 & 1) != 0; }
+  }
+  /// <summary>Clears the value of the "id" field</summary>
+  [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
+  public void ClearId() {
+    _hasBits0 &= ~1;
+  }
+
+  /// <summary>Field number for the "var_kind" field.</summary>
+  public const int VarKindFieldNumber = 2;
+  private readonly static global::SAFE_ALERT_KIND VarKindDefaultValue = global::SAFE_ALERT_KIND.SafeAlertInfo;
+
+  private global::SAFE_ALERT_KIND varKind_;
+  [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
+  public global::SAFE_ALERT_KIND VarKind {
+    get { if ((_hasBits0 & 2) != 0) { return varKind_; } else { return VarKindDefaultValue; } }
+    set {
+      _hasBits0 |= 2;
+      varKind_ = value;
+    }
+  }
+  /// <summary>Gets whether the "var_kind" field is set</summary>
+  [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
+  public bool HasVarKind {
+    get { return (_hasBits0 & 2) != 0; }
+  }
+  /// <summary>Clears the value of the "var_kind" field</summary>
+  [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
+  public void ClearVarKind() {
+    _hasBits0 &= ~2;
+  }
+
+  /// <summary>Field number for the "var_title" field.</summary>
+  public const int VarTitleFieldNumber = 3;
+  private readonly static string VarTitleDefaultValue = "";
+
+  private string varTitle_;
+  [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
+  public string VarTitle {
+    get { return varTitle_ ?? VarTitleDefaultValue; }
+    set {
+      varTitle_ = pb::ProtoPreconditions.CheckNotNull(value, "value");
+    }
+  }
+  /// <summary>Gets whether the "var_title" field is set</summary>
+  [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
+  public bool HasVarTitle {
+    get { return varTitle_ != null; }
+  }
+  /// <summary>Clears the value of the "var_title" field</summary>
+  [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
+  public void ClearVarTitle() {
+    varTitle_ = null;
+  }
+
+  /// <summary>Field number for the "var_body" field.</summary>
+  public const int VarBodyFieldNumber = 4;
+  private readonly static string VarBodyDefaultValue = "";
+
+  private string varBody_;
+  [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
+  public string VarBody {
+    get { return varBody_ ?? VarBodyDefaultValue; }
+    set {
+      varBody_ = pb::ProtoPreconditions.CheckNotNull(value, "value");
+    }
+  }
+  /// <summary>Gets whether the "var_body" field is set</summary>
+  [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
+  public bool HasVarBody {
+    get { return varBody_ != null; }
+  }
+  /// <summary>Clears the value of the "var_body" field</summary>
+  [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
+  public void ClearVarBody() {
+    varBody_ = null;
+  }
+
+  /// <summary>Field number for the "var_tag" field.</summary>
+  public const int VarTagFieldNumber = 5;
+  private readonly static string VarTagDefaultValue = "";
+
+  private string varTag_;
+  /// <summary>
+  /// 태그가 같은 알림은 새것으로 바뀐다
+  /// </summary>
+  [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
+  public string VarTag {
+    get { return varTag_ ?? VarTagDefaultValue; }
+    set {
+      varTag_ = pb::ProtoPreconditions.CheckNotNull(value, "value");
+    }
+  }
+  /// <summary>Gets whether the "var_tag" field is set</summary>
+  [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
+  public bool HasVarTag {
+    get { return varTag_ != null; }
+  }
+  /// <summary>Clears the value of the "var_tag" field</summary>
+  [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
+  public void ClearVarTag() {
+    varTag_ = null;
+  }
+
+  [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
+  public override bool Equals(object other) {
+    return Equals(other as SAFE_ALERT_NTY);
+  }
+
+  [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
+  public bool Equals(SAFE_ALERT_NTY other) {
+    if (ReferenceEquals(other, null)) {
+      return false;
+    }
+    if (ReferenceEquals(other, this)) {
+      return true;
+    }
+    if (Id != other.Id) return false;
+    if (VarKind != other.VarKind) return false;
+    if (VarTitle != other.VarTitle) return false;
+    if (VarBody != other.VarBody) return false;
+    if (VarTag != other.VarTag) return false;
+    return Equals(_unknownFields, other._unknownFields);
+  }
+
+  [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
+  public override int GetHashCode() {
+    int hash = 1;
+    if (HasId) hash ^= Id.GetHashCode();
+    if (HasVarKind) hash ^= VarKind.GetHashCode();
+    if (HasVarTitle) hash ^= VarTitle.GetHashCode();
+    if (HasVarBody) hash ^= VarBody.GetHashCode();
+    if (HasVarTag) hash ^= VarTag.GetHashCode();
+    if (_unknownFields != null) {
+      hash ^= _unknownFields.GetHashCode();
+    }
+    return hash;
+  }
+
+  [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
+  public override string ToString() {
+    return pb::JsonFormatter.ToDiagnosticString(this);
+  }
+
+  [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
+  public void WriteTo(pb::CodedOutputStream output) {
+    if (HasId) {
+      output.WriteRawTag(8);
+      output.WriteEnum((int) Id);
+    }
+    if (HasVarKind) {
+      output.WriteRawTag(16);
+      output.WriteEnum((int) VarKind);
+    }
+    if (HasVarTitle) {
+      output.WriteRawTag(26);
+      output.WriteString(VarTitle);
+    }
+    if (HasVarBody) {
+      output.WriteRawTag(34);
+      output.WriteString(VarBody);
+    }
+    if (HasVarTag) {
+      output.WriteRawTag(42);
+      output.WriteString(VarTag);
+    }
+    if (_unknownFields != null) {
+      _unknownFields.WriteTo(output);
+    }
+  }
+
+  [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
+  public int CalculateSize() {
+    int size = 0;
+    if (HasId) {
+      size += 1 + pb::CodedOutputStream.ComputeEnumSize((int) Id);
+    }
+    if (HasVarKind) {
+      size += 1 + pb::CodedOutputStream.ComputeEnumSize((int) VarKind);
+    }
+    if (HasVarTitle) {
+      size += 1 + pb::CodedOutputStream.ComputeStringSize(VarTitle);
+    }
+    if (HasVarBody) {
+      size += 1 + pb::CodedOutputStream.ComputeStringSize(VarBody);
+    }
+    if (HasVarTag) {
+      size += 1 + pb::CodedOutputStream.ComputeStringSize(VarTag);
+    }
+    if (_unknownFields != null) {
+      size += _unknownFields.CalculateSize();
+    }
+    return size;
+  }
+
+  [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
+  public void MergeFrom(SAFE_ALERT_NTY other) {
+    if (other == null) {
+      return;
+    }
+    if (other.HasId) {
+      Id = other.Id;
+    }
+    if (other.HasVarKind) {
+      VarKind = other.VarKind;
+    }
+    if (other.HasVarTitle) {
+      VarTitle = other.VarTitle;
+    }
+    if (other.HasVarBody) {
+      VarBody = other.VarBody;
+    }
+    if (other.HasVarTag) {
+      VarTag = other.VarTag;
+    }
+    _unknownFields = pb::UnknownFieldSet.MergeFrom(_unknownFields, other._unknownFields);
+  }
+
+  [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
+  public void MergeFrom(pb::CodedInputStream input) {
+    uint tag;
+    while ((tag = input.ReadTag()) != 0) {
+      switch(tag) {
+        default:
+          _unknownFields = pb::UnknownFieldSet.MergeFieldFrom(_unknownFields, input);
+          break;
+        case 8: {
+          Id = (global::SAFE_PROTOCOL) input.ReadEnum();
+          break;
+        }
+        case 16: {
+          VarKind = (global::SAFE_ALERT_KIND) input.ReadEnum();
+          break;
+        }
+        case 26: {
+          VarTitle = input.ReadString();
+          break;
+        }
+        case 34: {
+          VarBody = input.ReadString();
+          break;
+        }
+        case 42: {
+          VarTag = input.ReadString();
           break;
         }
       }

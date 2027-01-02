@@ -54,7 +54,7 @@ public sealed class SharingCard : ContentView
     private static async Task StartAsync()
     {
         // 권한을 묻기 전에 무엇을 왜 보내는지 먼저 알린다. (Play 정책의 사전 고지)
-        if (!await Ui.ConfirmAsync("위치 공유", "자녀 안심은 이 폰의 위치를 약 2분마다 수집해 우리 가족의 보호자에게 보여 줍니다. 앱을 닫거나 사용하지 않을 때도 수집합니다.\n\n공유하는 동안 알림이 계속 보이고, 언제든 멈출 수 있습니다.", "동의하고 켜기"))
+        if (!await Ui.ConfirmAsync("위치 공유", "자녀 안심은 이 폰의 위치를 약 2분마다 수집해 우리 가족의 보호자에게 보여 줍니다. 앱을 닫거나 사용하지 않을 때도 수집합니다. 보호자가 정한 안심 구역에 들어가거나 나가면 보호자에게 알림이 갑니다.\n\n공유하는 동안 알림이 계속 보이고, 언제든 멈출 수 있습니다.", "동의하고 켜기"))
             return;
 
         if (await Permissions.RequestAsync<Permissions.LocationWhenInUse>() != PermissionStatus.Granted || !LocationService.HasPermission(Context))

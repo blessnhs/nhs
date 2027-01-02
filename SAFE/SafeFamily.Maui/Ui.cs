@@ -22,6 +22,8 @@ public static class Ui
 
     public static Button DangerButton(string text, Func<Task> action) => MakeButton(text, Colors.Transparent, Danger, action);
 
+    public static Button AlarmButton(string text, Func<Task> action) => MakeButton(text, Danger, Colors.White, action);
+
     public static Border Card(View content) => new()
     {
         Content = content,
@@ -82,5 +84,12 @@ public static class Ui
     public static Task<bool> ConfirmAsync(string title, string message, string accept) =>
         CurrentPage?.DisplayAlertAsync(title, message, accept, "취소") ?? Task.FromResult(false);
 
-    private static Page? CurrentPage => Application.Current?.Windows.FirstOrDefault()?.Page;
+    private static Page? CurrentPage
+    {
+        get
+        {
+            var page = Application.Current?.Windows.FirstOrDefault()?.Page;
+            return page?.Navigation.ModalStack.LastOrDefault() ?? page;
+        }
+    }
 }

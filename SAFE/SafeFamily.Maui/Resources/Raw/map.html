@@ -11,6 +11,7 @@ html, body, #map { height: 100%; margin: 0; }
 .pin i { border: 7px solid transparent; border-top-color: #2F6FED; border-bottom: 0; }
 .pin.off span { background: #5C6878; }
 .pin.off i { border-top-color: #5C6878; }
+.zone { transform: translate(-50%, 2px); position: absolute; color: #1E8E5A; font: bold 13px sans-serif; white-space: nowrap; text-shadow: 0 0 3px #fff, 0 0 3px #fff, 0 0 3px #fff; }
 </style>
 </head>
 <body>
@@ -25,6 +26,9 @@ var map = L.map("map", { zoomControl: false }).setView([36.5, 127.8], 6);
 L.tileLayer(TILE_URL, { maxZoom: 19, attribution: TILE_CREDIT }).addTo(map);
 var shown = {};   // 계정 번호 → { pin, circle }
 var fitted = false;
+var zoneLayer = L.layerGroup().addTo(map);
+var zoneStyle = { weight: 2, color: "#1E8E5A", fillOpacity: 0.12, interactive: false };
+var pick = null;  // 고르는 중인 안심 구역의 원
 
 function decode(base64) {
     var bytes = Uint8Array.from(atob(base64), function (c) { return c.charCodeAt(0); });
@@ -61,6 +65,45 @@ function showChildren(base64) {
         fitted = true;
         map.fitBounds(L.latLngBounds(children.map(function (c) { return [c.lat, c.lng]; })), { padding: [60, 60], maxZoom: 16, animate: false });
     }
+}
+
+// 앱이 부른다. [{ name, lat, lng, radius }]
+function showZones(base64) {
+    zoneLayer.clearLayers();
+    decode(base64).forEach(function (z) {
+        var label = document.createElement("div");
+        label.className = "zone";
+        label.textContent = z.name;
+        L.circle([z.lat, z.lng], Object.assign({ radius: z.radius }, zoneStyle)).addTo(zoneLayer);
+        // 이름은 자녀 핀에 가려지지 않게 원의 아래쪽 밖에 쓴다.
+        L.marker([z.lat - z.radius / 111320, z.lng], { icon: L.divIcon({ html: label, className: "", iconSize: [0, 0] }), interactive: false, zIndexOffset: -1000 }).addTo(zoneLayer);
+    });
+}
+
+// 안심 구역 고르기: 원은 늘 지도 한가운데에 있고, 지도를 움직여 자리를 맞춘다.
+function startPicking() {
+    pick = L.circle(map.getCenter(), Object.assign({ radius: 200 }, zoneStyle)).addTo(map);
+    var center = L.circleMarker(map.getCenter(), { radius: 5, color: "#fff", weight: 2, fillColor: "#1E8E5A", fillOpacity: 1, interactive: false }).addTo(map);
+    map.on("move", function () {
+        pick.setLatLng(map.getCenter());
+        center.setLatLng(map.getCenter());
+    });
+}
+
+function movePick(lat, lng) {
+    map.setView([lat, lng], 16, { animate: false });
+}
+
+function setPickRadius(meters) {
+    pick.setRadius(meters);
+    // 원이 화면을 벗어나면 다 보이도록 축소한다.
+    if (map.getZoom() >= 13 && !map.getBounds().contains(pick.getBounds()))
+        map.setView(map.getCenter(), map.getBoundsZoom(pick.getBounds()), { animate: false });
+}
+
+function getPick() {
+    var at = map.getCenter();
+    return at.lat + " " + at.lng + " " + map.getZoom();
 }
 
 function focusChild(id) {

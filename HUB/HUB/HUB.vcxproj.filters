@@ -173,6 +173,9 @@
     <ClInclude Include="Server\PacketRegistry.h">
       <Filter>Server</Filter>
     </ClInclude>
+    <ClInclude Include="Server\SafeZones.h">
+      <Filter>Server</Filter>
+    </ClInclude>
     <ClInclude Include="Server\HubProcess.h">
       <Filter>Server</Filter>
     </ClInclude>

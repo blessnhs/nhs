@@ -26,12 +26,17 @@ public sealed class FamilyService
                 _ = TryRefreshAsync();
             else if (id == (int)SAFE_PROTOCOL.IdPktSafeLocationNty)
                 ShowLocation(SAFE_LOCATION_NTY.Parser.ParseFrom(body));
+            else if (id == (int)SAFE_PROTOCOL.IdPktSafeAlertNty)
+                AlertReceived?.Invoke(SAFE_ALERT_NTY.Parser.ParseFrom(body));
         };
     }
 
     /// <summary>마지막으로 받은 가족. 아직 받지 못했으면 null</summary>
     public SAFE_FAMILY_RES? Current { get; private set; }
     public event Action? Changed;
+
+    /// <summary>안심 구역, SOS 등 사용자에게 바로 알릴 일</summary>
+    public event Action<SAFE_ALERT_NTY>? AlertReceived;
 
     public void Clear()
     {
@@ -51,6 +56,13 @@ public sealed class FamilyService
             Current = res;
         }
         Changed?.Invoke();
+    }
+
+    /// <summary>접속되어 있으면 새로 받는다. 끊긴 줄 모르던 연결도 이때 드러나 다시 접속한다.</summary>
+    public void RefreshSoon()
+    {
+        if (_hub.State == HubState.Ready)
+            _ = TryRefreshAsync();
     }
 
     // 화면이 들고 있는 객체는 고치지 않고 새로 만들어 바꾼다.
@@ -106,6 +118,46 @@ public sealed class FamilyService
         return res.VarResult;
     }
 
+    public async Task<SAFE_RESULT> AddZoneAsync(SAFE_ZONE zone)
+    {
+        var res = await _hub.RequestAsync((int)SAFE_PROTOCOL.IdPktSafeZoneAddReq, new SAFE_ZONE_ADD_REQ { VarZone = zone },
+            (int)SAFE_PROTOCOL.IdPktSafeZoneAddRes, SAFE_ZONE_ADD_RES.Parser);
+        await TryRefreshAsync();
+        return res.VarResult;
+    }
+
+    public async Task<SAFE_RESULT> DeleteZoneAsync(string zoneId)
+    {
+        var res = await _hub.RequestAsync((int)SAFE_PROTOCOL.IdPktSafeZoneDeleteReq, new SAFE_ZONE_DELETE_REQ { VarZoneId = zoneId },
+            (int)SAFE_PROTOCOL.IdPktSafeZoneDeleteRes, SAFE_ZONE_DELETE_RES.Parser);
+        await TryRefreshAsync();
+        return res.VarResult;
+    }
+
+    public async Task<SAFE_RESULT> SendSosAsync()
+    {
+        var res = await _hub.RequestAsync((int)SAFE_PROTOCOL.IdPktSafeSosReq, new SAFE_SOS_REQ(),
+            (int)SAFE_PROTOCOL.IdPktSafeSosRes, SAFE_SOS_RES.Parser);
+        await TryRefreshAsync();
+        return res.VarResult;
+    }
+
+    /// <param name="childIndex">SOS 를 확인할 자녀의 계정 번호. null 이면 내 SOS 를 취소한다.</param>
+    public async Task<SAFE_RESULT> CloseSosAsync(long? childIndex)
+    {
+        var req = new SAFE_SOS_CLOSE_REQ();
+        if (childIndex is { } index)
+            req.VarIndex = index;
+        var res = await _hub.RequestAsync((int)SAFE_PROTOCOL.IdPktSafeSosCloseReq, req,
+            (int)SAFE_PROTOCOL.IdPktSafeSosCloseRes, SAFE_SOS_CLOSE_RES.Parser);
+        await TryRefreshAsync();
+        return res.VarResult;
+    }
+
+    public Task RegisterPushTokenAsync(string token) =>
+        _hub.RequestAsync((int)SAFE_PROTOCOL.IdPktSafePushTokenReq, new SAFE_PUSH_TOKEN_REQ { VarToken = token },
+            (int)SAFE_PROTOCOL.IdPktSafePushTokenRes, SAFE_PUSH_TOKEN_RES.Parser);
+
     public static string Describe(SAFE_RESULT result) => result switch
     {
         SAFE_RESULT.SafeOk => "",
@@ -114,6 +166,7 @@ public sealed class FamilyService
         SAFE_RESULT.SafeAlreadyInFamily => "이미 가족에 참여하고 있습니다.",
         SAFE_RESULT.SafeFamilyFull => "가족 인원이 가득 찼습니다. (최대 10명)",
         SAFE_RESULT.SafeTooManyTries => "코드를 여러 번 틀렸습니다. 10분 뒤에 다시 시도해 주세요.",
+        SAFE_RESULT.SafeZoneFull => "안심 구역은 10개까지 만들 수 있습니다.",
         SAFE_RESULT.SafeConsentRequired => "위치 공유에 동의해야 참여할 수 있습니다.",
         _ => "서버 오류가 발생했습니다. 잠시 뒤 다시 시도해 주세요.",
     };

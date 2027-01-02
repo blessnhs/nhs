@@ -266,6 +266,7 @@
     <ClInclude Include="Server\GooglePlayBilling.h" />
     <ClInclude Include="Server\HubProcess.h" />
     <ClInclude Include="Server\PacketRegistry.h" />
+    <ClInclude Include="Server\SafeZones.h" />
     <ClInclude Include="Server\IUdpProcess.h" />
     <ClInclude Include="stdafx.h" />
     <ClInclude Include="Timer\ContentsTimer.h" />

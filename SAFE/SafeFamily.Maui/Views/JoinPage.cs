@@ -75,7 +75,7 @@ public sealed class JoinPage : ContentPage
 
         if (child)
         {
-            card.Add(Ui.Body("참여한 뒤 위치 공유를 켜면 이 폰의 위치가 가족의 모든 보호자에게 보입니다. 앱을 닫아도 계속 공유되며, 앱에서 언제든 멈출 수 있습니다. 가족에서 나가면 저장된 위치도 지워집니다. 아는 사람이 맞는지 꼭 확인하세요."));
+            card.Add(Ui.Body("참여한 뒤 위치 공유를 켜면 이 폰의 위치가 가족의 모든 보호자에게 보입니다. 앱을 닫아도 계속 공유되며, 앱에서 언제든 멈출 수 있습니다. 보호자가 정한 안심 구역(집, 학교 등)에 들어가거나 나가면 보호자에게 알림이 갑니다. 가족에서 나가면 저장된 위치도 지워집니다. 아는 사람이 맞는지 꼭 확인하세요."));
             var label = new Label { Text = "보호자에게 내 위치를 공유하는 데 동의합니다.", FontSize = 16, TextColor = Ui.Text, VerticalOptions = LayoutOptions.Center };
             label.GestureRecognizers.Add(new TapGestureRecognizer { Command = new Command(() => consent.IsChecked = !consent.IsChecked) });
             var row = new Grid { ColumnDefinitions = { new ColumnDefinition(GridLength.Auto), new ColumnDefinition(GridLength.Star) } };

@@ -48,13 +48,16 @@ struct TableStruct_SAFE_2eproto {
     PROTOBUF_SECTION_VARIABLE(protodesc_cold);
   static const ::PROTOBUF_NAMESPACE_ID::internal::AuxillaryParseTableField aux[]
     PROTOBUF_SECTION_VARIABLE(protodesc_cold);
-  static const ::PROTOBUF_NAMESPACE_ID::internal::ParseTable schema[18]
+  static const ::PROTOBUF_NAMESPACE_ID::internal::ParseTable schema[31]
     PROTOBUF_SECTION_VARIABLE(protodesc_cold);
   static const ::PROTOBUF_NAMESPACE_ID::internal::FieldMetadata field_metadata[];
   static const ::PROTOBUF_NAMESPACE_ID::internal::SerializationTable serialization_table[];
   static const ::PROTOBUF_NAMESPACE_ID::uint32 offsets[];
 };
 extern const ::PROTOBUF_NAMESPACE_ID::internal::DescriptorTable descriptor_table_SAFE_2eproto;
+class SAFE_ALERT_NTY;
+class SAFE_ALERT_NTYDefaultTypeInternal;
+extern SAFE_ALERT_NTYDefaultTypeInternal _SAFE_ALERT_NTY_default_instance_;
 class SAFE_FAMILY_CREATE_REQ;
 class SAFE_FAMILY_CREATE_REQDefaultTypeInternal;
 extern SAFE_FAMILY_CREATE_REQDefaultTypeInternal _SAFE_FAMILY_CREATE_REQ_default_instance_;
@@ -109,7 +112,44 @@ extern SAFE_LOCATION_REPORT_RESDefaultTypeInternal _SAFE_LOCATION_REPORT_RES_def
 class SAFE_MEMBER;
 class SAFE_MEMBERDefaultTypeInternal;
 extern SAFE_MEMBERDefaultTypeInternal _SAFE_MEMBER_default_instance_;
+class SAFE_PUSH_TOKEN_REQ;
+class SAFE_PUSH_TOKEN_REQDefaultTypeInternal;
+extern SAFE_PUSH_TOKEN_REQDefaultTypeInternal _SAFE_PUSH_TOKEN_REQ_default_instance_;
+class SAFE_PUSH_TOKEN_RES;
+class SAFE_PUSH_TOKEN_RESDefaultTypeInternal;
+extern SAFE_PUSH_TOKEN_RESDefaultTypeInternal _SAFE_PUSH_TOKEN_RES_default_instance_;
+class SAFE_SOS;
+class SAFE_SOSDefaultTypeInternal;
+extern SAFE_SOSDefaultTypeInternal _SAFE_SOS_default_instance_;
+class SAFE_SOS_CLOSE_REQ;
+class SAFE_SOS_CLOSE_REQDefaultTypeInternal;
+extern SAFE_SOS_CLOSE_REQDefaultTypeInternal _SAFE_SOS_CLOSE_REQ_default_instance_;
+class SAFE_SOS_CLOSE_RES;
+class SAFE_SOS_CLOSE_RESDefaultTypeInternal;
+extern SAFE_SOS_CLOSE_RESDefaultTypeInternal _SAFE_SOS_CLOSE_RES_default_instance_;
+class SAFE_SOS_REQ;
+class SAFE_SOS_REQDefaultTypeInternal;
+extern SAFE_SOS_REQDefaultTypeInternal _SAFE_SOS_REQ_default_instance_;
+class SAFE_SOS_RES;
+class SAFE_SOS_RESDefaultTypeInternal;
+extern SAFE_SOS_RESDefaultTypeInternal _SAFE_SOS_RES_default_instance_;
+class SAFE_ZONE;
+class SAFE_ZONEDefaultTypeInternal;
+extern SAFE_ZONEDefaultTypeInternal _SAFE_ZONE_default_instance_;
+class SAFE_ZONE_ADD_REQ;
+class SAFE_ZONE_ADD_REQDefaultTypeInternal;
+extern SAFE_ZONE_ADD_REQDefaultTypeInternal _SAFE_ZONE_ADD_REQ_default_instance_;
+class SAFE_ZONE_ADD_RES;
+class SAFE_ZONE_ADD_RESDefaultTypeInternal;
+extern SAFE_ZONE_ADD_RESDefaultTypeInternal _SAFE_ZONE_ADD_RES_default_instance_;
+class SAFE_ZONE_DELETE_REQ;
+class SAFE_ZONE_DELETE_REQDefaultTypeInternal;
+extern SAFE_ZONE_DELETE_REQDefaultTypeInternal _SAFE_ZONE_DELETE_REQ_default_instance_;
+class SAFE_ZONE_DELETE_RES;
+class SAFE_ZONE_DELETE_RESDefaultTypeInternal;
+extern SAFE_ZONE_DELETE_RESDefaultTypeInternal _SAFE_ZONE_DELETE_RES_default_instance_;
 PROTOBUF_NAMESPACE_OPEN
+template<> ::SAFE_ALERT_NTY* Arena::CreateMaybeMessage<::SAFE_ALERT_NTY>(Arena*);
 template<> ::SAFE_FAMILY_CREATE_REQ* Arena::CreateMaybeMessage<::SAFE_FAMILY_CREATE_REQ>(Arena*);
 template<> ::SAFE_FAMILY_CREATE_RES* Arena::CreateMaybeMessage<::SAFE_FAMILY_CREATE_RES>(Arena*);
 template<> ::SAFE_FAMILY_NTY* Arena::CreateMaybeMessage<::SAFE_FAMILY_NTY>(Arena*);
@@ -128,6 +168,18 @@ template<> ::SAFE_LOCATION_NTY* Arena::CreateMaybeMessage<::SAFE_LOCATION_NTY>(A
 template<> ::SAFE_LOCATION_REPORT_REQ* Arena::CreateMaybeMessage<::SAFE_LOCATION_REPORT_REQ>(Arena*);
 template<> ::SAFE_LOCATION_REPORT_RES* Arena::CreateMaybeMessage<::SAFE_LOCATION_REPORT_RES>(Arena*);
 template<> ::SAFE_MEMBER* Arena::CreateMaybeMessage<::SAFE_MEMBER>(Arena*);
+template<> ::SAFE_PUSH_TOKEN_REQ* Arena::CreateMaybeMessage<::SAFE_PUSH_TOKEN_REQ>(Arena*);
+template<> ::SAFE_PUSH_TOKEN_RES* Arena::CreateMaybeMessage<::SAFE_PUSH_TOKEN_RES>(Arena*);
+template<> ::SAFE_SOS* Arena::CreateMaybeMessage<::SAFE_SOS>(Arena*);
+template<> ::SAFE_SOS_CLOSE_REQ* Arena::CreateMaybeMessage<::SAFE_SOS_CLOSE_REQ>(Arena*);
+template<> ::SAFE_SOS_CLOSE_RES* Arena::CreateMaybeMessage<::SAFE_SOS_CLOSE_RES>(Arena*);
+template<> ::SAFE_SOS_REQ* Arena::CreateMaybeMessage<::SAFE_SOS_REQ>(Arena*);
+template<> ::SAFE_SOS_RES* Arena::CreateMaybeMessage<::SAFE_SOS_RES>(Arena*);
+template<> ::SAFE_ZONE* Arena::CreateMaybeMessage<::SAFE_ZONE>(Arena*);
+template<> ::SAFE_ZONE_ADD_REQ* Arena::CreateMaybeMessage<::SAFE_ZONE_ADD_REQ>(Arena*);
+template<> ::SAFE_ZONE_ADD_RES* Arena::CreateMaybeMessage<::SAFE_ZONE_ADD_RES>(Arena*);
+template<> ::SAFE_ZONE_DELETE_REQ* Arena::CreateMaybeMessage<::SAFE_ZONE_DELETE_REQ>(Arena*);
+template<> ::SAFE_ZONE_DELETE_RES* Arena::CreateMaybeMessage<::SAFE_ZONE_DELETE_RES>(Arena*);
 PROTOBUF_NAMESPACE_CLOSE
 
 enum SAFE_PROTOCOL : int {
@@ -146,11 +198,22 @@ enum SAFE_PROTOCOL : int {
   ID_PKT_SAFE_FAMILY_NTY = 1112,
   ID_PKT_SAFE_LOCATION_REPORT_REQ = 1113,
   ID_PKT_SAFE_LOCATION_REPORT_RES = 1114,
-  ID_PKT_SAFE_LOCATION_NTY = 1115
+  ID_PKT_SAFE_LOCATION_NTY = 1115,
+  ID_PKT_SAFE_ZONE_ADD_REQ = 1116,
+  ID_PKT_SAFE_ZONE_ADD_RES = 1117,
+  ID_PKT_SAFE_ZONE_DELETE_REQ = 1118,
+  ID_PKT_SAFE_ZONE_DELETE_RES = 1119,
+  ID_PKT_SAFE_SOS_REQ = 1120,
+  ID_PKT_SAFE_SOS_RES = 1121,
+  ID_PKT_SAFE_SOS_CLOSE_REQ = 1122,
+  ID_PKT_SAFE_SOS_CLOSE_RES = 1123,
+  ID_PKT_SAFE_PUSH_TOKEN_REQ = 1124,
+  ID_PKT_SAFE_PUSH_TOKEN_RES = 1125,
+  ID_PKT_SAFE_ALERT_NTY = 1126
 };
 bool SAFE_PROTOCOL_IsValid(int value);
 constexpr SAFE_PROTOCOL SAFE_PROTOCOL_MIN = ID_PKT_SAFE_FAMILY_REQ;
-constexpr SAFE_PROTOCOL SAFE_PROTOCOL_MAX = ID_PKT_SAFE_LOCATION_NTY;
+constexpr SAFE_PROTOCOL SAFE_PROTOCOL_MAX = ID_PKT_SAFE_ALERT_NTY;
 constexpr int SAFE_PROTOCOL_ARRAYSIZE = SAFE_PROTOCOL_MAX + 1;
 
 const ::PROTOBUF_NAMESPACE_ID::EnumDescriptor* SAFE_PROTOCOL_descriptor();
@@ -199,11 +262,12 @@ enum SAFE_RESULT : int {
   SafeAlreadyInFamily = 4,
   SafeFamilyFull = 5,
   SafeTooManyTries = 6,
-  SafeConsentRequired = 7
+  SafeConsentRequired = 7,
+  SafeZoneFull = 8
 };
 bool SAFE_RESULT_IsValid(int value);
 constexpr SAFE_RESULT SAFE_RESULT_MIN = SafeOk;
-constexpr SAFE_RESULT SAFE_RESULT_MAX = SafeConsentRequired;
+constexpr SAFE_RESULT SAFE_RESULT_MAX = SafeZoneFull;
 constexpr int SAFE_RESULT_ARRAYSIZE = SAFE_RESULT_MAX + 1;
 
 const ::PROTOBUF_NAMESPACE_ID::EnumDescriptor* SAFE_RESULT_descriptor();
@@ -219,6 +283,54 @@ inline bool SAFE_RESULT_Parse(
     const std::string& name, SAFE_RESULT* value) {
   return ::PROTOBUF_NAMESPACE_ID::internal::ParseNamedEnum<SAFE_RESULT>(
     SAFE_RESULT_descriptor(), name, value);
+}
+enum SAFE_SOS_STATE : int {
+  SafeSosNone = 0,
+  SafeSosActive = 1,
+  SafeSosSeen = 2,
+  SafeSosCancelled = 3
+};
+bool SAFE_SOS_STATE_IsValid(int value);
+constexpr SAFE_SOS_STATE SAFE_SOS_STATE_MIN = SafeSosNone;
+constexpr SAFE_SOS_STATE SAFE_SOS_STATE_MAX = SafeSosCancelled;
+constexpr int SAFE_SOS_STATE_ARRAYSIZE = SAFE_SOS_STATE_MAX + 1;
+
+const ::PROTOBUF_NAMESPACE_ID::EnumDescriptor* SAFE_SOS_STATE_descriptor();
+template<typename T>
+inline const std::string& SAFE_SOS_STATE_Name(T enum_t_value) {
+  static_assert(::std::is_same<T, SAFE_SOS_STATE>::value ||
+    ::std::is_integral<T>::value,
+    "Incorrect type passed to function SAFE_SOS_STATE_Name.");
+  return ::PROTOBUF_NAMESPACE_ID::internal::NameOfEnum(
+    SAFE_SOS_STATE_descriptor(), enum_t_value);
+}
+inline bool SAFE_SOS_STATE_Parse(
+    const std::string& name, SAFE_SOS_STATE* value) {
+  return ::PROTOBUF_NAMESPACE_ID::internal::ParseNamedEnum<SAFE_SOS_STATE>(
+    SAFE_SOS_STATE_descriptor(), name, value);
+}
+enum SAFE_ALERT_KIND : int {
+  SafeAlertInfo = 0,
+  SafeAlertSos = 1
+};
+bool SAFE_ALERT_KIND_IsValid(int value);
+constexpr SAFE_ALERT_KIND SAFE_ALERT_KIND_MIN = SafeAlertInfo;
+constexpr SAFE_ALERT_KIND SAFE_ALERT_KIND_MAX = SafeAlertSos;
+constexpr int SAFE_ALERT_KIND_ARRAYSIZE = SAFE_ALERT_KIND_MAX + 1;
+
+const ::PROTOBUF_NAMESPACE_ID::EnumDescriptor* SAFE_ALERT_KIND_descriptor();
+template<typename T>
+inline const std::string& SAFE_ALERT_KIND_Name(T enum_t_value) {
+  static_assert(::std::is_same<T, SAFE_ALERT_KIND>::value ||
+    ::std::is_integral<T>::value,
+    "Incorrect type passed to function SAFE_ALERT_KIND_Name.");
+  return ::PROTOBUF_NAMESPACE_ID::internal::NameOfEnum(
+    SAFE_ALERT_KIND_descriptor(), enum_t_value);
+}
+inline bool SAFE_ALERT_KIND_Parse(
+    const std::string& name, SAFE_ALERT_KIND* value) {
+  return ::PROTOBUF_NAMESPACE_ID::internal::ParseNamedEnum<SAFE_ALERT_KIND>(
+    SAFE_ALERT_KIND_descriptor(), name, value);
 }
 enum SAFE_LOCATION_STATE : int {
   SafeLocationNone = 0,
@@ -359,12 +471,37 @@ class SAFE_LOCATION :
   // accessors -------------------------------------------------------
 
   enum : int {
+    kVarZoneNamesFieldNumber = 6,
     kVarLatitudeFieldNumber = 2,
     kVarStateFieldNumber = 1,
     kVarAccuracyFieldNumber = 4,
     kVarLongitudeFieldNumber = 3,
     kVarMeasuredAtFieldNumber = 5,
   };
+  // repeated string var_zone_names = 6;
+  int var_zone_names_size() const;
+  private:
+  int _internal_var_zone_names_size() const;
+  public:
+  void clear_var_zone_names();
+  const std::string& var_zone_names(int index) const;
+  std::string* mutable_var_zone_names(int index);
+  void set_var_zone_names(int index, const std::string& value);
+  void set_var_zone_names(int index, std::string&& value);
+  void set_var_zone_names(int index, const char* value);
+  void set_var_zone_names(int index, const char* value, size_t size);
+  std::string* add_var_zone_names();
+  void add_var_zone_names(const std::string& value);
+  void add_var_zone_names(std::string&& value);
+  void add_var_zone_names(const char* value);
+  void add_var_zone_names(const char* value, size_t size);
+  const ::PROTOBUF_NAMESPACE_ID::RepeatedPtrField<std::string>& var_zone_names() const;
+  ::PROTOBUF_NAMESPACE_ID::RepeatedPtrField<std::string>* mutable_var_zone_names();
+  private:
+  const std::string& _internal_var_zone_names(int index) const;
+  std::string* _internal_add_var_zone_names();
+  public:
+
   // optional double var_latitude = 2;
   bool has_var_latitude() const;
   private:
@@ -437,11 +574,403 @@ class SAFE_LOCATION :
   ::PROTOBUF_NAMESPACE_ID::internal::InternalMetadataWithArena _internal_metadata_;
   ::PROTOBUF_NAMESPACE_ID::internal::HasBits<1> _has_bits_;
   mutable ::PROTOBUF_NAMESPACE_ID::internal::CachedSize _cached_size_;
+  ::PROTOBUF_NAMESPACE_ID::RepeatedPtrField<std::string> var_zone_names_;
   double var_latitude_;
   int var_state_;
   float var_accuracy_;
   double var_longitude_;
   ::PROTOBUF_NAMESPACE_ID::int64 var_measured_at_;
+  friend struct ::TableStruct_SAFE_2eproto;
+};
+// -------------------------------------------------------------------
+
+class SAFE_ZONE :
+    public ::PROTOBUF_NAMESPACE_ID::Message /* @@protoc_insertion_point(class_definition:SAFE_ZONE) */ {
+ public:
+  SAFE_ZONE();
+  virtual ~SAFE_ZONE();
+
+  SAFE_ZONE(const SAFE_ZONE& from);
+  SAFE_ZONE(SAFE_ZONE&& from) noexcept
+    : SAFE_ZONE() {
+    *this = ::std::move(from);
+  }
+
+  inline SAFE_ZONE& operator=(const SAFE_ZONE& from) {
+    CopyFrom(from);
+    return *this;
+  }
+  inline SAFE_ZONE& operator=(SAFE_ZONE&& from) noexcept {
+    if (GetArenaNoVirtual() == from.GetArenaNoVirtual()) {
+      if (this != &from) InternalSwap(&from);
+    } else {
+      CopyFrom(from);
+    }
+    return *this;
+  }
+
+  inline const ::PROTOBUF_NAMESPACE_ID::UnknownFieldSet& unknown_fields() const {
+    return _internal_metadata_.unknown_fields();
+  }
+  inline ::PROTOBUF_NAMESPACE_ID::UnknownFieldSet* mutable_unknown_fields() {
+    return _internal_metadata_.mutable_unknown_fields();
+  }
+
+  static const ::PROTOBUF_NAMESPACE_ID::Descriptor* descriptor() {
+    return GetDescriptor();
+  }
+  static const ::PROTOBUF_NAMESPACE_ID::Descriptor* GetDescriptor() {
+    return GetMetadataStatic().descriptor;
+  }
+  static const ::PROTOBUF_NAMESPACE_ID::Reflection* GetReflection() {
+    return GetMetadataStatic().reflection;
+  }
+  static const SAFE_ZONE& default_instance();
+
+  static void InitAsDefaultInstance();  // FOR INTERNAL USE ONLY
+  static inline const SAFE_ZONE* internal_default_instance() {
+    return reinterpret_cast<const SAFE_ZONE*>(
+               &_SAFE_ZONE_default_instance_);
+  }
+  static constexpr int kIndexInFileMessages =
+    1;
+
+  friend void swap(SAFE_ZONE& a, SAFE_ZONE& b) {
+    a.Swap(&b);
+  }
+  inline void Swap(SAFE_ZONE* other) {
+    if (other == this) return;
+    InternalSwap(other);
+  }
+
+  // implements Message ----------------------------------------------
+
+  inline SAFE_ZONE* New() const final {
+    return CreateMaybeMessage<SAFE_ZONE>(nullptr);
+  }
+
+  SAFE_ZONE* New(::PROTOBUF_NAMESPACE_ID::Arena* arena) const final {
+    return CreateMaybeMessage<SAFE_ZONE>(arena);
+  }
+  void CopyFrom(const ::PROTOBUF_NAMESPACE_ID::Message& from) final;
+  void MergeFrom(const ::PROTOBUF_NAMESPACE_ID::Message& from) final;
+  void CopyFrom(const SAFE_ZONE& from);
+  void MergeFrom(const SAFE_ZONE& from);
+  PROTOBUF_ATTRIBUTE_REINITIALIZES void Clear() final;
+  bool IsInitialized() const final;
+
+  size_t ByteSizeLong() const final;
+  const char* _InternalParse(const char* ptr, ::PROTOBUF_NAMESPACE_ID::internal::ParseContext* ctx) final;
+  ::PROTOBUF_NAMESPACE_ID::uint8* _InternalSerialize(
+      ::PROTOBUF_NAMESPACE_ID::uint8* target, ::PROTOBUF_NAMESPACE_ID::io::EpsCopyOutputStream* stream) const final;
+  int GetCachedSize() const final { return _cached_size_.Get(); }
+
+  private:
+  inline void SharedCtor();
+  inline void SharedDtor();
+  void SetCachedSize(int size) const final;
+  void InternalSwap(SAFE_ZONE* other);
+  friend class ::PROTOBUF_NAMESPACE_ID::internal::AnyMetadata;
+  static ::PROTOBUF_NAMESPACE_ID::StringPiece FullMessageName() {
+    return "SAFE_ZONE";
+  }
+  private:
+  inline ::PROTOBUF_NAMESPACE_ID::Arena* GetArenaNoVirtual() const {
+    return nullptr;
+  }
+  inline void* MaybeArenaPtr() const {
+    return nullptr;
+  }
+  public:
+
+  ::PROTOBUF_NAMESPACE_ID::Metadata GetMetadata() const final;
+  private:
+  static ::PROTOBUF_NAMESPACE_ID::Metadata GetMetadataStatic() {
+    ::PROTOBUF_NAMESPACE_ID::internal::AssignDescriptors(&::descriptor_table_SAFE_2eproto);
+    return ::descriptor_table_SAFE_2eproto.file_level_metadata[kIndexInFileMessages];
+  }
+
+  public:
+
+  // nested types ----------------------------------------------------
+
+  // accessors -------------------------------------------------------
+
+  enum : int {
+    kVarZoneIdFieldNumber = 1,
+    kVarNameFieldNumber = 2,
+    kVarLatitudeFieldNumber = 3,
+    kVarLongitudeFieldNumber = 4,
+    kVarRadiusFieldNumber = 5,
+  };
+  // optional string var_zone_id = 1;
+  bool has_var_zone_id() const;
+  private:
+  bool _internal_has_var_zone_id() const;
+  public:
+  void clear_var_zone_id();
+  const std::string& var_zone_id() const;
+  void set_var_zone_id(const std::string& value);
+  void set_var_zone_id(std::string&& value);
+  void set_var_zone_id(const char* value);
+  void set_var_zone_id(const char* value, size_t size);
+  std::string* mutable_var_zone_id();
+  std::string* release_var_zone_id();
+  void set_allocated_var_zone_id(std::string* var_zone_id);
+  private:
+  const std::string& _internal_var_zone_id() const;
+  void _internal_set_var_zone_id(const std::string& value);
+  std::string* _internal_mutable_var_zone_id();
+  public:
+
+  // optional string var_name = 2;
+  bool has_var_name() const;
+  private:
+  bool _internal_has_var_name() const;
+  public:
+  void clear_var_name();
+  const std::string& var_name() const;
+  void set_var_name(const std::string& value);
+  void set_var_name(std::string&& value);
+  void set_var_name(const char* value);
+  void set_var_name(const char* value, size_t size);
+  std::string* mutable_var_name();
+  std::string* release_var_name();
+  void set_allocated_var_name(std::string* var_name);
+  private:
+  const std::string& _internal_var_name() const;
+  void _internal_set_var_name(const std::string& value);
+  std::string* _internal_mutable_var_name();
+  public:
+
+  // optional double var_latitude = 3;
+  bool has_var_latitude() const;
+  private:
+  bool _internal_has_var_latitude() const;
+  public:
+  void clear_var_latitude();
+  double var_latitude() const;
+  void set_var_latitude(double value);
+  private:
+  double _internal_var_latitude() const;
+  void _internal_set_var_latitude(double value);
+  public:
+
+  // optional double var_longitude = 4;
+  bool has_var_longitude() const;
+  private:
+  bool _internal_has_var_longitude() const;
+  public:
+  void clear_var_longitude();
+  double var_longitude() const;
+  void set_var_longitude(double value);
+  private:
+  double _internal_var_longitude() const;
+  void _internal_set_var_longitude(double value);
+  public:
+
+  // optional int32 var_radius = 5;
+  bool has_var_radius() const;
+  private:
+  bool _internal_has_var_radius() const;
+  public:
+  void clear_var_radius();
+  ::PROTOBUF_NAMESPACE_ID::int32 var_radius() const;
+  void set_var_radius(::PROTOBUF_NAMESPACE_ID::int32 value);
+  private:
+  ::PROTOBUF_NAMESPACE_ID::int32 _internal_var_radius() const;
+  void _internal_set_var_radius(::PROTOBUF_NAMESPACE_ID::int32 value);
+  public:
+
+  // @@protoc_insertion_point(class_scope:SAFE_ZONE)
+ private:
+  class _Internal;
+
+  ::PROTOBUF_NAMESPACE_ID::internal::InternalMetadataWithArena _internal_metadata_;
+  ::PROTOBUF_NAMESPACE_ID::internal::HasBits<1> _has_bits_;
+  mutable ::PROTOBUF_NAMESPACE_ID::internal::CachedSize _cached_size_;
+  ::PROTOBUF_NAMESPACE_ID::internal::ArenaStringPtr var_zone_id_;
+  ::PROTOBUF_NAMESPACE_ID::internal::ArenaStringPtr var_name_;
+  double var_latitude_;
+  double var_longitude_;
+  ::PROTOBUF_NAMESPACE_ID::int32 var_radius_;
+  friend struct ::TableStruct_SAFE_2eproto;
+};
+// -------------------------------------------------------------------
+
+class SAFE_SOS :
+    public ::PROTOBUF_NAMESPACE_ID::Message /* @@protoc_insertion_point(class_definition:SAFE_SOS) */ {
+ public:
+  SAFE_SOS();
+  virtual ~SAFE_SOS();
+
+  SAFE_SOS(const SAFE_SOS& from);
+  SAFE_SOS(SAFE_SOS&& from) noexcept
+    : SAFE_SOS() {
+    *this = ::std::move(from);
+  }
+
+  inline SAFE_SOS& operator=(const SAFE_SOS& from) {
+    CopyFrom(from);
+    return *this;
+  }
+  inline SAFE_SOS& operator=(SAFE_SOS&& from) noexcept {
+    if (GetArenaNoVirtual() == from.GetArenaNoVirtual()) {
+      if (this != &from) InternalSwap(&from);
+    } else {
+      CopyFrom(from);
+    }
+    return *this;
+  }
+
+  inline const ::PROTOBUF_NAMESPACE_ID::UnknownFieldSet& unknown_fields() const {
+    return _internal_metadata_.unknown_fields();
+  }
+  inline ::PROTOBUF_NAMESPACE_ID::UnknownFieldSet* mutable_unknown_fields() {
+    return _internal_metadata_.mutable_unknown_fields();
+  }
+
+  static const ::PROTOBUF_NAMESPACE_ID::Descriptor* descriptor() {
+    return GetDescriptor();
+  }
+  static const ::PROTOBUF_NAMESPACE_ID::Descriptor* GetDescriptor() {
+    return GetMetadataStatic().descriptor;
+  }
+  static const ::PROTOBUF_NAMESPACE_ID::Reflection* GetReflection() {
+    return GetMetadataStatic().reflection;
+  }
+  static const SAFE_SOS& default_instance();
+
+  static void InitAsDefaultInstance();  // FOR INTERNAL USE ONLY
+  static inline const SAFE_SOS* internal_default_instance() {
+    return reinterpret_cast<const SAFE_SOS*>(
+               &_SAFE_SOS_default_instance_);
+  }
+  static constexpr int kIndexInFileMessages =
+    2;
+
+  friend void swap(SAFE_SOS& a, SAFE_SOS& b) {
+    a.Swap(&b);
+  }
+  inline void Swap(SAFE_SOS* other) {
+    if (other == this) return;
+    InternalSwap(other);
+  }
+
+  // implements Message ----------------------------------------------
+
+  inline SAFE_SOS* New() const final {
+    return CreateMaybeMessage<SAFE_SOS>(nullptr);
+  }
+
+  SAFE_SOS* New(::PROTOBUF_NAMESPACE_ID::Arena* arena) const final {
+    return CreateMaybeMessage<SAFE_SOS>(arena);
+  }
+  void CopyFrom(const ::PROTOBUF_NAMESPACE_ID::Message& from) final;
+  void MergeFrom(const ::PROTOBUF_NAMESPACE_ID::Message& from) final;
+  void CopyFrom(const SAFE_SOS& from);
+  void MergeFrom(const SAFE_SOS& from);
+  PROTOBUF_ATTRIBUTE_REINITIALIZES void Clear() final;
+  bool IsInitialized() const final;
+
+  size_t ByteSizeLong() const final;
+  const char* _InternalParse(const char* ptr, ::PROTOBUF_NAMESPACE_ID::internal::ParseContext* ctx) final;
+  ::PROTOBUF_NAMESPACE_ID::uint8* _InternalSerialize(
+      ::PROTOBUF_NAMESPACE_ID::uint8* target, ::PROTOBUF_NAMESPACE_ID::io::EpsCopyOutputStream* stream) const final;
+  int GetCachedSize() const final { return _cached_size_.Get(); }
+
+  private:
+  inline void SharedCtor();
+  inline void SharedDtor();
+  void SetCachedSize(int size) const final;
+  void InternalSwap(SAFE_SOS* other);
+  friend class ::PROTOBUF_NAMESPACE_ID::internal::AnyMetadata;
+  static ::PROTOBUF_NAMESPACE_ID::StringPiece FullMessageName() {
+    return "SAFE_SOS";
+  }
+  private:
+  inline ::PROTOBUF_NAMESPACE_ID::Arena* GetArenaNoVirtual() const {
+    return nullptr;
+  }
+  inline void* MaybeArenaPtr() const {
+    return nullptr;
+  }
+  public:
+
+  ::PROTOBUF_NAMESPACE_ID::Metadata GetMetadata() const final;
+  private:
+  static ::PROTOBUF_NAMESPACE_ID::Metadata GetMetadataStatic() {
+    ::PROTOBUF_NAMESPACE_ID::internal::AssignDescriptors(&::descriptor_table_SAFE_2eproto);
+    return ::descriptor_table_SAFE_2eproto.file_level_metadata[kIndexInFileMessages];
+  }
+
+  public:
+
+  // nested types ----------------------------------------------------
+
+  // accessors -------------------------------------------------------
+
+  enum : int {
+    kVarSeenByFieldNumber = 3,
+    kVarRaisedAtFieldNumber = 2,
+    kVarStateFieldNumber = 1,
+  };
+  // optional string var_seen_by = 3;
+  bool has_var_seen_by() const;
+  private:
+  bool _internal_has_var_seen_by() const;
+  public:
+  void clear_var_seen_by();
+  const std::string& var_seen_by() const;
+  void set_var_seen_by(const std::string& value);
+  void set_var_seen_by(std::string&& value);
+  void set_var_seen_by(const char* value);
+  void set_var_seen_by(const char* value, size_t size);
+  std::string* mutable_var_seen_by();
+  std::string* release_var_seen_by();
+  void set_allocated_var_seen_by(std::string* var_seen_by);
+  private:
+  const std::string& _internal_var_seen_by() const;
+  void _internal_set_var_seen_by(const std::string& value);
+  std::string* _internal_mutable_var_seen_by();
+  public:
+
+  // optional int64 var_raised_at = 2;
+  bool has_var_raised_at() const;
+  private:
+  bool _internal_has_var_raised_at() const;
+  public:
+  void clear_var_raised_at();
+  ::PROTOBUF_NAMESPACE_ID::int64 var_raised_at() const;
+  void set_var_raised_at(::PROTOBUF_NAMESPACE_ID::int64 value);
+  private:
+  ::PROTOBUF_NAMESPACE_ID::int64 _internal_var_raised_at() const;
+  void _internal_set_var_raised_at(::PROTOBUF_NAMESPACE_ID::int64 value);
+  public:
+
+  // optional .SAFE_SOS_STATE var_state = 1;
+  bool has_var_state() const;
+  private:
+  bool _internal_has_var_state() const;
+  public:
+  void clear_var_state();
+  ::SAFE_SOS_STATE var_state() const;
+  void set_var_state(::SAFE_SOS_STATE value);
+  private:
+  ::SAFE_SOS_STATE _internal_var_state() const;
+  void _internal_set_var_state(::SAFE_SOS_STATE value);
+  public:
+
+  // @@protoc_insertion_point(class_scope:SAFE_SOS)
+ private:
+  class _Internal;
+
+  ::PROTOBUF_NAMESPACE_ID::internal::InternalMetadataWithArena _internal_metadata_;
+  ::PROTOBUF_NAMESPACE_ID::internal::HasBits<1> _has_bits_;
+  mutable ::PROTOBUF_NAMESPACE_ID::internal::CachedSize _cached_size_;
+  ::PROTOBUF_NAMESPACE_ID::internal::ArenaStringPtr var_seen_by_;
+  ::PROTOBUF_NAMESPACE_ID::int64 var_raised_at_;
+  int var_state_;
   friend struct ::TableStruct_SAFE_2eproto;
 };
 // -------------------------------------------------------------------
@@ -495,7 +1024,7 @@ class SAFE_MEMBER :
                &_SAFE_MEMBER_default_instance_);
   }
   static constexpr int kIndexInFileMessages =
-    1;
+    3;
 
   friend void swap(SAFE_MEMBER& a, SAFE_MEMBER& b) {
     a.Swap(&b);
@@ -561,6 +1090,7 @@ class SAFE_MEMBER :
   enum : int {
     kVarNameFieldNumber = 3,
     kVarLocationFieldNumber = 7,
+    kVarSosFieldNumber = 8,
     kVarIndexFieldNumber = 1,
     kVarRoleFieldNumber = 2,
     kVarOnlineFieldNumber = 4,
@@ -600,6 +1130,21 @@ class SAFE_MEMBER :
   private:
   const ::SAFE_LOCATION& _internal_var_location() const;
   ::SAFE_LOCATION* _internal_mutable_var_location();
+  public:
+
+  // optional .SAFE_SOS var_sos = 8;
+  bool has_var_sos() const;
+  private:
+  bool _internal_has_var_sos() const;
+  public:
+  void clear_var_sos();
+  const ::SAFE_SOS& var_sos() const;
+  ::SAFE_SOS* release_var_sos();
+  ::SAFE_SOS* mutable_var_sos();
+  void set_allocated_var_sos(::SAFE_SOS* var_sos);
+  private:
+  const ::SAFE_SOS& _internal_var_sos() const;
+  ::SAFE_SOS* _internal_mutable_var_sos();
   public:
 
   // optional int64 var_index = 1;
@@ -676,6 +1221,7 @@ class SAFE_MEMBER :
   mutable ::PROTOBUF_NAMESPACE_ID::internal::CachedSize _cached_size_;
   ::PROTOBUF_NAMESPACE_ID::internal::ArenaStringPtr var_name_;
   ::SAFE_LOCATION* var_location_;
+  ::SAFE_SOS* var_sos_;
   ::PROTOBUF_NAMESPACE_ID::int64 var_index_;
   int var_role_;
   bool var_online_;
@@ -734,7 +1280,7 @@ class SAFE_FAMILY_REQ :
                &_SAFE_FAMILY_REQ_default_instance_);
   }
   static constexpr int kIndexInFileMessages =
-    2;
+    4;
 
   friend void swap(SAFE_FAMILY_REQ& a, SAFE_FAMILY_REQ& b) {
     a.Swap(&b);
@@ -874,7 +1420,7 @@ class SAFE_FAMILY_RES :
                &_SAFE_FAMILY_RES_default_instance_);
   }
   static constexpr int kIndexInFileMessages =
-    3;
+    5;
 
   friend void swap(SAFE_FAMILY_RES& a, SAFE_FAMILY_RES& b) {
     a.Swap(&b);
@@ -939,6 +1485,7 @@ class SAFE_FAMILY_RES :
 
   enum : int {
     kVarMembersFieldNumber = 4,
+    kVarZonesFieldNumber = 5,
     kVarResultFieldNumber = 2,
     kVarMyRoleFieldNumber = 3,
     kIdFieldNumber = 1,
@@ -960,6 +1507,24 @@ class SAFE_FAMILY_RES :
   ::SAFE_MEMBER* add_var_members();
   const ::PROTOBUF_NAMESPACE_ID::RepeatedPtrField< ::SAFE_MEMBER >&
       var_members() const;
+
+  // repeated .SAFE_ZONE var_zones = 5;
+  int var_zones_size() const;
+  private:
+  int _internal_var_zones_size() const;
+  public:
+  void clear_var_zones();
+  ::SAFE_ZONE* mutable_var_zones(int index);
+  ::PROTOBUF_NAMESPACE_ID::RepeatedPtrField< ::SAFE_ZONE >*
+      mutable_var_zones();
+  private:
+  const ::SAFE_ZONE& _internal_var_zones(int index) const;
+  ::SAFE_ZONE* _internal_add_var_zones();
+  public:
+  const ::SAFE_ZONE& var_zones(int index) const;
+  ::SAFE_ZONE* add_var_zones();
+  const ::PROTOBUF_NAMESPACE_ID::RepeatedPtrField< ::SAFE_ZONE >&
+      var_zones() const;
 
   // optional .SAFE_RESULT var_result = 2;
   bool has_var_result() const;
@@ -1008,6 +1573,7 @@ class SAFE_FAMILY_RES :
   ::PROTOBUF_NAMESPACE_ID::internal::HasBits<1> _has_bits_;
   mutable ::PROTOBUF_NAMESPACE_ID::internal::CachedSize _cached_size_;
   ::PROTOBUF_NAMESPACE_ID::RepeatedPtrField< ::SAFE_MEMBER > var_members_;
+  ::PROTOBUF_NAMESPACE_ID::RepeatedPtrField< ::SAFE_ZONE > var_zones_;
   int var_result_;
   int var_my_role_;
   int id_;
@@ -1064,7 +1630,7 @@ class SAFE_FAMILY_CREATE_REQ :
                &_SAFE_FAMILY_CREATE_REQ_default_instance_);
   }
   static constexpr int kIndexInFileMessages =
-    4;
+    6;
 
   friend void swap(SAFE_FAMILY_CREATE_REQ& a, SAFE_FAMILY_CREATE_REQ& b) {
     a.Swap(&b);
@@ -1204,7 +1770,7 @@ class SAFE_FAMILY_CREATE_RES :
                &_SAFE_FAMILY_CREATE_RES_default_instance_);
   }
   static constexpr int kIndexInFileMessages =
-    5;
+    7;
 
   friend void swap(SAFE_FAMILY_CREATE_RES& a, SAFE_FAMILY_CREATE_RES& b) {
     a.Swap(&b);
@@ -1359,7 +1925,7 @@ class SAFE_INVITE_CREATE_REQ :
                &_SAFE_INVITE_CREATE_REQ_default_instance_);
   }
   static constexpr int kIndexInFileMessages =
-    6;
+    8;
 
   friend void swap(SAFE_INVITE_CREATE_REQ& a, SAFE_INVITE_CREATE_REQ& b) {
     a.Swap(&b);
@@ -1514,7 +2080,7 @@ class SAFE_INVITE_CREATE_RES :
                &_SAFE_INVITE_CREATE_RES_default_instance_);
   }
   static constexpr int kIndexInFileMessages =
-    7;
+    9;
 
   friend void swap(SAFE_INVITE_CREATE_RES& a, SAFE_INVITE_CREATE_RES& b) {
     a.Swap(&b);
@@ -1721,7 +2287,7 @@ class SAFE_INVITE_CHECK_REQ :
                &_SAFE_INVITE_CHECK_REQ_default_instance_);
   }
   static constexpr int kIndexInFileMessages =
-    8;
+    10;
 
   friend void swap(SAFE_INVITE_CHECK_REQ& a, SAFE_INVITE_CHECK_REQ& b) {
     a.Swap(&b);
@@ -1883,7 +2449,7 @@ class SAFE_INVITE_CHECK_RES :
                &_SAFE_INVITE_CHECK_RES_default_instance_);
   }
   static constexpr int kIndexInFileMessages =
-    9;
+    11;
 
   friend void swap(SAFE_INVITE_CHECK_RES& a, SAFE_INVITE_CHECK_RES& b) {
     a.Swap(&b);
@@ -2097,7 +2663,7 @@ class SAFE_JOIN_REQ :
                &_SAFE_JOIN_REQ_default_instance_);
   }
   static constexpr int kIndexInFileMessages =
-    10;
+    12;
 
   friend void swap(SAFE_JOIN_REQ& a, SAFE_JOIN_REQ& b) {
     a.Swap(&b);
@@ -2274,7 +2840,7 @@ class SAFE_JOIN_RES :
                &_SAFE_JOIN_RES_default_instance_);
   }
   static constexpr int kIndexInFileMessages =
-    11;
+    13;
 
   friend void swap(SAFE_JOIN_RES& a, SAFE_JOIN_RES& b) {
     a.Swap(&b);
@@ -2429,7 +2995,7 @@ class SAFE_LEAVE_REQ :
                &_SAFE_LEAVE_REQ_default_instance_);
   }
   static constexpr int kIndexInFileMessages =
-    12;
+    14;
 
   friend void swap(SAFE_LEAVE_REQ& a, SAFE_LEAVE_REQ& b) {
     a.Swap(&b);
@@ -2584,7 +3150,7 @@ class SAFE_LEAVE_RES :
                &_SAFE_LEAVE_RES_default_instance_);
   }
   static constexpr int kIndexInFileMessages =
-    13;
+    15;
 
   friend void swap(SAFE_LEAVE_RES& a, SAFE_LEAVE_RES& b) {
     a.Swap(&b);
@@ -2739,7 +3305,7 @@ class SAFE_FAMILY_NTY :
                &_SAFE_FAMILY_NTY_default_instance_);
   }
   static constexpr int kIndexInFileMessages =
-    14;
+    16;
 
   friend void swap(SAFE_FAMILY_NTY& a, SAFE_FAMILY_NTY& b) {
     a.Swap(&b);
@@ -2879,7 +3445,7 @@ class SAFE_LOCATION_REPORT_REQ :
                &_SAFE_LOCATION_REPORT_REQ_default_instance_);
   }
   static constexpr int kIndexInFileMessages =
-    15;
+    17;
 
   friend void swap(SAFE_LOCATION_REPORT_REQ& a, SAFE_LOCATION_REPORT_REQ& b) {
     a.Swap(&b);
@@ -3094,7 +3660,7 @@ class SAFE_LOCATION_REPORT_RES :
                &_SAFE_LOCATION_REPORT_RES_default_instance_);
   }
   static constexpr int kIndexInFileMessages =
-    16;
+    18;
 
   friend void swap(SAFE_LOCATION_REPORT_RES& a, SAFE_LOCATION_REPORT_RES& b) {
     a.Swap(&b);
@@ -3249,7 +3815,7 @@ class SAFE_LOCATION_NTY :
                &_SAFE_LOCATION_NTY_default_instance_);
   }
   static constexpr int kIndexInFileMessages =
-    17;
+    19;
 
   friend void swap(SAFE_LOCATION_NTY& a, SAFE_LOCATION_NTY& b) {
     a.Swap(&b);
@@ -3367,6 +3933,1778 @@ class SAFE_LOCATION_NTY :
   mutable ::PROTOBUF_NAMESPACE_ID::internal::CachedSize _cached_size_;
   ::SAFE_LOCATION* var_location_;
   ::PROTOBUF_NAMESPACE_ID::int64 var_index_;
+  int id_;
+  friend struct ::TableStruct_SAFE_2eproto;
+};
+// -------------------------------------------------------------------
+
+class SAFE_ZONE_ADD_REQ :
+    public ::PROTOBUF_NAMESPACE_ID::Message /* @@protoc_insertion_point(class_definition:SAFE_ZONE_ADD_REQ) */ {
+ public:
+  SAFE_ZONE_ADD_REQ();
+  virtual ~SAFE_ZONE_ADD_REQ();
+
+  SAFE_ZONE_ADD_REQ(const SAFE_ZONE_ADD_REQ& from);
+  SAFE_ZONE_ADD_REQ(SAFE_ZONE_ADD_REQ&& from) noexcept
+    : SAFE_ZONE_ADD_REQ() {
+    *this = ::std::move(from);
+  }
+
+  inline SAFE_ZONE_ADD_REQ& operator=(const SAFE_ZONE_ADD_REQ& from) {
+    CopyFrom(from);
+    return *this;
+  }
+  inline SAFE_ZONE_ADD_REQ& operator=(SAFE_ZONE_ADD_REQ&& from) noexcept {
+    if (GetArenaNoVirtual() == from.GetArenaNoVirtual()) {
+      if (this != &from) InternalSwap(&from);
+    } else {
+      CopyFrom(from);
+    }
+    return *this;
+  }
+
+  inline const ::PROTOBUF_NAMESPACE_ID::UnknownFieldSet& unknown_fields() const {
+    return _internal_metadata_.unknown_fields();
+  }
+  inline ::PROTOBUF_NAMESPACE_ID::UnknownFieldSet* mutable_unknown_fields() {
+    return _internal_metadata_.mutable_unknown_fields();
+  }
+
+  static const ::PROTOBUF_NAMESPACE_ID::Descriptor* descriptor() {
+    return GetDescriptor();
+  }
+  static const ::PROTOBUF_NAMESPACE_ID::Descriptor* GetDescriptor() {
+    return GetMetadataStatic().descriptor;
+  }
+  static const ::PROTOBUF_NAMESPACE_ID::Reflection* GetReflection() {
+    return GetMetadataStatic().reflection;
+  }
+  static const SAFE_ZONE_ADD_REQ& default_instance();
+
+  static void InitAsDefaultInstance();  // FOR INTERNAL USE ONLY
+  static inline const SAFE_ZONE_ADD_REQ* internal_default_instance() {
+    return reinterpret_cast<const SAFE_ZONE_ADD_REQ*>(
+               &_SAFE_ZONE_ADD_REQ_default_instance_);
+  }
+  static constexpr int kIndexInFileMessages =
+    20;
+
+  friend void swap(SAFE_ZONE_ADD_REQ& a, SAFE_ZONE_ADD_REQ& b) {
+    a.Swap(&b);
+  }
+  inline void Swap(SAFE_ZONE_ADD_REQ* other) {
+    if (other == this) return;
+    InternalSwap(other);
+  }
+
+  // implements Message ----------------------------------------------
+
+  inline SAFE_ZONE_ADD_REQ* New() const final {
+    return CreateMaybeMessage<SAFE_ZONE_ADD_REQ>(nullptr);
+  }
+
+  SAFE_ZONE_ADD_REQ* New(::PROTOBUF_NAMESPACE_ID::Arena* arena) const final {
+    return CreateMaybeMessage<SAFE_ZONE_ADD_REQ>(arena);
+  }
+  void CopyFrom(const ::PROTOBUF_NAMESPACE_ID::Message& from) final;
+  void MergeFrom(const ::PROTOBUF_NAMESPACE_ID::Message& from) final;
+  void CopyFrom(const SAFE_ZONE_ADD_REQ& from);
+  void MergeFrom(const SAFE_ZONE_ADD_REQ& from);
+  PROTOBUF_ATTRIBUTE_REINITIALIZES void Clear() final;
+  bool IsInitialized() const final;
+
+  size_t ByteSizeLong() const final;
+  const char* _InternalParse(const char* ptr, ::PROTOBUF_NAMESPACE_ID::internal::ParseContext* ctx) final;
+  ::PROTOBUF_NAMESPACE_ID::uint8* _InternalSerialize(
+      ::PROTOBUF_NAMESPACE_ID::uint8* target, ::PROTOBUF_NAMESPACE_ID::io::EpsCopyOutputStream* stream) const final;
+  int GetCachedSize() const final { return _cached_size_.Get(); }
+
+  private:
+  inline void SharedCtor();
+  inline void SharedDtor();
+  void SetCachedSize(int size) const final;
+  void InternalSwap(SAFE_ZONE_ADD_REQ* other);
+  friend class ::PROTOBUF_NAMESPACE_ID::internal::AnyMetadata;
+  static ::PROTOBUF_NAMESPACE_ID::StringPiece FullMessageName() {
+    return "SAFE_ZONE_ADD_REQ";
+  }
+  private:
+  inline ::PROTOBUF_NAMESPACE_ID::Arena* GetArenaNoVirtual() const {
+    return nullptr;
+  }
+  inline void* MaybeArenaPtr() const {
+    return nullptr;
+  }
+  public:
+
+  ::PROTOBUF_NAMESPACE_ID::Metadata GetMetadata() const final;
+  private:
+  static ::PROTOBUF_NAMESPACE_ID::Metadata GetMetadataStatic() {
+    ::PROTOBUF_NAMESPACE_ID::internal::AssignDescriptors(&::descriptor_table_SAFE_2eproto);
+    return ::descriptor_table_SAFE_2eproto.file_level_metadata[kIndexInFileMessages];
+  }
+
+  public:
+
+  // nested types ----------------------------------------------------
+
+  // accessors -------------------------------------------------------
+
+  enum : int {
+    kVarZoneFieldNumber = 2,
+    kIdFieldNumber = 1,
+  };
+  // optional .SAFE_ZONE var_zone = 2;
+  bool has_var_zone() const;
+  private:
+  bool _internal_has_var_zone() const;
+  public:
+  void clear_var_zone();
+  const ::SAFE_ZONE& var_zone() const;
+  ::SAFE_ZONE* release_var_zone();
+  ::SAFE_ZONE* mutable_var_zone();
+  void set_allocated_var_zone(::SAFE_ZONE* var_zone);
+  private:
+  const ::SAFE_ZONE& _internal_var_zone() const;
+  ::SAFE_ZONE* _internal_mutable_var_zone();
+  public:
+
+  // optional .SAFE_PROTOCOL id = 1 [default = ID_PKT_SAFE_ZONE_ADD_REQ];
+  bool has_id() const;
+  private:
+  bool _internal_has_id() const;
+  public:
+  void clear_id();
+  ::SAFE_PROTOCOL id() const;
+  void set_id(::SAFE_PROTOCOL value);
+  private:
+  ::SAFE_PROTOCOL _internal_id() const;
+  void _internal_set_id(::SAFE_PROTOCOL value);
+  public:
+
+  // @@protoc_insertion_point(class_scope:SAFE_ZONE_ADD_REQ)
+ private:
+  class _Internal;
+
+  ::PROTOBUF_NAMESPACE_ID::internal::InternalMetadataWithArena _internal_metadata_;
+  ::PROTOBUF_NAMESPACE_ID::internal::HasBits<1> _has_bits_;
+  mutable ::PROTOBUF_NAMESPACE_ID::internal::CachedSize _cached_size_;
+  ::SAFE_ZONE* var_zone_;
+  int id_;
+  friend struct ::TableStruct_SAFE_2eproto;
+};
+// -------------------------------------------------------------------
+
+class SAFE_ZONE_ADD_RES :
+    public ::PROTOBUF_NAMESPACE_ID::Message /* @@protoc_insertion_point(class_definition:SAFE_ZONE_ADD_RES) */ {
+ public:
+  SAFE_ZONE_ADD_RES();
+  virtual ~SAFE_ZONE_ADD_RES();
+
+  SAFE_ZONE_ADD_RES(const SAFE_ZONE_ADD_RES& from);
+  SAFE_ZONE_ADD_RES(SAFE_ZONE_ADD_RES&& from) noexcept
+    : SAFE_ZONE_ADD_RES() {
+    *this = ::std::move(from);
+  }
+
+  inline SAFE_ZONE_ADD_RES& operator=(const SAFE_ZONE_ADD_RES& from) {
+    CopyFrom(from);
+    return *this;
+  }
+  inline SAFE_ZONE_ADD_RES& operator=(SAFE_ZONE_ADD_RES&& from) noexcept {
+    if (GetArenaNoVirtual() == from.GetArenaNoVirtual()) {
+      if (this != &from) InternalSwap(&from);
+    } else {
+      CopyFrom(from);
+    }
+    return *this;
+  }
+
+  inline const ::PROTOBUF_NAMESPACE_ID::UnknownFieldSet& unknown_fields() const {
+    return _internal_metadata_.unknown_fields();
+  }
+  inline ::PROTOBUF_NAMESPACE_ID::UnknownFieldSet* mutable_unknown_fields() {
+    return _internal_metadata_.mutable_unknown_fields();
+  }
+
+  static const ::PROTOBUF_NAMESPACE_ID::Descriptor* descriptor() {
+    return GetDescriptor();
+  }
+  static const ::PROTOBUF_NAMESPACE_ID::Descriptor* GetDescriptor() {
+    return GetMetadataStatic().descriptor;
+  }
+  static const ::PROTOBUF_NAMESPACE_ID::Reflection* GetReflection() {
+    return GetMetadataStatic().reflection;
+  }
+  static const SAFE_ZONE_ADD_RES& default_instance();
+
+  static void InitAsDefaultInstance();  // FOR INTERNAL USE ONLY
+  static inline const SAFE_ZONE_ADD_RES* internal_default_instance() {
+    return reinterpret_cast<const SAFE_ZONE_ADD_RES*>(
+               &_SAFE_ZONE_ADD_RES_default_instance_);
+  }
+  static constexpr int kIndexInFileMessages =
+    21;
+
+  friend void swap(SAFE_ZONE_ADD_RES& a, SAFE_ZONE_ADD_RES& b) {
+    a.Swap(&b);
+  }
+  inline void Swap(SAFE_ZONE_ADD_RES* other) {
+    if (other == this) return;
+    InternalSwap(other);
+  }
+
+  // implements Message ----------------------------------------------
+
+  inline SAFE_ZONE_ADD_RES* New() const final {
+    return CreateMaybeMessage<SAFE_ZONE_ADD_RES>(nullptr);
+  }
+
+  SAFE_ZONE_ADD_RES* New(::PROTOBUF_NAMESPACE_ID::Arena* arena) const final {
+    return CreateMaybeMessage<SAFE_ZONE_ADD_RES>(arena);
+  }
+  void CopyFrom(const ::PROTOBUF_NAMESPACE_ID::Message& from) final;
+  void MergeFrom(const ::PROTOBUF_NAMESPACE_ID::Message& from) final;
+  void CopyFrom(const SAFE_ZONE_ADD_RES& from);
+  void MergeFrom(const SAFE_ZONE_ADD_RES& from);
+  PROTOBUF_ATTRIBUTE_REINITIALIZES void Clear() final;
+  bool IsInitialized() const final;
+
+  size_t ByteSizeLong() const final;
+  const char* _InternalParse(const char* ptr, ::PROTOBUF_NAMESPACE_ID::internal::ParseContext* ctx) final;
+  ::PROTOBUF_NAMESPACE_ID::uint8* _InternalSerialize(
+      ::PROTOBUF_NAMESPACE_ID::uint8* target, ::PROTOBUF_NAMESPACE_ID::io::EpsCopyOutputStream* stream) const final;
+  int GetCachedSize() const final { return _cached_size_.Get(); }
+
+  private:
+  inline void SharedCtor();
+  inline void SharedDtor();
+  void SetCachedSize(int size) const final;
+  void InternalSwap(SAFE_ZONE_ADD_RES* other);
+  friend class ::PROTOBUF_NAMESPACE_ID::internal::AnyMetadata;
+  static ::PROTOBUF_NAMESPACE_ID::StringPiece FullMessageName() {
+    return "SAFE_ZONE_ADD_RES";
+  }
+  private:
+  inline ::PROTOBUF_NAMESPACE_ID::Arena* GetArenaNoVirtual() const {
+    return nullptr;
+  }
+  inline void* MaybeArenaPtr() const {
+    return nullptr;
+  }
+  public:
+
+  ::PROTOBUF_NAMESPACE_ID::Metadata GetMetadata() const final;
+  private:
+  static ::PROTOBUF_NAMESPACE_ID::Metadata GetMetadataStatic() {
+    ::PROTOBUF_NAMESPACE_ID::internal::AssignDescriptors(&::descriptor_table_SAFE_2eproto);
+    return ::descriptor_table_SAFE_2eproto.file_level_metadata[kIndexInFileMessages];
+  }
+
+  public:
+
+  // nested types ----------------------------------------------------
+
+  // accessors -------------------------------------------------------
+
+  enum : int {
+    kVarResultFieldNumber = 2,
+    kIdFieldNumber = 1,
+  };
+  // optional .SAFE_RESULT var_result = 2;
+  bool has_var_result() const;
+  private:
+  bool _internal_has_var_result() const;
+  public:
+  void clear_var_result();
+  ::SAFE_RESULT var_result() const;
+  void set_var_result(::SAFE_RESULT value);
+  private:
+  ::SAFE_RESULT _internal_var_result() const;
+  void _internal_set_var_result(::SAFE_RESULT value);
+  public:
+
+  // optional .SAFE_PROTOCOL id = 1 [default = ID_PKT_SAFE_ZONE_ADD_RES];
+  bool has_id() const;
+  private:
+  bool _internal_has_id() const;
+  public:
+  void clear_id();
+  ::SAFE_PROTOCOL id() const;
+  void set_id(::SAFE_PROTOCOL value);
+  private:
+  ::SAFE_PROTOCOL _internal_id() const;
+  void _internal_set_id(::SAFE_PROTOCOL value);
+  public:
+
+  // @@protoc_insertion_point(class_scope:SAFE_ZONE_ADD_RES)
+ private:
+  class _Internal;
+
+  ::PROTOBUF_NAMESPACE_ID::internal::InternalMetadataWithArena _internal_metadata_;
+  ::PROTOBUF_NAMESPACE_ID::internal::HasBits<1> _has_bits_;
+  mutable ::PROTOBUF_NAMESPACE_ID::internal::CachedSize _cached_size_;
+  int var_result_;
+  int id_;
+  friend struct ::TableStruct_SAFE_2eproto;
+};
+// -------------------------------------------------------------------
+
+class SAFE_ZONE_DELETE_REQ :
+    public ::PROTOBUF_NAMESPACE_ID::Message /* @@protoc_insertion_point(class_definition:SAFE_ZONE_DELETE_REQ) */ {
+ public:
+  SAFE_ZONE_DELETE_REQ();
+  virtual ~SAFE_ZONE_DELETE_REQ();
+
+  SAFE_ZONE_DELETE_REQ(const SAFE_ZONE_DELETE_REQ& from);
+  SAFE_ZONE_DELETE_REQ(SAFE_ZONE_DELETE_REQ&& from) noexcept
+    : SAFE_ZONE_DELETE_REQ() {
+    *this = ::std::move(from);
+  }
+
+  inline SAFE_ZONE_DELETE_REQ& operator=(const SAFE_ZONE_DELETE_REQ& from) {
+    CopyFrom(from);
+    return *this;
+  }
+  inline SAFE_ZONE_DELETE_REQ& operator=(SAFE_ZONE_DELETE_REQ&& from) noexcept {
+    if (GetArenaNoVirtual() == from.GetArenaNoVirtual()) {
+      if (this != &from) InternalSwap(&from);
+    } else {
+      CopyFrom(from);
+    }
+    return *this;
+  }
+
+  inline const ::PROTOBUF_NAMESPACE_ID::UnknownFieldSet& unknown_fields() const {
+    return _internal_metadata_.unknown_fields();
+  }
+  inline ::PROTOBUF_NAMESPACE_ID::UnknownFieldSet* mutable_unknown_fields() {
+    return _internal_metadata_.mutable_unknown_fields();
+  }
+
+  static const ::PROTOBUF_NAMESPACE_ID::Descriptor* descriptor() {
+    return GetDescriptor();
+  }
+  static const ::PROTOBUF_NAMESPACE_ID::Descriptor* GetDescriptor() {
+    return GetMetadataStatic().descriptor;
+  }
+  static const ::PROTOBUF_NAMESPACE_ID::Reflection* GetReflection() {
+    return GetMetadataStatic().reflection;
+  }
+  static const SAFE_ZONE_DELETE_REQ& default_instance();
+
+  static void InitAsDefaultInstance();  // FOR INTERNAL USE ONLY
+  static inline const SAFE_ZONE_DELETE_REQ* internal_default_instance() {
+    return reinterpret_cast<const SAFE_ZONE_DELETE_REQ*>(
+               &_SAFE_ZONE_DELETE_REQ_default_instance_);
+  }
+  static constexpr int kIndexInFileMessages =
+    22;
+
+  friend void swap(SAFE_ZONE_DELETE_REQ& a, SAFE_ZONE_DELETE_REQ& b) {
+    a.Swap(&b);
+  }
+  inline void Swap(SAFE_ZONE_DELETE_REQ* other) {
+    if (other == this) return;
+    InternalSwap(other);
+  }
+
+  // implements Message ----------------------------------------------
+
+  inline SAFE_ZONE_DELETE_REQ* New() const final {
+    return CreateMaybeMessage<SAFE_ZONE_DELETE_REQ>(nullptr);
+  }
+
+  SAFE_ZONE_DELETE_REQ* New(::PROTOBUF_NAMESPACE_ID::Arena* arena) const final {
+    return CreateMaybeMessage<SAFE_ZONE_DELETE_REQ>(arena);
+  }
+  void CopyFrom(const ::PROTOBUF_NAMESPACE_ID::Message& from) final;
+  void MergeFrom(const ::PROTOBUF_NAMESPACE_ID::Message& from) final;
+  void CopyFrom(const SAFE_ZONE_DELETE_REQ& from);
+  void MergeFrom(const SAFE_ZONE_DELETE_REQ& from);
+  PROTOBUF_ATTRIBUTE_REINITIALIZES void Clear() final;
+  bool IsInitialized() const final;
+
+  size_t ByteSizeLong() const final;
+  const char* _InternalParse(const char* ptr, ::PROTOBUF_NAMESPACE_ID::internal::ParseContext* ctx) final;
+  ::PROTOBUF_NAMESPACE_ID::uint8* _InternalSerialize(
+      ::PROTOBUF_NAMESPACE_ID::uint8* target, ::PROTOBUF_NAMESPACE_ID::io::EpsCopyOutputStream* stream) const final;
+  int GetCachedSize() const final { return _cached_size_.Get(); }
+
+  private:
+  inline void SharedCtor();
+  inline void SharedDtor();
+  void SetCachedSize(int size) const final;
+  void InternalSwap(SAFE_ZONE_DELETE_REQ* other);
+  friend class ::PROTOBUF_NAMESPACE_ID::internal::AnyMetadata;
+  static ::PROTOBUF_NAMESPACE_ID::StringPiece FullMessageName() {
+    return "SAFE_ZONE_DELETE_REQ";
+  }
+  private:
+  inline ::PROTOBUF_NAMESPACE_ID::Arena* GetArenaNoVirtual() const {
+    return nullptr;
+  }
+  inline void* MaybeArenaPtr() const {
+    return nullptr;
+  }
+  public:
+
+  ::PROTOBUF_NAMESPACE_ID::Metadata GetMetadata() const final;
+  private:
+  static ::PROTOBUF_NAMESPACE_ID::Metadata GetMetadataStatic() {
+    ::PROTOBUF_NAMESPACE_ID::internal::AssignDescriptors(&::descriptor_table_SAFE_2eproto);
+    return ::descriptor_table_SAFE_2eproto.file_level_metadata[kIndexInFileMessages];
+  }
+
+  public:
+
+  // nested types ----------------------------------------------------
+
+  // accessors -------------------------------------------------------
+
+  enum : int {
+    kVarZoneIdFieldNumber = 2,
+    kIdFieldNumber = 1,
+  };
+  // optional string var_zone_id = 2;
+  bool has_var_zone_id() const;
+  private:
+  bool _internal_has_var_zone_id() const;
+  public:
+  void clear_var_zone_id();
+  const std::string& var_zone_id() const;
+  void set_var_zone_id(const std::string& value);
+  void set_var_zone_id(std::string&& value);
+  void set_var_zone_id(const char* value);
+  void set_var_zone_id(const char* value, size_t size);
+  std::string* mutable_var_zone_id();
+  std::string* release_var_zone_id();
+  void set_allocated_var_zone_id(std::string* var_zone_id);
+  private:
+  const std::string& _internal_var_zone_id() const;
+  void _internal_set_var_zone_id(const std::string& value);
+  std::string* _internal_mutable_var_zone_id();
+  public:
+
+  // optional .SAFE_PROTOCOL id = 1 [default = ID_PKT_SAFE_ZONE_DELETE_REQ];
+  bool has_id() const;
+  private:
+  bool _internal_has_id() const;
+  public:
+  void clear_id();
+  ::SAFE_PROTOCOL id() const;
+  void set_id(::SAFE_PROTOCOL value);
+  private:
+  ::SAFE_PROTOCOL _internal_id() const;
+  void _internal_set_id(::SAFE_PROTOCOL value);
+  public:
+
+  // @@protoc_insertion_point(class_scope:SAFE_ZONE_DELETE_REQ)
+ private:
+  class _Internal;
+
+  ::PROTOBUF_NAMESPACE_ID::internal::InternalMetadataWithArena _internal_metadata_;
+  ::PROTOBUF_NAMESPACE_ID::internal::HasBits<1> _has_bits_;
+  mutable ::PROTOBUF_NAMESPACE_ID::internal::CachedSize _cached_size_;
+  ::PROTOBUF_NAMESPACE_ID::internal::ArenaStringPtr var_zone_id_;
+  int id_;
+  friend struct ::TableStruct_SAFE_2eproto;
+};
+// -------------------------------------------------------------------
+
+class SAFE_ZONE_DELETE_RES :
+    public ::PROTOBUF_NAMESPACE_ID::Message /* @@protoc_insertion_point(class_definition:SAFE_ZONE_DELETE_RES) */ {
+ public:
+  SAFE_ZONE_DELETE_RES();
+  virtual ~SAFE_ZONE_DELETE_RES();
+
+  SAFE_ZONE_DELETE_RES(const SAFE_ZONE_DELETE_RES& from);
+  SAFE_ZONE_DELETE_RES(SAFE_ZONE_DELETE_RES&& from) noexcept
+    : SAFE_ZONE_DELETE_RES() {
+    *this = ::std::move(from);
+  }
+
+  inline SAFE_ZONE_DELETE_RES& operator=(const SAFE_ZONE_DELETE_RES& from) {
+    CopyFrom(from);
+    return *this;
+  }
+  inline SAFE_ZONE_DELETE_RES& operator=(SAFE_ZONE_DELETE_RES&& from) noexcept {
+    if (GetArenaNoVirtual() == from.GetArenaNoVirtual()) {
+      if (this != &from) InternalSwap(&from);
+    } else {
+      CopyFrom(from);
+    }
+    return *this;
+  }
+
+  inline const ::PROTOBUF_NAMESPACE_ID::UnknownFieldSet& unknown_fields() const {
+    return _internal_metadata_.unknown_fields();
+  }
+  inline ::PROTOBUF_NAMESPACE_ID::UnknownFieldSet* mutable_unknown_fields() {
+    return _internal_metadata_.mutable_unknown_fields();
+  }
+
+  static const ::PROTOBUF_NAMESPACE_ID::Descriptor* descriptor() {
+    return GetDescriptor();
+  }
+  static const ::PROTOBUF_NAMESPACE_ID::Descriptor* GetDescriptor() {
+    return GetMetadataStatic().descriptor;
+  }
+  static const ::PROTOBUF_NAMESPACE_ID::Reflection* GetReflection() {
+    return GetMetadataStatic().reflection;
+  }
+  static const SAFE_ZONE_DELETE_RES& default_instance();
+
+  static void InitAsDefaultInstance();  // FOR INTERNAL USE ONLY
+  static inline const SAFE_ZONE_DELETE_RES* internal_default_instance() {
+    return reinterpret_cast<const SAFE_ZONE_DELETE_RES*>(
+               &_SAFE_ZONE_DELETE_RES_default_instance_);
+  }
+  static constexpr int kIndexInFileMessages =
+    23;
+
+  friend void swap(SAFE_ZONE_DELETE_RES& a, SAFE_ZONE_DELETE_RES& b) {
+    a.Swap(&b);
+  }
+  inline void Swap(SAFE_ZONE_DELETE_RES* other) {
+    if (other == this) return;
+    InternalSwap(other);
+  }
+
+  // implements Message ----------------------------------------------
+
+  inline SAFE_ZONE_DELETE_RES* New() const final {
+    return CreateMaybeMessage<SAFE_ZONE_DELETE_RES>(nullptr);
+  }
+
+  SAFE_ZONE_DELETE_RES* New(::PROTOBUF_NAMESPACE_ID::Arena* arena) const final {
+    return CreateMaybeMessage<SAFE_ZONE_DELETE_RES>(arena);
+  }
+  void CopyFrom(const ::PROTOBUF_NAMESPACE_ID::Message& from) final;
+  void MergeFrom(const ::PROTOBUF_NAMESPACE_ID::Message& from) final;
+  void CopyFrom(const SAFE_ZONE_DELETE_RES& from);
+  void MergeFrom(const SAFE_ZONE_DELETE_RES& from);
+  PROTOBUF_ATTRIBUTE_REINITIALIZES void Clear() final;
+  bool IsInitialized() const final;
+
+  size_t ByteSizeLong() const final;
+  const char* _InternalParse(const char* ptr, ::PROTOBUF_NAMESPACE_ID::internal::ParseContext* ctx) final;
+  ::PROTOBUF_NAMESPACE_ID::uint8* _InternalSerialize(
+      ::PROTOBUF_NAMESPACE_ID::uint8* target, ::PROTOBUF_NAMESPACE_ID::io::EpsCopyOutputStream* stream) const final;
+  int GetCachedSize() const final { return _cached_size_.Get(); }
+
+  private:
+  inline void SharedCtor();
+  inline void SharedDtor();
+  void SetCachedSize(int size) const final;
+  void InternalSwap(SAFE_ZONE_DELETE_RES* other);
+  friend class ::PROTOBUF_NAMESPACE_ID::internal::AnyMetadata;
+  static ::PROTOBUF_NAMESPACE_ID::StringPiece FullMessageName() {
+    return "SAFE_ZONE_DELETE_RES";
+  }
+  private:
+  inline ::PROTOBUF_NAMESPACE_ID::Arena* GetArenaNoVirtual() const {
+    return nullptr;
+  }
+  inline void* MaybeArenaPtr() const {
+    return nullptr;
+  }
+  public:
+
+  ::PROTOBUF_NAMESPACE_ID::Metadata GetMetadata() const final;
+  private:
+  static ::PROTOBUF_NAMESPACE_ID::Metadata GetMetadataStatic() {
+    ::PROTOBUF_NAMESPACE_ID::internal::AssignDescriptors(&::descriptor_table_SAFE_2eproto);
+    return ::descriptor_table_SAFE_2eproto.file_level_metadata[kIndexInFileMessages];
+  }
+
+  public:
+
+  // nested types ----------------------------------------------------
+
+  // accessors -------------------------------------------------------
+
+  enum : int {
+    kVarResultFieldNumber = 2,
+    kIdFieldNumber = 1,
+  };
+  // optional .SAFE_RESULT var_result = 2;
+  bool has_var_result() const;
+  private:
+  bool _internal_has_var_result() const;
+  public:
+  void clear_var_result();
+  ::SAFE_RESULT var_result() const;
+  void set_var_result(::SAFE_RESULT value);
+  private:
+  ::SAFE_RESULT _internal_var_result() const;
+  void _internal_set_var_result(::SAFE_RESULT value);
+  public:
+
+  // optional .SAFE_PROTOCOL id = 1 [default = ID_PKT_SAFE_ZONE_DELETE_RES];
+  bool has_id() const;
+  private:
+  bool _internal_has_id() const;
+  public:
+  void clear_id();
+  ::SAFE_PROTOCOL id() const;
+  void set_id(::SAFE_PROTOCOL value);
+  private:
+  ::SAFE_PROTOCOL _internal_id() const;
+  void _internal_set_id(::SAFE_PROTOCOL value);
+  public:
+
+  // @@protoc_insertion_point(class_scope:SAFE_ZONE_DELETE_RES)
+ private:
+  class _Internal;
+
+  ::PROTOBUF_NAMESPACE_ID::internal::InternalMetadataWithArena _internal_metadata_;
+  ::PROTOBUF_NAMESPACE_ID::internal::HasBits<1> _has_bits_;
+  mutable ::PROTOBUF_NAMESPACE_ID::internal::CachedSize _cached_size_;
+  int var_result_;
+  int id_;
+  friend struct ::TableStruct_SAFE_2eproto;
+};
+// -------------------------------------------------------------------
+
+class SAFE_SOS_REQ :
+    public ::PROTOBUF_NAMESPACE_ID::Message /* @@protoc_insertion_point(class_definition:SAFE_SOS_REQ) */ {
+ public:
+  SAFE_SOS_REQ();
+  virtual ~SAFE_SOS_REQ();
+
+  SAFE_SOS_REQ(const SAFE_SOS_REQ& from);
+  SAFE_SOS_REQ(SAFE_SOS_REQ&& from) noexcept
+    : SAFE_SOS_REQ() {
+    *this = ::std::move(from);
+  }
+
+  inline SAFE_SOS_REQ& operator=(const SAFE_SOS_REQ& from) {
+    CopyFrom(from);
+    return *this;
+  }
+  inline SAFE_SOS_REQ& operator=(SAFE_SOS_REQ&& from) noexcept {
+    if (GetArenaNoVirtual() == from.GetArenaNoVirtual()) {
+      if (this != &from) InternalSwap(&from);
+    } else {
+      CopyFrom(from);
+    }
+    return *this;
+  }
+
+  inline const ::PROTOBUF_NAMESPACE_ID::UnknownFieldSet& unknown_fields() const {
+    return _internal_metadata_.unknown_fields();
+  }
+  inline ::PROTOBUF_NAMESPACE_ID::UnknownFieldSet* mutable_unknown_fields() {
+    return _internal_metadata_.mutable_unknown_fields();
+  }
+
+  static const ::PROTOBUF_NAMESPACE_ID::Descriptor* descriptor() {
+    return GetDescriptor();
+  }
+  static const ::PROTOBUF_NAMESPACE_ID::Descriptor* GetDescriptor() {
+    return GetMetadataStatic().descriptor;
+  }
+  static const ::PROTOBUF_NAMESPACE_ID::Reflection* GetReflection() {
+    return GetMetadataStatic().reflection;
+  }
+  static const SAFE_SOS_REQ& default_instance();
+
+  static void InitAsDefaultInstance();  // FOR INTERNAL USE ONLY
+  static inline const SAFE_SOS_REQ* internal_default_instance() {
+    return reinterpret_cast<const SAFE_SOS_REQ*>(
+               &_SAFE_SOS_REQ_default_instance_);
+  }
+  static constexpr int kIndexInFileMessages =
+    24;
+
+  friend void swap(SAFE_SOS_REQ& a, SAFE_SOS_REQ& b) {
+    a.Swap(&b);
+  }
+  inline void Swap(SAFE_SOS_REQ* other) {
+    if (other == this) return;
+    InternalSwap(other);
+  }
+
+  // implements Message ----------------------------------------------
+
+  inline SAFE_SOS_REQ* New() const final {
+    return CreateMaybeMessage<SAFE_SOS_REQ>(nullptr);
+  }
+
+  SAFE_SOS_REQ* New(::PROTOBUF_NAMESPACE_ID::Arena* arena) const final {
+    return CreateMaybeMessage<SAFE_SOS_REQ>(arena);
+  }
+  void CopyFrom(const ::PROTOBUF_NAMESPACE_ID::Message& from) final;
+  void MergeFrom(const ::PROTOBUF_NAMESPACE_ID::Message& from) final;
+  void CopyFrom(const SAFE_SOS_REQ& from);
+  void MergeFrom(const SAFE_SOS_REQ& from);
+  PROTOBUF_ATTRIBUTE_REINITIALIZES void Clear() final;
+  bool IsInitialized() const final;
+
+  size_t ByteSizeLong() const final;
+  const char* _InternalParse(const char* ptr, ::PROTOBUF_NAMESPACE_ID::internal::ParseContext* ctx) final;
+  ::PROTOBUF_NAMESPACE_ID::uint8* _InternalSerialize(
+      ::PROTOBUF_NAMESPACE_ID::uint8* target, ::PROTOBUF_NAMESPACE_ID::io::EpsCopyOutputStream* stream) const final;
+  int GetCachedSize() const final { return _cached_size_.Get(); }
+
+  private:
+  inline void SharedCtor();
+  inline void SharedDtor();
+  void SetCachedSize(int size) const final;
+  void InternalSwap(SAFE_SOS_REQ* other);
+  friend class ::PROTOBUF_NAMESPACE_ID::internal::AnyMetadata;
+  static ::PROTOBUF_NAMESPACE_ID::StringPiece FullMessageName() {
+    return "SAFE_SOS_REQ";
+  }
+  private:
+  inline ::PROTOBUF_NAMESPACE_ID::Arena* GetArenaNoVirtual() const {
+    return nullptr;
+  }
+  inline void* MaybeArenaPtr() const {
+    return nullptr;
+  }
+  public:
+
+  ::PROTOBUF_NAMESPACE_ID::Metadata GetMetadata() const final;
+  private:
+  static ::PROTOBUF_NAMESPACE_ID::Metadata GetMetadataStatic() {
+    ::PROTOBUF_NAMESPACE_ID::internal::AssignDescriptors(&::descriptor_table_SAFE_2eproto);
+    return ::descriptor_table_SAFE_2eproto.file_level_metadata[kIndexInFileMessages];
+  }
+
+  public:
+
+  // nested types ----------------------------------------------------
+
+  // accessors -------------------------------------------------------
+
+  enum : int {
+    kIdFieldNumber = 1,
+  };
+  // optional .SAFE_PROTOCOL id = 1 [default = ID_PKT_SAFE_SOS_REQ];
+  bool has_id() const;
+  private:
+  bool _internal_has_id() const;
+  public:
+  void clear_id();
+  ::SAFE_PROTOCOL id() const;
+  void set_id(::SAFE_PROTOCOL value);
+  private:
+  ::SAFE_PROTOCOL _internal_id() const;
+  void _internal_set_id(::SAFE_PROTOCOL value);
+  public:
+
+  // @@protoc_insertion_point(class_scope:SAFE_SOS_REQ)
+ private:
+  class _Internal;
+
+  ::PROTOBUF_NAMESPACE_ID::internal::InternalMetadataWithArena _internal_metadata_;
+  ::PROTOBUF_NAMESPACE_ID::internal::HasBits<1> _has_bits_;
+  mutable ::PROTOBUF_NAMESPACE_ID::internal::CachedSize _cached_size_;
+  int id_;
+  friend struct ::TableStruct_SAFE_2eproto;
+};
+// -------------------------------------------------------------------
+
+class SAFE_SOS_RES :
+    public ::PROTOBUF_NAMESPACE_ID::Message /* @@protoc_insertion_point(class_definition:SAFE_SOS_RES) */ {
+ public:
+  SAFE_SOS_RES();
+  virtual ~SAFE_SOS_RES();
+
+  SAFE_SOS_RES(const SAFE_SOS_RES& from);
+  SAFE_SOS_RES(SAFE_SOS_RES&& from) noexcept
+    : SAFE_SOS_RES() {
+    *this = ::std::move(from);
+  }
+
+  inline SAFE_SOS_RES& operator=(const SAFE_SOS_RES& from) {
+    CopyFrom(from);
+    return *this;
+  }
+  inline SAFE_SOS_RES& operator=(SAFE_SOS_RES&& from) noexcept {
+    if (GetArenaNoVirtual() == from.GetArenaNoVirtual()) {
+      if (this != &from) InternalSwap(&from);
+    } else {
+      CopyFrom(from);
+    }
+    return *this;
+  }
+
+  inline const ::PROTOBUF_NAMESPACE_ID::UnknownFieldSet& unknown_fields() const {
+    return _internal_metadata_.unknown_fields();
+  }
+  inline ::PROTOBUF_NAMESPACE_ID::UnknownFieldSet* mutable_unknown_fields() {
+    return _internal_metadata_.mutable_unknown_fields();
+  }
+
+  static const ::PROTOBUF_NAMESPACE_ID::Descriptor* descriptor() {
+    return GetDescriptor();
+  }
+  static const ::PROTOBUF_NAMESPACE_ID::Descriptor* GetDescriptor() {
+    return GetMetadataStatic().descriptor;
+  }
+  static const ::PROTOBUF_NAMESPACE_ID::Reflection* GetReflection() {
+    return GetMetadataStatic().reflection;
+  }
+  static const SAFE_SOS_RES& default_instance();
+
+  static void InitAsDefaultInstance();  // FOR INTERNAL USE ONLY
+  static inline const SAFE_SOS_RES* internal_default_instance() {
+    return reinterpret_cast<const SAFE_SOS_RES*>(
+               &_SAFE_SOS_RES_default_instance_);
+  }
+  static constexpr int kIndexInFileMessages =
+    25;
+
+  friend void swap(SAFE_SOS_RES& a, SAFE_SOS_RES& b) {
+    a.Swap(&b);
+  }
+  inline void Swap(SAFE_SOS_RES* other) {
+    if (other == this) return;
+    InternalSwap(other);
+  }
+
+  // implements Message ----------------------------------------------
+
+  inline SAFE_SOS_RES* New() const final {
+    return CreateMaybeMessage<SAFE_SOS_RES>(nullptr);
+  }
+
+  SAFE_SOS_RES* New(::PROTOBUF_NAMESPACE_ID::Arena* arena) const final {
+    return CreateMaybeMessage<SAFE_SOS_RES>(arena);
+  }
+  void CopyFrom(const ::PROTOBUF_NAMESPACE_ID::Message& from) final;
+  void MergeFrom(const ::PROTOBUF_NAMESPACE_ID::Message& from) final;
+  void CopyFrom(const SAFE_SOS_RES& from);
+  void MergeFrom(const SAFE_SOS_RES& from);
+  PROTOBUF_ATTRIBUTE_REINITIALIZES void Clear() final;
+  bool IsInitialized() const final;
+
+  size_t ByteSizeLong() const final;
+  const char* _InternalParse(const char* ptr, ::PROTOBUF_NAMESPACE_ID::internal::ParseContext* ctx) final;
+  ::PROTOBUF_NAMESPACE_ID::uint8* _InternalSerialize(
+      ::PROTOBUF_NAMESPACE_ID::uint8* target, ::PROTOBUF_NAMESPACE_ID::io::EpsCopyOutputStream* stream) const final;
+  int GetCachedSize() const final { return _cached_size_.Get(); }
+
+  private:
+  inline void SharedCtor();
+  inline void SharedDtor();
+  void SetCachedSize(int size) const final;
+  void InternalSwap(SAFE_SOS_RES* other);
+  friend class ::PROTOBUF_NAMESPACE_ID::internal::AnyMetadata;
+  static ::PROTOBUF_NAMESPACE_ID::StringPiece FullMessageName() {
+    return "SAFE_SOS_RES";
+  }
+  private:
+  inline ::PROTOBUF_NAMESPACE_ID::Arena* GetArenaNoVirtual() const {
+    return nullptr;
+  }
+  inline void* MaybeArenaPtr() const {
+    return nullptr;
+  }
+  public:
+
+  ::PROTOBUF_NAMESPACE_ID::Metadata GetMetadata() const final;
+  private:
+  static ::PROTOBUF_NAMESPACE_ID::Metadata GetMetadataStatic() {
+    ::PROTOBUF_NAMESPACE_ID::internal::AssignDescriptors(&::descriptor_table_SAFE_2eproto);
+    return ::descriptor_table_SAFE_2eproto.file_level_metadata[kIndexInFileMessages];
+  }
+
+  public:
+
+  // nested types ----------------------------------------------------
+
+  // accessors -------------------------------------------------------
+
+  enum : int {
+    kVarResultFieldNumber = 2,
+    kIdFieldNumber = 1,
+  };
+  // optional .SAFE_RESULT var_result = 2;
+  bool has_var_result() const;
+  private:
+  bool _internal_has_var_result() const;
+  public:
+  void clear_var_result();
+  ::SAFE_RESULT var_result() const;
+  void set_var_result(::SAFE_RESULT value);
+  private:
+  ::SAFE_RESULT _internal_var_result() const;
+  void _internal_set_var_result(::SAFE_RESULT value);
+  public:
+
+  // optional .SAFE_PROTOCOL id = 1 [default = ID_PKT_SAFE_SOS_RES];
+  bool has_id() const;
+  private:
+  bool _internal_has_id() const;
+  public:
+  void clear_id();
+  ::SAFE_PROTOCOL id() const;
+  void set_id(::SAFE_PROTOCOL value);
+  private:
+  ::SAFE_PROTOCOL _internal_id() const;
+  void _internal_set_id(::SAFE_PROTOCOL value);
+  public:
+
+  // @@protoc_insertion_point(class_scope:SAFE_SOS_RES)
+ private:
+  class _Internal;
+
+  ::PROTOBUF_NAMESPACE_ID::internal::InternalMetadataWithArena _internal_metadata_;
+  ::PROTOBUF_NAMESPACE_ID::internal::HasBits<1> _has_bits_;
+  mutable ::PROTOBUF_NAMESPACE_ID::internal::CachedSize _cached_size_;
+  int var_result_;
+  int id_;
+  friend struct ::TableStruct_SAFE_2eproto;
+};
+// -------------------------------------------------------------------
+
+class SAFE_SOS_CLOSE_REQ :
+    public ::PROTOBUF_NAMESPACE_ID::Message /* @@protoc_insertion_point(class_definition:SAFE_SOS_CLOSE_REQ) */ {
+ public:
+  SAFE_SOS_CLOSE_REQ();
+  virtual ~SAFE_SOS_CLOSE_REQ();
+
+  SAFE_SOS_CLOSE_REQ(const SAFE_SOS_CLOSE_REQ& from);
+  SAFE_SOS_CLOSE_REQ(SAFE_SOS_CLOSE_REQ&& from) noexcept
+    : SAFE_SOS_CLOSE_REQ() {
+    *this = ::std::move(from);
+  }
+
+  inline SAFE_SOS_CLOSE_REQ& operator=(const SAFE_SOS_CLOSE_REQ& from) {
+    CopyFrom(from);
+    return *this;
+  }
+  inline SAFE_SOS_CLOSE_REQ& operator=(SAFE_SOS_CLOSE_REQ&& from) noexcept {
+    if (GetArenaNoVirtual() == from.GetArenaNoVirtual()) {
+      if (this != &from) InternalSwap(&from);
+    } else {
+      CopyFrom(from);
+    }
+    return *this;
+  }
+
+  inline const ::PROTOBUF_NAMESPACE_ID::UnknownFieldSet& unknown_fields() const {
+    return _internal_metadata_.unknown_fields();
+  }
+  inline ::PROTOBUF_NAMESPACE_ID::UnknownFieldSet* mutable_unknown_fields() {
+    return _internal_metadata_.mutable_unknown_fields();
+  }
+
+  static const ::PROTOBUF_NAMESPACE_ID::Descriptor* descriptor() {
+    return GetDescriptor();
+  }
+  static const ::PROTOBUF_NAMESPACE_ID::Descriptor* GetDescriptor() {
+    return GetMetadataStatic().descriptor;
+  }
+  static const ::PROTOBUF_NAMESPACE_ID::Reflection* GetReflection() {
+    return GetMetadataStatic().reflection;
+  }
+  static const SAFE_SOS_CLOSE_REQ& default_instance();
+
+  static void InitAsDefaultInstance();  // FOR INTERNAL USE ONLY
+  static inline const SAFE_SOS_CLOSE_REQ* internal_default_instance() {
+    return reinterpret_cast<const SAFE_SOS_CLOSE_REQ*>(
+               &_SAFE_SOS_CLOSE_REQ_default_instance_);
+  }
+  static constexpr int kIndexInFileMessages =
+    26;
+
+  friend void swap(SAFE_SOS_CLOSE_REQ& a, SAFE_SOS_CLOSE_REQ& b) {
+    a.Swap(&b);
+  }
+  inline void Swap(SAFE_SOS_CLOSE_REQ* other) {
+    if (other == this) return;
+    InternalSwap(other);
+  }
+
+  // implements Message ----------------------------------------------
+
+  inline SAFE_SOS_CLOSE_REQ* New() const final {
+    return CreateMaybeMessage<SAFE_SOS_CLOSE_REQ>(nullptr);
+  }
+
+  SAFE_SOS_CLOSE_REQ* New(::PROTOBUF_NAMESPACE_ID::Arena* arena) const final {
+    return CreateMaybeMessage<SAFE_SOS_CLOSE_REQ>(arena);
+  }
+  void CopyFrom(const ::PROTOBUF_NAMESPACE_ID::Message& from) final;
+  void MergeFrom(const ::PROTOBUF_NAMESPACE_ID::Message& from) final;
+  void CopyFrom(const SAFE_SOS_CLOSE_REQ& from);
+  void MergeFrom(const SAFE_SOS_CLOSE_REQ& from);
+  PROTOBUF_ATTRIBUTE_REINITIALIZES void Clear() final;
+  bool IsInitialized() const final;
+
+  size_t ByteSizeLong() const final;
+  const char* _InternalParse(const char* ptr, ::PROTOBUF_NAMESPACE_ID::internal::ParseContext* ctx) final;
+  ::PROTOBUF_NAMESPACE_ID::uint8* _InternalSerialize(
+      ::PROTOBUF_NAMESPACE_ID::uint8* target, ::PROTOBUF_NAMESPACE_ID::io::EpsCopyOutputStream* stream) const final;
+  int GetCachedSize() const final { return _cached_size_.Get(); }
+
+  private:
+  inline void SharedCtor();
+  inline void SharedDtor();
+  void SetCachedSize(int size) const final;
+  void InternalSwap(SAFE_SOS_CLOSE_REQ* other);
+  friend class ::PROTOBUF_NAMESPACE_ID::internal::AnyMetadata;
+  static ::PROTOBUF_NAMESPACE_ID::StringPiece FullMessageName() {
+    return "SAFE_SOS_CLOSE_REQ";
+  }
+  private:
+  inline ::PROTOBUF_NAMESPACE_ID::Arena* GetArenaNoVirtual() const {
+    return nullptr;
+  }
+  inline void* MaybeArenaPtr() const {
+    return nullptr;
+  }
+  public:
+
+  ::PROTOBUF_NAMESPACE_ID::Metadata GetMetadata() const final;
+  private:
+  static ::PROTOBUF_NAMESPACE_ID::Metadata GetMetadataStatic() {
+    ::PROTOBUF_NAMESPACE_ID::internal::AssignDescriptors(&::descriptor_table_SAFE_2eproto);
+    return ::descriptor_table_SAFE_2eproto.file_level_metadata[kIndexInFileMessages];
+  }
+
+  public:
+
+  // nested types ----------------------------------------------------
+
+  // accessors -------------------------------------------------------
+
+  enum : int {
+    kVarIndexFieldNumber = 2,
+    kIdFieldNumber = 1,
+  };
+  // optional int64 var_index = 2;
+  bool has_var_index() const;
+  private:
+  bool _internal_has_var_index() const;
+  public:
+  void clear_var_index();
+  ::PROTOBUF_NAMESPACE_ID::int64 var_index() const;
+  void set_var_index(::PROTOBUF_NAMESPACE_ID::int64 value);
+  private:
+  ::PROTOBUF_NAMESPACE_ID::int64 _internal_var_index() const;
+  void _internal_set_var_index(::PROTOBUF_NAMESPACE_ID::int64 value);
+  public:
+
+  // optional .SAFE_PROTOCOL id = 1 [default = ID_PKT_SAFE_SOS_CLOSE_REQ];
+  bool has_id() const;
+  private:
+  bool _internal_has_id() const;
+  public:
+  void clear_id();
+  ::SAFE_PROTOCOL id() const;
+  void set_id(::SAFE_PROTOCOL value);
+  private:
+  ::SAFE_PROTOCOL _internal_id() const;
+  void _internal_set_id(::SAFE_PROTOCOL value);
+  public:
+
+  // @@protoc_insertion_point(class_scope:SAFE_SOS_CLOSE_REQ)
+ private:
+  class _Internal;
+
+  ::PROTOBUF_NAMESPACE_ID::internal::InternalMetadataWithArena _internal_metadata_;
+  ::PROTOBUF_NAMESPACE_ID::internal::HasBits<1> _has_bits_;
+  mutable ::PROTOBUF_NAMESPACE_ID::internal::CachedSize _cached_size_;
+  ::PROTOBUF_NAMESPACE_ID::int64 var_index_;
+  int id_;
+  friend struct ::TableStruct_SAFE_2eproto;
+};
+// -------------------------------------------------------------------
+
+class SAFE_SOS_CLOSE_RES :
+    public ::PROTOBUF_NAMESPACE_ID::Message /* @@protoc_insertion_point(class_definition:SAFE_SOS_CLOSE_RES) */ {
+ public:
+  SAFE_SOS_CLOSE_RES();
+  virtual ~SAFE_SOS_CLOSE_RES();
+
+  SAFE_SOS_CLOSE_RES(const SAFE_SOS_CLOSE_RES& from);
+  SAFE_SOS_CLOSE_RES(SAFE_SOS_CLOSE_RES&& from) noexcept
+    : SAFE_SOS_CLOSE_RES() {
+    *this = ::std::move(from);
+  }
+
+  inline SAFE_SOS_CLOSE_RES& operator=(const SAFE_SOS_CLOSE_RES& from) {
+    CopyFrom(from);
+    return *this;
+  }
+  inline SAFE_SOS_CLOSE_RES& operator=(SAFE_SOS_CLOSE_RES&& from) noexcept {
+    if (GetArenaNoVirtual() == from.GetArenaNoVirtual()) {
+      if (this != &from) InternalSwap(&from);
+    } else {
+      CopyFrom(from);
+    }
+    return *this;
+  }
+
+  inline const ::PROTOBUF_NAMESPACE_ID::UnknownFieldSet& unknown_fields() const {
+    return _internal_metadata_.unknown_fields();
+  }
+  inline ::PROTOBUF_NAMESPACE_ID::UnknownFieldSet* mutable_unknown_fields() {
+    return _internal_metadata_.mutable_unknown_fields();
+  }
+
+  static const ::PROTOBUF_NAMESPACE_ID::Descriptor* descriptor() {
+    return GetDescriptor();
+  }
+  static const ::PROTOBUF_NAMESPACE_ID::Descriptor* GetDescriptor() {
+    return GetMetadataStatic().descriptor;
+  }
+  static const ::PROTOBUF_NAMESPACE_ID::Reflection* GetReflection() {
+    return GetMetadataStatic().reflection;
+  }
+  static const SAFE_SOS_CLOSE_RES& default_instance();
+
+  static void InitAsDefaultInstance();  // FOR INTERNAL USE ONLY
+  static inline const SAFE_SOS_CLOSE_RES* internal_default_instance() {
+    return reinterpret_cast<const SAFE_SOS_CLOSE_RES*>(
+               &_SAFE_SOS_CLOSE_RES_default_instance_);
+  }
+  static constexpr int kIndexInFileMessages =
+    27;
+
+  friend void swap(SAFE_SOS_CLOSE_RES& a, SAFE_SOS_CLOSE_RES& b) {
+    a.Swap(&b);
+  }
+  inline void Swap(SAFE_SOS_CLOSE_RES* other) {
+    if (other == this) return;
+    InternalSwap(other);
+  }
+
+  // implements Message ----------------------------------------------
+
+  inline SAFE_SOS_CLOSE_RES* New() const final {
+    return CreateMaybeMessage<SAFE_SOS_CLOSE_RES>(nullptr);
+  }
+
+  SAFE_SOS_CLOSE_RES* New(::PROTOBUF_NAMESPACE_ID::Arena* arena) const final {
+    return CreateMaybeMessage<SAFE_SOS_CLOSE_RES>(arena);
+  }
+  void CopyFrom(const ::PROTOBUF_NAMESPACE_ID::Message& from) final;
+  void MergeFrom(const ::PROTOBUF_NAMESPACE_ID::Message& from) final;
+  void CopyFrom(const SAFE_SOS_CLOSE_RES& from);
+  void MergeFrom(const SAFE_SOS_CLOSE_RES& from);
+  PROTOBUF_ATTRIBUTE_REINITIALIZES void Clear() final;
+  bool IsInitialized() const final;
+
+  size_t ByteSizeLong() const final;
+  const char* _InternalParse(const char* ptr, ::PROTOBUF_NAMESPACE_ID::internal::ParseContext* ctx) final;
+  ::PROTOBUF_NAMESPACE_ID::uint8* _InternalSerialize(
+      ::PROTOBUF_NAMESPACE_ID::uint8* target, ::PROTOBUF_NAMESPACE_ID::io::EpsCopyOutputStream* stream) const final;
+  int GetCachedSize() const final { return _cached_size_.Get(); }
+
+  private:
+  inline void SharedCtor();
+  inline void SharedDtor();
+  void SetCachedSize(int size) const final;
+  void InternalSwap(SAFE_SOS_CLOSE_RES* other);
+  friend class ::PROTOBUF_NAMESPACE_ID::internal::AnyMetadata;
+  static ::PROTOBUF_NAMESPACE_ID::StringPiece FullMessageName() {
+    return "SAFE_SOS_CLOSE_RES";
+  }
+  private:
+  inline ::PROTOBUF_NAMESPACE_ID::Arena* GetArenaNoVirtual() const {
+    return nullptr;
+  }
+  inline void* MaybeArenaPtr() const {
+    return nullptr;
+  }
+  public:
+
+  ::PROTOBUF_NAMESPACE_ID::Metadata GetMetadata() const final;
+  private:
+  static ::PROTOBUF_NAMESPACE_ID::Metadata GetMetadataStatic() {
+    ::PROTOBUF_NAMESPACE_ID::internal::AssignDescriptors(&::descriptor_table_SAFE_2eproto);
+    return ::descriptor_table_SAFE_2eproto.file_level_metadata[kIndexInFileMessages];
+  }
+
+  public:
+
+  // nested types ----------------------------------------------------
+
+  // accessors -------------------------------------------------------
+
+  enum : int {
+    kVarResultFieldNumber = 2,
+    kIdFieldNumber = 1,
+  };
+  // optional .SAFE_RESULT var_result = 2;
+  bool has_var_result() const;
+  private:
+  bool _internal_has_var_result() const;
+  public:
+  void clear_var_result();
+  ::SAFE_RESULT var_result() const;
+  void set_var_result(::SAFE_RESULT value);
+  private:
+  ::SAFE_RESULT _internal_var_result() const;
+  void _internal_set_var_result(::SAFE_RESULT value);
+  public:
+
+  // optional .SAFE_PROTOCOL id = 1 [default = ID_PKT_SAFE_SOS_CLOSE_RES];
+  bool has_id() const;
+  private:
+  bool _internal_has_id() const;
+  public:
+  void clear_id();
+  ::SAFE_PROTOCOL id() const;
+  void set_id(::SAFE_PROTOCOL value);
+  private:
+  ::SAFE_PROTOCOL _internal_id() const;
+  void _internal_set_id(::SAFE_PROTOCOL value);
+  public:
+
+  // @@protoc_insertion_point(class_scope:SAFE_SOS_CLOSE_RES)
+ private:
+  class _Internal;
+
+  ::PROTOBUF_NAMESPACE_ID::internal::InternalMetadataWithArena _internal_metadata_;
+  ::PROTOBUF_NAMESPACE_ID::internal::HasBits<1> _has_bits_;
+  mutable ::PROTOBUF_NAMESPACE_ID::internal::CachedSize _cached_size_;
+  int var_result_;
+  int id_;
+  friend struct ::TableStruct_SAFE_2eproto;
+};
+// -------------------------------------------------------------------
+
+class SAFE_PUSH_TOKEN_REQ :
+    public ::PROTOBUF_NAMESPACE_ID::Message /* @@protoc_insertion_point(class_definition:SAFE_PUSH_TOKEN_REQ) */ {
+ public:
+  SAFE_PUSH_TOKEN_REQ();
+  virtual ~SAFE_PUSH_TOKEN_REQ();
+
+  SAFE_PUSH_TOKEN_REQ(const SAFE_PUSH_TOKEN_REQ& from);
+  SAFE_PUSH_TOKEN_REQ(SAFE_PUSH_TOKEN_REQ&& from) noexcept
+    : SAFE_PUSH_TOKEN_REQ() {
+    *this = ::std::move(from);
+  }
+
+  inline SAFE_PUSH_TOKEN_REQ& operator=(const SAFE_PUSH_TOKEN_REQ& from) {
+    CopyFrom(from);
+    return *this;
+  }
+  inline SAFE_PUSH_TOKEN_REQ& operator=(SAFE_PUSH_TOKEN_REQ&& from) noexcept {
+    if (GetArenaNoVirtual() == from.GetArenaNoVirtual()) {
+      if (this != &from) InternalSwap(&from);
+    } else {
+      CopyFrom(from);
+    }
+    return *this;
+  }
+
+  inline const ::PROTOBUF_NAMESPACE_ID::UnknownFieldSet& unknown_fields() const {
+    return _internal_metadata_.unknown_fields();
+  }
+  inline ::PROTOBUF_NAMESPACE_ID::UnknownFieldSet* mutable_unknown_fields() {
+    return _internal_metadata_.mutable_unknown_fields();
+  }
+
+  static const ::PROTOBUF_NAMESPACE_ID::Descriptor* descriptor() {
+    return GetDescriptor();
+  }
+  static const ::PROTOBUF_NAMESPACE_ID::Descriptor* GetDescriptor() {
+    return GetMetadataStatic().descriptor;
+  }
+  static const ::PROTOBUF_NAMESPACE_ID::Reflection* GetReflection() {
+    return GetMetadataStatic().reflection;
+  }
+  static const SAFE_PUSH_TOKEN_REQ& default_instance();
+
+  static void InitAsDefaultInstance();  // FOR INTERNAL USE ONLY
+  static inline const SAFE_PUSH_TOKEN_REQ* internal_default_instance() {
+    return reinterpret_cast<const SAFE_PUSH_TOKEN_REQ*>(
+               &_SAFE_PUSH_TOKEN_REQ_default_instance_);
+  }
+  static constexpr int kIndexInFileMessages =
+    28;
+
+  friend void swap(SAFE_PUSH_TOKEN_REQ& a, SAFE_PUSH_TOKEN_REQ& b) {
+    a.Swap(&b);
+  }
+  inline void Swap(SAFE_PUSH_TOKEN_REQ* other) {
+    if (other == this) return;
+    InternalSwap(other);
+  }
+
+  // implements Message ----------------------------------------------
+
+  inline SAFE_PUSH_TOKEN_REQ* New() const final {
+    return CreateMaybeMessage<SAFE_PUSH_TOKEN_REQ>(nullptr);
+  }
+
+  SAFE_PUSH_TOKEN_REQ* New(::PROTOBUF_NAMESPACE_ID::Arena* arena) const final {
+    return CreateMaybeMessage<SAFE_PUSH_TOKEN_REQ>(arena);
+  }
+  void CopyFrom(const ::PROTOBUF_NAMESPACE_ID::Message& from) final;
+  void MergeFrom(const ::PROTOBUF_NAMESPACE_ID::Message& from) final;
+  void CopyFrom(const SAFE_PUSH_TOKEN_REQ& from);
+  void MergeFrom(const SAFE_PUSH_TOKEN_REQ& from);
+  PROTOBUF_ATTRIBUTE_REINITIALIZES void Clear() final;
+  bool IsInitialized() const final;
+
+  size_t ByteSizeLong() const final;
+  const char* _InternalParse(const char* ptr, ::PROTOBUF_NAMESPACE_ID::internal::ParseContext* ctx) final;
+  ::PROTOBUF_NAMESPACE_ID::uint8* _InternalSerialize(
+      ::PROTOBUF_NAMESPACE_ID::uint8* target, ::PROTOBUF_NAMESPACE_ID::io::EpsCopyOutputStream* stream) const final;
+  int GetCachedSize() const final { return _cached_size_.Get(); }
+
+  private:
+  inline void SharedCtor();
+  inline void SharedDtor();
+  void SetCachedSize(int size) const final;
+  void InternalSwap(SAFE_PUSH_TOKEN_REQ* other);
+  friend class ::PROTOBUF_NAMESPACE_ID::internal::AnyMetadata;
+  static ::PROTOBUF_NAMESPACE_ID::StringPiece FullMessageName() {
+    return "SAFE_PUSH_TOKEN_REQ";
+  }
+  private:
+  inline ::PROTOBUF_NAMESPACE_ID::Arena* GetArenaNoVirtual() const {
+    return nullptr;
+  }
+  inline void* MaybeArenaPtr() const {
+    return nullptr;
+  }
+  public:
+
+  ::PROTOBUF_NAMESPACE_ID::Metadata GetMetadata() const final;
+  private:
+  static ::PROTOBUF_NAMESPACE_ID::Metadata GetMetadataStatic() {
+    ::PROTOBUF_NAMESPACE_ID::internal::AssignDescriptors(&::descriptor_table_SAFE_2eproto);
+    return ::descriptor_table_SAFE_2eproto.file_level_metadata[kIndexInFileMessages];
+  }
+
+  public:
+
+  // nested types ----------------------------------------------------
+
+  // accessors -------------------------------------------------------
+
+  enum : int {
+    kVarTokenFieldNumber = 2,
+    kIdFieldNumber = 1,
+  };
+  // optional string var_token = 2;
+  bool has_var_token() const;
+  private:
+  bool _internal_has_var_token() const;
+  public:
+  void clear_var_token();
+  const std::string& var_token() const;
+  void set_var_token(const std::string& value);
+  void set_var_token(std::string&& value);
+  void set_var_token(const char* value);
+  void set_var_token(const char* value, size_t size);
+  std::string* mutable_var_token();
+  std::string* release_var_token();
+  void set_allocated_var_token(std::string* var_token);
+  private:
+  const std::string& _internal_var_token() const;
+  void _internal_set_var_token(const std::string& value);
+  std::string* _internal_mutable_var_token();
+  public:
+
+  // optional .SAFE_PROTOCOL id = 1 [default = ID_PKT_SAFE_PUSH_TOKEN_REQ];
+  bool has_id() const;
+  private:
+  bool _internal_has_id() const;
+  public:
+  void clear_id();
+  ::SAFE_PROTOCOL id() const;
+  void set_id(::SAFE_PROTOCOL value);
+  private:
+  ::SAFE_PROTOCOL _internal_id() const;
+  void _internal_set_id(::SAFE_PROTOCOL value);
+  public:
+
+  // @@protoc_insertion_point(class_scope:SAFE_PUSH_TOKEN_REQ)
+ private:
+  class _Internal;
+
+  ::PROTOBUF_NAMESPACE_ID::internal::InternalMetadataWithArena _internal_metadata_;
+  ::PROTOBUF_NAMESPACE_ID::internal::HasBits<1> _has_bits_;
+  mutable ::PROTOBUF_NAMESPACE_ID::internal::CachedSize _cached_size_;
+  ::PROTOBUF_NAMESPACE_ID::internal::ArenaStringPtr var_token_;
+  int id_;
+  friend struct ::TableStruct_SAFE_2eproto;
+};
+// -------------------------------------------------------------------
+
+class SAFE_PUSH_TOKEN_RES :
+    public ::PROTOBUF_NAMESPACE_ID::Message /* @@protoc_insertion_point(class_definition:SAFE_PUSH_TOKEN_RES) */ {
+ public:
+  SAFE_PUSH_TOKEN_RES();
+  virtual ~SAFE_PUSH_TOKEN_RES();
+
+  SAFE_PUSH_TOKEN_RES(const SAFE_PUSH_TOKEN_RES& from);
+  SAFE_PUSH_TOKEN_RES(SAFE_PUSH_TOKEN_RES&& from) noexcept
+    : SAFE_PUSH_TOKEN_RES() {
+    *this = ::std::move(from);
+  }
+
+  inline SAFE_PUSH_TOKEN_RES& operator=(const SAFE_PUSH_TOKEN_RES& from) {
+    CopyFrom(from);
+    return *this;
+  }
+  inline SAFE_PUSH_TOKEN_RES& operator=(SAFE_PUSH_TOKEN_RES&& from) noexcept {
+    if (GetArenaNoVirtual() == from.GetArenaNoVirtual()) {
+      if (this != &from) InternalSwap(&from);
+    } else {
+      CopyFrom(from);
+    }
+    return *this;
+  }
+
+  inline const ::PROTOBUF_NAMESPACE_ID::UnknownFieldSet& unknown_fields() const {
+    return _internal_metadata_.unknown_fields();
+  }
+  inline ::PROTOBUF_NAMESPACE_ID::UnknownFieldSet* mutable_unknown_fields() {
+    return _internal_metadata_.mutable_unknown_fields();
+  }
+
+  static const ::PROTOBUF_NAMESPACE_ID::Descriptor* descriptor() {
+    return GetDescriptor();
+  }
+  static const ::PROTOBUF_NAMESPACE_ID::Descriptor* GetDescriptor() {
+    return GetMetadataStatic().descriptor;
+  }
+  static const ::PROTOBUF_NAMESPACE_ID::Reflection* GetReflection() {
+    return GetMetadataStatic().reflection;
+  }
+  static const SAFE_PUSH_TOKEN_RES& default_instance();
+
+  static void InitAsDefaultInstance();  // FOR INTERNAL USE ONLY
+  static inline const SAFE_PUSH_TOKEN_RES* internal_default_instance() {
+    return reinterpret_cast<const SAFE_PUSH_TOKEN_RES*>(
+               &_SAFE_PUSH_TOKEN_RES_default_instance_);
+  }
+  static constexpr int kIndexInFileMessages =
+    29;
+
+  friend void swap(SAFE_PUSH_TOKEN_RES& a, SAFE_PUSH_TOKEN_RES& b) {
+    a.Swap(&b);
+  }
+  inline void Swap(SAFE_PUSH_TOKEN_RES* other) {
+    if (other == this) return;
+    InternalSwap(other);
+  }
+
+  // implements Message ----------------------------------------------
+
+  inline SAFE_PUSH_TOKEN_RES* New() const final {
+    return CreateMaybeMessage<SAFE_PUSH_TOKEN_RES>(nullptr);
+  }
+
+  SAFE_PUSH_TOKEN_RES* New(::PROTOBUF_NAMESPACE_ID::Arena* arena) const final {
+    return CreateMaybeMessage<SAFE_PUSH_TOKEN_RES>(arena);
+  }
+  void CopyFrom(const ::PROTOBUF_NAMESPACE_ID::Message& from) final;
+  void MergeFrom(const ::PROTOBUF_NAMESPACE_ID::Message& from) final;
+  void CopyFrom(const SAFE_PUSH_TOKEN_RES& from);
+  void MergeFrom(const SAFE_PUSH_TOKEN_RES& from);
+  PROTOBUF_ATTRIBUTE_REINITIALIZES void Clear() final;
+  bool IsInitialized() const final;
+
+  size_t ByteSizeLong() const final;
+  const char* _InternalParse(const char* ptr, ::PROTOBUF_NAMESPACE_ID::internal::ParseContext* ctx) final;
+  ::PROTOBUF_NAMESPACE_ID::uint8* _InternalSerialize(
+      ::PROTOBUF_NAMESPACE_ID::uint8* target, ::PROTOBUF_NAMESPACE_ID::io::EpsCopyOutputStream* stream) const final;
+  int GetCachedSize() const final { return _cached_size_.Get(); }
+
+  private:
+  inline void SharedCtor();
+  inline void SharedDtor();
+  void SetCachedSize(int size) const final;
+  void InternalSwap(SAFE_PUSH_TOKEN_RES* other);
+  friend class ::PROTOBUF_NAMESPACE_ID::internal::AnyMetadata;
+  static ::PROTOBUF_NAMESPACE_ID::StringPiece FullMessageName() {
+    return "SAFE_PUSH_TOKEN_RES";
+  }
+  private:
+  inline ::PROTOBUF_NAMESPACE_ID::Arena* GetArenaNoVirtual() const {
+    return nullptr;
+  }
+  inline void* MaybeArenaPtr() const {
+    return nullptr;
+  }
+  public:
+
+  ::PROTOBUF_NAMESPACE_ID::Metadata GetMetadata() const final;
+  private:
+  static ::PROTOBUF_NAMESPACE_ID::Metadata GetMetadataStatic() {
+    ::PROTOBUF_NAMESPACE_ID::internal::AssignDescriptors(&::descriptor_table_SAFE_2eproto);
+    return ::descriptor_table_SAFE_2eproto.file_level_metadata[kIndexInFileMessages];
+  }
+
+  public:
+
+  // nested types ----------------------------------------------------
+
+  // accessors -------------------------------------------------------
+
+  enum : int {
+    kVarResultFieldNumber = 2,
+    kIdFieldNumber = 1,
+  };
+  // optional .SAFE_RESULT var_result = 2;
+  bool has_var_result() const;
+  private:
+  bool _internal_has_var_result() const;
+  public:
+  void clear_var_result();
+  ::SAFE_RESULT var_result() const;
+  void set_var_result(::SAFE_RESULT value);
+  private:
+  ::SAFE_RESULT _internal_var_result() const;
+  void _internal_set_var_result(::SAFE_RESULT value);
+  public:
+
+  // optional .SAFE_PROTOCOL id = 1 [default = ID_PKT_SAFE_PUSH_TOKEN_RES];
+  bool has_id() const;
+  private:
+  bool _internal_has_id() const;
+  public:
+  void clear_id();
+  ::SAFE_PROTOCOL id() const;
+  void set_id(::SAFE_PROTOCOL value);
+  private:
+  ::SAFE_PROTOCOL _internal_id() const;
+  void _internal_set_id(::SAFE_PROTOCOL value);
+  public:
+
+  // @@protoc_insertion_point(class_scope:SAFE_PUSH_TOKEN_RES)
+ private:
+  class _Internal;
+
+  ::PROTOBUF_NAMESPACE_ID::internal::InternalMetadataWithArena _internal_metadata_;
+  ::PROTOBUF_NAMESPACE_ID::internal::HasBits<1> _has_bits_;
+  mutable ::PROTOBUF_NAMESPACE_ID::internal::CachedSize _cached_size_;
+  int var_result_;
+  int id_;
+  friend struct ::TableStruct_SAFE_2eproto;
+};
+// -------------------------------------------------------------------
+
+class SAFE_ALERT_NTY :
+    public ::PROTOBUF_NAMESPACE_ID::Message /* @@protoc_insertion_point(class_definition:SAFE_ALERT_NTY) */ {
+ public:
+  SAFE_ALERT_NTY();
+  virtual ~SAFE_ALERT_NTY();
+
+  SAFE_ALERT_NTY(const SAFE_ALERT_NTY& from);
+  SAFE_ALERT_NTY(SAFE_ALERT_NTY&& from) noexcept
+    : SAFE_ALERT_NTY() {
+    *this = ::std::move(from);
+  }
+
+  inline SAFE_ALERT_NTY& operator=(const SAFE_ALERT_NTY& from) {
+    CopyFrom(from);
+    return *this;
+  }
+  inline SAFE_ALERT_NTY& operator=(SAFE_ALERT_NTY&& from) noexcept {
+    if (GetArenaNoVirtual() == from.GetArenaNoVirtual()) {
+      if (this != &from) InternalSwap(&from);
+    } else {
+      CopyFrom(from);
+    }
+    return *this;
+  }
+
+  inline const ::PROTOBUF_NAMESPACE_ID::UnknownFieldSet& unknown_fields() const {
+    return _internal_metadata_.unknown_fields();
+  }
+  inline ::PROTOBUF_NAMESPACE_ID::UnknownFieldSet* mutable_unknown_fields() {
+    return _internal_metadata_.mutable_unknown_fields();
+  }
+
+  static const ::PROTOBUF_NAMESPACE_ID::Descriptor* descriptor() {
+    return GetDescriptor();
+  }
+  static const ::PROTOBUF_NAMESPACE_ID::Descriptor* GetDescriptor() {
+    return GetMetadataStatic().descriptor;
+  }
+  static const ::PROTOBUF_NAMESPACE_ID::Reflection* GetReflection() {
+    return GetMetadataStatic().reflection;
+  }
+  static const SAFE_ALERT_NTY& default_instance();
+
+  static void InitAsDefaultInstance();  // FOR INTERNAL USE ONLY
+  static inline const SAFE_ALERT_NTY* internal_default_instance() {
+    return reinterpret_cast<const SAFE_ALERT_NTY*>(
+               &_SAFE_ALERT_NTY_default_instance_);
+  }
+  static constexpr int kIndexInFileMessages =
+    30;
+
+  friend void swap(SAFE_ALERT_NTY& a, SAFE_ALERT_NTY& b) {
+    a.Swap(&b);
+  }
+  inline void Swap(SAFE_ALERT_NTY* other) {
+    if (other == this) return;
+    InternalSwap(other);
+  }
+
+  // implements Message ----------------------------------------------
+
+  inline SAFE_ALERT_NTY* New() const final {
+    return CreateMaybeMessage<SAFE_ALERT_NTY>(nullptr);
+  }
+
+  SAFE_ALERT_NTY* New(::PROTOBUF_NAMESPACE_ID::Arena* arena) const final {
+    return CreateMaybeMessage<SAFE_ALERT_NTY>(arena);
+  }
+  void CopyFrom(const ::PROTOBUF_NAMESPACE_ID::Message& from) final;
+  void MergeFrom(const ::PROTOBUF_NAMESPACE_ID::Message& from) final;
+  void CopyFrom(const SAFE_ALERT_NTY& from);
+  void MergeFrom(const SAFE_ALERT_NTY& from);
+  PROTOBUF_ATTRIBUTE_REINITIALIZES void Clear() final;
+  bool IsInitialized() const final;
+
+  size_t ByteSizeLong() const final;
+  const char* _InternalParse(const char* ptr, ::PROTOBUF_NAMESPACE_ID::internal::ParseContext* ctx) final;
+  ::PROTOBUF_NAMESPACE_ID::uint8* _InternalSerialize(
+      ::PROTOBUF_NAMESPACE_ID::uint8* target, ::PROTOBUF_NAMESPACE_ID::io::EpsCopyOutputStream* stream) const final;
+  int GetCachedSize() const final { return _cached_size_.Get(); }
+
+  private:
+  inline void SharedCtor();
+  inline void SharedDtor();
+  void SetCachedSize(int size) const final;
+  void InternalSwap(SAFE_ALERT_NTY* other);
+  friend class ::PROTOBUF_NAMESPACE_ID::internal::AnyMetadata;
+  static ::PROTOBUF_NAMESPACE_ID::StringPiece FullMessageName() {
+    return "SAFE_ALERT_NTY";
+  }
+  private:
+  inline ::PROTOBUF_NAMESPACE_ID::Arena* GetArenaNoVirtual() const {
+    return nullptr;
+  }
+  inline void* MaybeArenaPtr() const {
+    return nullptr;
+  }
+  public:
+
+  ::PROTOBUF_NAMESPACE_ID::Metadata GetMetadata() const final;
+  private:
+  static ::PROTOBUF_NAMESPACE_ID::Metadata GetMetadataStatic() {
+    ::PROTOBUF_NAMESPACE_ID::internal::AssignDescriptors(&::descriptor_table_SAFE_2eproto);
+    return ::descriptor_table_SAFE_2eproto.file_level_metadata[kIndexInFileMessages];
+  }
+
+  public:
+
+  // nested types ----------------------------------------------------
+
+  // accessors -------------------------------------------------------
+
+  enum : int {
+    kVarTitleFieldNumber = 3,
+    kVarBodyFieldNumber = 4,
+    kVarTagFieldNumber = 5,
+    kVarKindFieldNumber = 2,
+    kIdFieldNumber = 1,
+  };
+  // optional string var_title = 3;
+  bool has_var_title() const;
+  private:
+  bool _internal_has_var_title() const;
+  public:
+  void clear_var_title();
+  const std::string& var_title() const;
+  void set_var_title(const std::string& value);
+  void set_var_title(std::string&& value);
+  void set_var_title(const char* value);
+  void set_var_title(const char* value, size_t size);
+  std::string* mutable_var_title();
+  std::string* release_var_title();
+  void set_allocated_var_title(std::string* var_title);
+  private:
+  const std::string& _internal_var_title() const;
+  void _internal_set_var_title(const std::string& value);
+  std::string* _internal_mutable_var_title();
+  public:
+
+  // optional string var_body = 4;
+  bool has_var_body() const;
+  private:
+  bool _internal_has_var_body() const;
+  public:
+  void clear_var_body();
+  const std::string& var_body() const;
+  void set_var_body(const std::string& value);
+  void set_var_body(std::string&& value);
+  void set_var_body(const char* value);
+  void set_var_body(const char* value, size_t size);
+  std::string* mutable_var_body();
+  std::string* release_var_body();
+  void set_allocated_var_body(std::string* var_body);
+  private:
+  const std::string& _internal_var_body() const;
+  void _internal_set_var_body(const std::string& value);
+  std::string* _internal_mutable_var_body();
+  public:
+
+  // optional string var_tag = 5;
+  bool has_var_tag() const;
+  private:
+  bool _internal_has_var_tag() const;
+  public:
+  void clear_var_tag();
+  const std::string& var_tag() const;
+  void set_var_tag(const std::string& value);
+  void set_var_tag(std::string&& value);
+  void set_var_tag(const char* value);
+  void set_var_tag(const char* value, size_t size);
+  std::string* mutable_var_tag();
+  std::string* release_var_tag();
+  void set_allocated_var_tag(std::string* var_tag);
+  private:
+  const std::string& _internal_var_tag() const;
+  void _internal_set_var_tag(const std::string& value);
+  std::string* _internal_mutable_var_tag();
+  public:
+
+  // optional .SAFE_ALERT_KIND var_kind = 2;
+  bool has_var_kind() const;
+  private:
+  bool _internal_has_var_kind() const;
+  public:
+  void clear_var_kind();
+  ::SAFE_ALERT_KIND var_kind() const;
+  void set_var_kind(::SAFE_ALERT_KIND value);
+  private:
+  ::SAFE_ALERT_KIND _internal_var_kind() const;
+  void _internal_set_var_kind(::SAFE_ALERT_KIND value);
+  public:
+
+  // optional .SAFE_PROTOCOL id = 1 [default = ID_PKT_SAFE_ALERT_NTY];
+  bool has_id() const;
+  private:
+  bool _internal_has_id() const;
+  public:
+  void clear_id();
+  ::SAFE_PROTOCOL id() const;
+  void set_id(::SAFE_PROTOCOL value);
+  private:
+  ::SAFE_PROTOCOL _internal_id() const;
+  void _internal_set_id(::SAFE_PROTOCOL value);
+  public:
+
+  // @@protoc_insertion_point(class_scope:SAFE_ALERT_NTY)
+ private:
+  class _Internal;
+
+  ::PROTOBUF_NAMESPACE_ID::internal::InternalMetadataWithArena _internal_metadata_;
+  ::PROTOBUF_NAMESPACE_ID::internal::HasBits<1> _has_bits_;
+  mutable ::PROTOBUF_NAMESPACE_ID::internal::CachedSize _cached_size_;
+  ::PROTOBUF_NAMESPACE_ID::internal::ArenaStringPtr var_title_;
+  ::PROTOBUF_NAMESPACE_ID::internal::ArenaStringPtr var_body_;
+  ::PROTOBUF_NAMESPACE_ID::internal::ArenaStringPtr var_tag_;
+  int var_kind_;
   int id_;
   friend struct ::TableStruct_SAFE_2eproto;
 };
@@ -3522,13 +5860,449 @@ inline void SAFE_LOCATION::set_var_measured_at(::PROTOBUF_NAMESPACE_ID::int64 va
   // @@protoc_insertion_point(field_set:SAFE_LOCATION.var_measured_at)
 }
 
+// repeated string var_zone_names = 6;
+inline int SAFE_LOCATION::_internal_var_zone_names_size() const {
+  return var_zone_names_.size();
+}
+inline int SAFE_LOCATION::var_zone_names_size() const {
+  return _internal_var_zone_names_size();
+}
+inline void SAFE_LOCATION::clear_var_zone_names() {
+  var_zone_names_.Clear();
+}
+inline std::string* SAFE_LOCATION::add_var_zone_names() {
+  // @@protoc_insertion_point(field_add_mutable:SAFE_LOCATION.var_zone_names)
+  return _internal_add_var_zone_names();
+}
+inline const std::string& SAFE_LOCATION::_internal_var_zone_names(int index) const {
+  return var_zone_names_.Get(index);
+}
+inline const std::string& SAFE_LOCATION::var_zone_names(int index) const {
+  // @@protoc_insertion_point(field_get:SAFE_LOCATION.var_zone_names)
+  return _internal_var_zone_names(index);
+}
+inline std::string* SAFE_LOCATION::mutable_var_zone_names(int index) {
+  // @@protoc_insertion_point(field_mutable:SAFE_LOCATION.var_zone_names)
+  return var_zone_names_.Mutable(index);
+}
+inline void SAFE_LOCATION::set_var_zone_names(int index, const std::string& value) {
+  // @@protoc_insertion_point(field_set:SAFE_LOCATION.var_zone_names)
+  var_zone_names_.Mutable(index)->assign(value);
+}
+inline void SAFE_LOCATION::set_var_zone_names(int index, std::string&& value) {
+  // @@protoc_insertion_point(field_set:SAFE_LOCATION.var_zone_names)
+  var_zone_names_.Mutable(index)->assign(std::move(value));
+}
+inline void SAFE_LOCATION::set_var_zone_names(int index, const char* value) {
+  GOOGLE_DCHECK(value != nullptr);
+  var_zone_names_.Mutable(index)->assign(value);
+  // @@protoc_insertion_point(field_set_char:SAFE_LOCATION.var_zone_names)
+}
+inline void SAFE_LOCATION::set_var_zone_names(int index, const char* value, size_t size) {
+  var_zone_names_.Mutable(index)->assign(
+    reinterpret_cast<const char*>(value), size);
+  // @@protoc_insertion_point(field_set_pointer:SAFE_LOCATION.var_zone_names)
+}
+inline std::string* SAFE_LOCATION::_internal_add_var_zone_names() {
+  return var_zone_names_.Add();
+}
+inline void SAFE_LOCATION::add_var_zone_names(const std::string& value) {
+  var_zone_names_.Add()->assign(value);
+  // @@protoc_insertion_point(field_add:SAFE_LOCATION.var_zone_names)
+}
+inline void SAFE_LOCATION::add_var_zone_names(std::string&& value) {
+  var_zone_names_.Add(std::move(value));
+  // @@protoc_insertion_point(field_add:SAFE_LOCATION.var_zone_names)
+}
+inline void SAFE_LOCATION::add_var_zone_names(const char* value) {
+  GOOGLE_DCHECK(value != nullptr);
+  var_zone_names_.Add()->assign(value);
+  // @@protoc_insertion_point(field_add_char:SAFE_LOCATION.var_zone_names)
+}
+inline void SAFE_LOCATION::add_var_zone_names(const char* value, size_t size) {
+  var_zone_names_.Add()->assign(reinterpret_cast<const char*>(value), size);
+  // @@protoc_insertion_point(field_add_pointer:SAFE_LOCATION.var_zone_names)
+}
+inline const ::PROTOBUF_NAMESPACE_ID::RepeatedPtrField<std::string>&
+SAFE_LOCATION::var_zone_names() const {
+  // @@protoc_insertion_point(field_list:SAFE_LOCATION.var_zone_names)
+  return var_zone_names_;
+}
+inline ::PROTOBUF_NAMESPACE_ID::RepeatedPtrField<std::string>*
+SAFE_LOCATION::mutable_var_zone_names() {
+  // @@protoc_insertion_point(field_mutable_list:SAFE_LOCATION.var_zone_names)
+  return &var_zone_names_;
+}
+
+// -------------------------------------------------------------------
+
+// SAFE_ZONE
+
+// optional string var_zone_id = 1;
+inline bool SAFE_ZONE::_internal_has_var_zone_id() const {
+  bool value = (_has_bits_[0] & 0x00000001u) != 0;
+  return value;
+}
+inline bool SAFE_ZONE::has_var_zone_id() const {
+  return _internal_has_var_zone_id();
+}
+inline void SAFE_ZONE::clear_var_zone_id() {
+  var_zone_id_.ClearToEmptyNoArena(&::PROTOBUF_NAMESPACE_ID::internal::GetEmptyStringAlreadyInited());
+  _has_bits_[0] &= ~0x00000001u;
+}
+inline const std::string& SAFE_ZONE::var_zone_id() const {
+  // @@protoc_insertion_point(field_get:SAFE_ZONE.var_zone_id)
+  return _internal_var_zone_id();
+}
+inline void SAFE_ZONE::set_var_zone_id(const std::string& value) {
+  _internal_set_var_zone_id(value);
+  // @@protoc_insertion_point(field_set:SAFE_ZONE.var_zone_id)
+}
+inline std::string* SAFE_ZONE::mutable_var_zone_id() {
+  // @@protoc_insertion_point(field_mutable:SAFE_ZONE.var_zone_id)
+  return _internal_mutable_var_zone_id();
+}
+inline const std::string& SAFE_ZONE::_internal_var_zone_id() const {
+  return var_zone_id_.GetNoArena();
+}
+inline void SAFE_ZONE::_internal_set_var_zone_id(const std::string& value) {
+  _has_bits_[0] |= 0x00000001u;
+  var_zone_id_.SetNoArena(&::PROTOBUF_NAMESPACE_ID::internal::GetEmptyStringAlreadyInited(), value);
+}
+inline void SAFE_ZONE::set_var_zone_id(std::string&& value) {
+  _has_bits_[0] |= 0x00000001u;
+  var_zone_id_.SetNoArena(
+    &::PROTOBUF_NAMESPACE_ID::internal::GetEmptyStringAlreadyInited(), ::std::move(value));
+  // @@protoc_insertion_point(field_set_rvalue:SAFE_ZONE.var_zone_id)
+}
+inline void SAFE_ZONE::set_var_zone_id(const char* value) {
+  GOOGLE_DCHECK(value != nullptr);
+  _has_bits_[0] |= 0x00000001u;
+  var_zone_id_.SetNoArena(&::PROTOBUF_NAMESPACE_ID::internal::GetEmptyStringAlreadyInited(), ::std::string(value));
+  // @@protoc_insertion_point(field_set_char:SAFE_ZONE.var_zone_id)
+}
+inline void SAFE_ZONE::set_var_zone_id(const char* value, size_t size) {
+  _has_bits_[0] |= 0x00000001u;
+  var_zone_id_.SetNoArena(&::PROTOBUF_NAMESPACE_ID::internal::GetEmptyStringAlreadyInited(),
+      ::std::string(reinterpret_cast<const char*>(value), size));
+  // @@protoc_insertion_point(field_set_pointer:SAFE_ZONE.var_zone_id)
+}
+inline std::string* SAFE_ZONE::_internal_mutable_var_zone_id() {
+  _has_bits_[0] |= 0x00000001u;
+  return var_zone_id_.MutableNoArena(&::PROTOBUF_NAMESPACE_ID::internal::GetEmptyStringAlreadyInited());
+}
+inline std::string* SAFE_ZONE::release_var_zone_id() {
+  // @@protoc_insertion_point(field_release:SAFE_ZONE.var_zone_id)
+  if (!_internal_has_var_zone_id()) {
+    return nullptr;
+  }
+  _has_bits_[0] &= ~0x00000001u;
+  return var_zone_id_.ReleaseNonDefaultNoArena(&::PROTOBUF_NAMESPACE_ID::internal::GetEmptyStringAlreadyInited());
+}
+inline void SAFE_ZONE::set_allocated_var_zone_id(std::string* var_zone_id) {
+  if (var_zone_id != nullptr) {
+    _has_bits_[0] |= 0x00000001u;
+  } else {
+    _has_bits_[0] &= ~0x00000001u;
+  }
+  var_zone_id_.SetAllocatedNoArena(&::PROTOBUF_NAMESPACE_ID::internal::GetEmptyStringAlreadyInited(), var_zone_id);
+  // @@protoc_insertion_point(field_set_allocated:SAFE_ZONE.var_zone_id)
+}
+
+// optional string var_name = 2;
+inline bool SAFE_ZONE::_internal_has_var_name() const {
+  bool value = (_has_bits_[0] & 0x00000002u) != 0;
+  return value;
+}
+inline bool SAFE_ZONE::has_var_name() const {
+  return _internal_has_var_name();
+}
+inline void SAFE_ZONE::clear_var_name() {
+  var_name_.ClearToEmptyNoArena(&::PROTOBUF_NAMESPACE_ID::internal::GetEmptyStringAlreadyInited());
+  _has_bits_[0] &= ~0x00000002u;
+}
+inline const std::string& SAFE_ZONE::var_name() const {
+  // @@protoc_insertion_point(field_get:SAFE_ZONE.var_name)
+  return _internal_var_name();
+}
+inline void SAFE_ZONE::set_var_name(const std::string& value) {
+  _internal_set_var_name(value);
+  // @@protoc_insertion_point(field_set:SAFE_ZONE.var_name)
+}
+inline std::string* SAFE_ZONE::mutable_var_name() {
+  // @@protoc_insertion_point(field_mutable:SAFE_ZONE.var_name)
+  return _internal_mutable_var_name();
+}
+inline const std::string& SAFE_ZONE::_internal_var_name() const {
+  return var_name_.GetNoArena();
+}
+inline void SAFE_ZONE::_internal_set_var_name(const std::string& value) {
+  _has_bits_[0] |= 0x00000002u;
+  var_name_.SetNoArena(&::PROTOBUF_NAMESPACE_ID::internal::GetEmptyStringAlreadyInited(), value);
+}
+inline void SAFE_ZONE::set_var_name(std::string&& value) {
+  _has_bits_[0] |= 0x00000002u;
+  var_name_.SetNoArena(
+    &::PROTOBUF_NAMESPACE_ID::internal::GetEmptyStringAlreadyInited(), ::std::move(value));
+  // @@protoc_insertion_point(field_set_rvalue:SAFE_ZONE.var_name)
+}
+inline void SAFE_ZONE::set_var_name(const char* value) {
+  GOOGLE_DCHECK(value != nullptr);
+  _has_bits_[0] |= 0x00000002u;
+  var_name_.SetNoArena(&::PROTOBUF_NAMESPACE_ID::internal::GetEmptyStringAlreadyInited(), ::std::string(value));
+  // @@protoc_insertion_point(field_set_char:SAFE_ZONE.var_name)
+}
+inline void SAFE_ZONE::set_var_name(const char* value, size_t size) {
+  _has_bits_[0] |= 0x00000002u;
+  var_name_.SetNoArena(&::PROTOBUF_NAMESPACE_ID::internal::GetEmptyStringAlreadyInited(),
+      ::std::string(reinterpret_cast<const char*>(value), size));
+  // @@protoc_insertion_point(field_set_pointer:SAFE_ZONE.var_name)
+}
+inline std::string* SAFE_ZONE::_internal_mutable_var_name() {
+  _has_bits_[0] |= 0x00000002u;
+  return var_name_.MutableNoArena(&::PROTOBUF_NAMESPACE_ID::internal::GetEmptyStringAlreadyInited());
+}
+inline std::string* SAFE_ZONE::release_var_name() {
+  // @@protoc_insertion_point(field_release:SAFE_ZONE.var_name)
+  if (!_internal_has_var_name()) {
+    return nullptr;
+  }
+  _has_bits_[0] &= ~0x00000002u;
+  return var_name_.ReleaseNonDefaultNoArena(&::PROTOBUF_NAMESPACE_ID::internal::GetEmptyStringAlreadyInited());
+}
+inline void SAFE_ZONE::set_allocated_var_name(std::string* var_name) {
+  if (var_name != nullptr) {
+    _has_bits_[0] |= 0x00000002u;
+  } else {
+    _has_bits_[0] &= ~0x00000002u;
+  }
+  var_name_.SetAllocatedNoArena(&::PROTOBUF_NAMESPACE_ID::internal::GetEmptyStringAlreadyInited(), var_name);
+  // @@protoc_insertion_point(field_set_allocated:SAFE_ZONE.var_name)
+}
+
+// optional double var_latitude = 3;
+inline bool SAFE_ZONE::_internal_has_var_latitude() const {
+  bool value = (_has_bits_[0] & 0x00000004u) != 0;
+  return value;
+}
+inline bool SAFE_ZONE::has_var_latitude() const {
+  return _internal_has_var_latitude();
+}
+inline void SAFE_ZONE::clear_var_latitude() {
+  var_latitude_ = 0;
+  _has_bits_[0] &= ~0x00000004u;
+}
+inline double SAFE_ZONE::_internal_var_latitude() const {
+  return var_latitude_;
+}
+inline double SAFE_ZONE::var_latitude() const {
+  // @@protoc_insertion_point(field_get:SAFE_ZONE.var_latitude)
+  return _internal_var_latitude();
+}
+inline void SAFE_ZONE::_internal_set_var_latitude(double value) {
+  _has_bits_[0] |= 0x00000004u;
+  var_latitude_ = value;
+}
+inline void SAFE_ZONE::set_var_latitude(double value) {
+  _internal_set_var_latitude(value);
+  // @@protoc_insertion_point(field_set:SAFE_ZONE.var_latitude)
+}
+
+// optional double var_longitude = 4;
+inline bool SAFE_ZONE::_internal_has_var_longitude() const {
+  bool value = (_has_bits_[0] & 0x00000008u) != 0;
+  return value;
+}
+inline bool SAFE_ZONE::has_var_longitude() const {
+  return _internal_has_var_longitude();
+}
+inline void SAFE_ZONE::clear_var_longitude() {
+  var_longitude_ = 0;
+  _has_bits_[0] &= ~0x00000008u;
+}
+inline double SAFE_ZONE::_internal_var_longitude() const {
+  return var_longitude_;
+}
+inline double SAFE_ZONE::var_longitude() const {
+  // @@protoc_insertion_point(field_get:SAFE_ZONE.var_longitude)
+  return _internal_var_longitude();
+}
+inline void SAFE_ZONE::_internal_set_var_longitude(double value) {
+  _has_bits_[0] |= 0x00000008u;
+  var_longitude_ = value;
+}
+inline void SAFE_ZONE::set_var_longitude(double value) {
+  _internal_set_var_longitude(value);
+  // @@protoc_insertion_point(field_set:SAFE_ZONE.var_longitude)
+}
+
+// optional int32 var_radius = 5;
+inline bool SAFE_ZONE::_internal_has_var_radius() const {
+  bool value = (_has_bits_[0] & 0x00000010u) != 0;
+  return value;
+}
+inline bool SAFE_ZONE::has_var_radius() const {
+  return _internal_has_var_radius();
+}
+inline void SAFE_ZONE::clear_var_radius() {
+  var_radius_ = 0;
+  _has_bits_[0] &= ~0x00000010u;
+}
+inline ::PROTOBUF_NAMESPACE_ID::int32 SAFE_ZONE::_internal_var_radius() const {
+  return var_radius_;
+}
+inline ::PROTOBUF_NAMESPACE_ID::int32 SAFE_ZONE::var_radius() const {
+  // @@protoc_insertion_point(field_get:SAFE_ZONE.var_radius)
+  return _internal_var_radius();
+}
+inline void SAFE_ZONE::_internal_set_var_radius(::PROTOBUF_NAMESPACE_ID::int32 value) {
+  _has_bits_[0] |= 0x00000010u;
+  var_radius_ = value;
+}
+inline void SAFE_ZONE::set_var_radius(::PROTOBUF_NAMESPACE_ID::int32 value) {
+  _internal_set_var_radius(value);
+  // @@protoc_insertion_point(field_set:SAFE_ZONE.var_radius)
+}
+
+// -------------------------------------------------------------------
+
+// SAFE_SOS
+
+// optional .SAFE_SOS_STATE var_state = 1;
+inline bool SAFE_SOS::_internal_has_var_state() const {
+  bool value = (_has_bits_[0] & 0x00000004u) != 0;
+  return value;
+}
+inline bool SAFE_SOS::has_var_state() const {
+  return _internal_has_var_state();
+}
+inline void SAFE_SOS::clear_var_state() {
+  var_state_ = 0;
+  _has_bits_[0] &= ~0x00000004u;
+}
+inline ::SAFE_SOS_STATE SAFE_SOS::_internal_var_state() const {
+  return static_cast< ::SAFE_SOS_STATE >(var_state_);
+}
+inline ::SAFE_SOS_STATE SAFE_SOS::var_state() const {
+  // @@protoc_insertion_point(field_get:SAFE_SOS.var_state)
+  return _internal_var_state();
+}
+inline void SAFE_SOS::_internal_set_var_state(::SAFE_SOS_STATE value) {
+  assert(::SAFE_SOS_STATE_IsValid(value));
+  _has_bits_[0] |= 0x00000004u;
+  var_state_ = value;
+}
+inline void SAFE_SOS::set_var_state(::SAFE_SOS_STATE value) {
+  _internal_set_var_state(value);
+  // @@protoc_insertion_point(field_set:SAFE_SOS.var_state)
+}
+
+// optional int64 var_raised_at = 2;
+inline bool SAFE_SOS::_internal_has_var_raised_at() const {
+  bool value = (_has_bits_[0] & 0x00000002u) != 0;
+  return value;
+}
+inline bool SAFE_SOS::has_var_raised_at() const {
+  return _internal_has_var_raised_at();
+}
+inline void SAFE_SOS::clear_var_raised_at() {
+  var_raised_at_ = PROTOBUF_LONGLONG(0);
+  _has_bits_[0] &= ~0x00000002u;
+}
+inline ::PROTOBUF_NAMESPACE_ID::int64 SAFE_SOS::_internal_var_raised_at() const {
+  return var_raised_at_;
+}
+inline ::PROTOBUF_NAMESPACE_ID::int64 SAFE_SOS::var_raised_at() const {
+  // @@protoc_insertion_point(field_get:SAFE_SOS.var_raised_at)
+  return _internal_var_raised_at();
+}
+inline void SAFE_SOS::_internal_set_var_raised_at(::PROTOBUF_NAMESPACE_ID::int64 value) {
+  _has_bits_[0] |= 0x00000002u;
+  var_raised_at_ = value;
+}
+inline void SAFE_SOS::set_var_raised_at(::PROTOBUF_NAMESPACE_ID::int64 value) {
+  _internal_set_var_raised_at(value);
+  // @@protoc_insertion_point(field_set:SAFE_SOS.var_raised_at)
+}
+
+// optional string var_seen_by = 3;
+inline bool SAFE_SOS::_internal_has_var_seen_by() const {
+  bool value = (_has_bits_[0] & 0x00000001u) != 0;
+  return value;
+}
+inline bool SAFE_SOS::has_var_seen_by() const {
+  return _internal_has_var_seen_by();
+}
+inline void SAFE_SOS::clear_var_seen_by() {
+  var_seen_by_.ClearToEmptyNoArena(&::PROTOBUF_NAMESPACE_ID::internal::GetEmptyStringAlreadyInited());
+  _has_bits_[0] &= ~0x00000001u;
+}
+inline const std::string& SAFE_SOS::var_seen_by() const {
+  // @@protoc_insertion_point(field_get:SAFE_SOS.var_seen_by)
+  return _internal_var_seen_by();
+}
+inline void SAFE_SOS::set_var_seen_by(const std::string& value) {
+  _internal_set_var_seen_by(value);
+  // @@protoc_insertion_point(field_set:SAFE_SOS.var_seen_by)
+}
+inline std::string* SAFE_SOS::mutable_var_seen_by() {
+  // @@protoc_insertion_point(field_mutable:SAFE_SOS.var_seen_by)
+  return _internal_mutable_var_seen_by();
+}
+inline const std::string& SAFE_SOS::_internal_var_seen_by() const {
+  return var_seen_by_.GetNoArena();
+}
+inline void SAFE_SOS::_internal_set_var_seen_by(const std::string& value) {
+  _has_bits_[0] |= 0x00000001u;
+  var_seen_by_.SetNoArena(&::PROTOBUF_NAMESPACE_ID::internal::GetEmptyStringAlreadyInited(), value);
+}
+inline void SAFE_SOS::set_var_seen_by(std::string&& value) {
+  _has_bits_[0] |= 0x00000001u;
+  var_seen_by_.SetNoArena(
+    &::PROTOBUF_NAMESPACE_ID::internal::GetEmptyStringAlreadyInited(), ::std::move(value));
+  // @@protoc_insertion_point(field_set_rvalue:SAFE_SOS.var_seen_by)
+}
+inline void SAFE_SOS::set_var_seen_by(const char* value) {
+  GOOGLE_DCHECK(value != nullptr);
+  _has_bits_[0] |= 0x00000001u;
+  var_seen_by_.SetNoArena(&::PROTOBUF_NAMESPACE_ID::internal::GetEmptyStringAlreadyInited(), ::std::string(value));
+  // @@protoc_insertion_point(field_set_char:SAFE_SOS.var_seen_by)
+}
+inline void SAFE_SOS::set_var_seen_by(const char* value, size_t size) {
+  _has_bits_[0] |= 0x00000001u;
+  var_seen_by_.SetNoArena(&::PROTOBUF_NAMESPACE_ID::internal::GetEmptyStringAlreadyInited(),
+      ::std::string(reinterpret_cast<const char*>(value), size));
+  // @@protoc_insertion_point(field_set_pointer:SAFE_SOS.var_seen_by)
+}
+inline std::string* SAFE_SOS::_internal_mutable_var_seen_by() {
+  _has_bits_[0] |= 0x00000001u;
+  return var_seen_by_.MutableNoArena(&::PROTOBUF_NAMESPACE_ID::internal::GetEmptyStringAlreadyInited());
+}
+inline std::string* SAFE_SOS::release_var_seen_by() {
+  // @@protoc_insertion_point(field_release:SAFE_SOS.var_seen_by)
+  if (!_internal_has_var_seen_by()) {
+    return nullptr;
+  }
+  _has_bits_[0] &= ~0x00000001u;
+  return var_seen_by_.ReleaseNonDefaultNoArena(&::PROTOBUF_NAMESPACE_ID::internal::GetEmptyStringAlreadyInited());
+}
+inline void SAFE_SOS::set_allocated_var_seen_by(std::string* var_seen_by) {
+  if (var_seen_by != nullptr) {
+    _has_bits_[0] |= 0x00000001u;
+  } else {
+    _has_bits_[0] &= ~0x00000001u;
+  }
+  var_seen_by_.SetAllocatedNoArena(&::PROTOBUF_NAMESPACE_ID::internal::GetEmptyStringAlreadyInited(), var_seen_by);
+  // @@protoc_insertion_point(field_set_allocated:SAFE_SOS.var_seen_by)
+}
+
 // -------------------------------------------------------------------
 
 // SAFE_MEMBER
 
 // optional int64 var_index = 1;
 inline bool SAFE_MEMBER::_internal_has_var_index() const {
-  bool value = (_has_bits_[0] & 0x00000004u) != 0;
+  bool value = (_has_bits_[0] & 0x00000008u) != 0;
   return value;
 }
 inline bool SAFE_MEMBER::has_var_index() const {
@@ -3536,7 +6310,7 @@ inline bool SAFE_MEMBER::has_var_index() const {
 }
 inline void SAFE_MEMBER::clear_var_index() {
   var_index_ = PROTOBUF_LONGLONG(0);
-  _has_bits_[0] &= ~0x00000004u;
+  _has_bits_[0] &= ~0x00000008u;
 }
 inline ::PROTOBUF_NAMESPACE_ID::int64 SAFE_MEMBER::_internal_var_index() const {
   return var_index_;
@@ -3546,7 +6320,7 @@ inline ::PROTOBUF_NAMESPACE_ID::int64 SAFE_MEMBER::var_index() const {
   return _internal_var_index();
 }
 inline void SAFE_MEMBER::_internal_set_var_index(::PROTOBUF_NAMESPACE_ID::int64 value) {
-  _has_bits_[0] |= 0x00000004u;
+  _has_bits_[0] |= 0x00000008u;
   var_index_ = value;
 }
 inline void SAFE_MEMBER::set_var_index(::PROTOBUF_NAMESPACE_ID::int64 value) {
@@ -3556,7 +6330,7 @@ inline void SAFE_MEMBER::set_var_index(::PROTOBUF_NAMESPACE_ID::int64 value) {
 
 // optional .SAFE_ROLE var_role = 2;
 inline bool SAFE_MEMBER::_internal_has_var_role() const {
-  bool value = (_has_bits_[0] & 0x00000008u) != 0;
+  bool value = (_has_bits_[0] & 0x00000010u) != 0;
   return value;
 }
 inline bool SAFE_MEMBER::has_var_role() const {
@@ -3564,7 +6338,7 @@ inline bool SAFE_MEMBER::has_var_role() const {
 }
 inline void SAFE_MEMBER::clear_var_role() {
   var_role_ = 0;
-  _has_bits_[0] &= ~0x00000008u;
+  _has_bits_[0] &= ~0x00000010u;
 }
 inline ::SAFE_ROLE SAFE_MEMBER::_internal_var_role() const {
   return static_cast< ::SAFE_ROLE >(var_role_);
@@ -3575,7 +6349,7 @@ inline ::SAFE_ROLE SAFE_MEMBER::var_role() const {
 }
 inline void SAFE_MEMBER::_internal_set_var_role(::SAFE_ROLE value) {
   assert(::SAFE_ROLE_IsValid(value));
-  _has_bits_[0] |= 0x00000008u;
+  _has_bits_[0] |= 0x00000010u;
   var_role_ = value;
 }
 inline void SAFE_MEMBER::set_var_role(::SAFE_ROLE value) {
@@ -3656,7 +6430,7 @@ inline void SAFE_MEMBER::set_allocated_var_name(std::string* var_name) {
 
 // optional bool var_online = 4;
 inline bool SAFE_MEMBER::_internal_has_var_online() const {
-  bool value = (_has_bits_[0] & 0x00000010u) != 0;
+  bool value = (_has_bits_[0] & 0x00000020u) != 0;
   return value;
 }
 inline bool SAFE_MEMBER::has_var_online() const {
@@ -3664,7 +6438,7 @@ inline bool SAFE_MEMBER::has_var_online() const {
 }
 inline void SAFE_MEMBER::clear_var_online() {
   var_online_ = false;
-  _has_bits_[0] &= ~0x00000010u;
+  _has_bits_[0] &= ~0x00000020u;
 }
 inline bool SAFE_MEMBER::_internal_var_online() const {
   return var_online_;
@@ -3674,7 +6448,7 @@ inline bool SAFE_MEMBER::var_online() const {
   return _internal_var_online();
 }
 inline void SAFE_MEMBER::_internal_set_var_online(bool value) {
-  _has_bits_[0] |= 0x00000010u;
+  _has_bits_[0] |= 0x00000020u;
   var_online_ = value;
 }
 inline void SAFE_MEMBER::set_var_online(bool value) {
@@ -3684,7 +6458,7 @@ inline void SAFE_MEMBER::set_var_online(bool value) {
 
 // optional int64 var_joined_at = 5;
 inline bool SAFE_MEMBER::_internal_has_var_joined_at() const {
-  bool value = (_has_bits_[0] & 0x00000040u) != 0;
+  bool value = (_has_bits_[0] & 0x00000080u) != 0;
   return value;
 }
 inline bool SAFE_MEMBER::has_var_joined_at() const {
@@ -3692,7 +6466,7 @@ inline bool SAFE_MEMBER::has_var_joined_at() const {
 }
 inline void SAFE_MEMBER::clear_var_joined_at() {
   var_joined_at_ = PROTOBUF_LONGLONG(0);
-  _has_bits_[0] &= ~0x00000040u;
+  _has_bits_[0] &= ~0x00000080u;
 }
 inline ::PROTOBUF_NAMESPACE_ID::int64 SAFE_MEMBER::_internal_var_joined_at() const {
   return var_joined_at_;
@@ -3702,7 +6476,7 @@ inline ::PROTOBUF_NAMESPACE_ID::int64 SAFE_MEMBER::var_joined_at() const {
   return _internal_var_joined_at();
 }
 inline void SAFE_MEMBER::_internal_set_var_joined_at(::PROTOBUF_NAMESPACE_ID::int64 value) {
-  _has_bits_[0] |= 0x00000040u;
+  _has_bits_[0] |= 0x00000080u;
   var_joined_at_ = value;
 }
 inline void SAFE_MEMBER::set_var_joined_at(::PROTOBUF_NAMESPACE_ID::int64 value) {
@@ -3712,7 +6486,7 @@ inline void SAFE_MEMBER::set_var_joined_at(::PROTOBUF_NAMESPACE_ID::int64 value)
 
 // optional bool var_is_me = 6;
 inline bool SAFE_MEMBER::_internal_has_var_is_me() const {
-  bool value = (_has_bits_[0] & 0x00000020u) != 0;
+  bool value = (_has_bits_[0] & 0x00000040u) != 0;
   return value;
 }
 inline bool SAFE_MEMBER::has_var_is_me() const {
@@ -3720,7 +6494,7 @@ inline bool SAFE_MEMBER::has_var_is_me() const {
 }
 inline void SAFE_MEMBER::clear_var_is_me() {
   var_is_me_ = false;
-  _has_bits_[0] &= ~0x00000020u;
+  _has_bits_[0] &= ~0x00000040u;
 }
 inline bool SAFE_MEMBER::_internal_var_is_me() const {
   return var_is_me_;
@@ -3730,7 +6504,7 @@ inline bool SAFE_MEMBER::var_is_me() const {
   return _internal_var_is_me();
 }
 inline void SAFE_MEMBER::_internal_set_var_is_me(bool value) {
-  _has_bits_[0] |= 0x00000020u;
+  _has_bits_[0] |= 0x00000040u;
   var_is_me_ = value;
 }
 inline void SAFE_MEMBER::set_var_is_me(bool value) {
@@ -3796,6 +6570,66 @@ inline void SAFE_MEMBER::set_allocated_var_location(::SAFE_LOCATION* var_locatio
   }
   var_location_ = var_location;
   // @@protoc_insertion_point(field_set_allocated:SAFE_MEMBER.var_location)
+}
+
+// optional .SAFE_SOS var_sos = 8;
+inline bool SAFE_MEMBER::_internal_has_var_sos() const {
+  bool value = (_has_bits_[0] & 0x00000004u) != 0;
+  PROTOBUF_ASSUME(!value || var_sos_ != nullptr);
+  return value;
+}
+inline bool SAFE_MEMBER::has_var_sos() const {
+  return _internal_has_var_sos();
+}
+inline void SAFE_MEMBER::clear_var_sos() {
+  if (var_sos_ != nullptr) var_sos_->Clear();
+  _has_bits_[0] &= ~0x00000004u;
+}
+inline const ::SAFE_SOS& SAFE_MEMBER::_internal_var_sos() const {
+  const ::SAFE_SOS* p = var_sos_;
+  return p != nullptr ? *p : *reinterpret_cast<const ::SAFE_SOS*>(
+      &::_SAFE_SOS_default_instance_);
+}
+inline const ::SAFE_SOS& SAFE_MEMBER::var_sos() const {
+  // @@protoc_insertion_point(field_get:SAFE_MEMBER.var_sos)
+  return _internal_var_sos();
+}
+inline ::SAFE_SOS* SAFE_MEMBER::release_var_sos() {
+  // @@protoc_insertion_point(field_release:SAFE_MEMBER.var_sos)
+  _has_bits_[0] &= ~0x00000004u;
+  ::SAFE_SOS* temp = var_sos_;
+  var_sos_ = nullptr;
+  return temp;
+}
+inline ::SAFE_SOS* SAFE_MEMBER::_internal_mutable_var_sos() {
+  _has_bits_[0] |= 0x00000004u;
+  if (var_sos_ == nullptr) {
+    auto* p = CreateMaybeMessage<::SAFE_SOS>(GetArenaNoVirtual());
+    var_sos_ = p;
+  }
+  return var_sos_;
+}
+inline ::SAFE_SOS* SAFE_MEMBER::mutable_var_sos() {
+  // @@protoc_insertion_point(field_mutable:SAFE_MEMBER.var_sos)
+  return _internal_mutable_var_sos();
+}
+inline void SAFE_MEMBER::set_allocated_var_sos(::SAFE_SOS* var_sos) {
+  ::PROTOBUF_NAMESPACE_ID::Arena* message_arena = GetArenaNoVirtual();
+  if (message_arena == nullptr) {
+    delete var_sos_;
+  }
+  if (var_sos) {
+    ::PROTOBUF_NAMESPACE_ID::Arena* submessage_arena = nullptr;
+    if (message_arena != submessage_arena) {
+      var_sos = ::PROTOBUF_NAMESPACE_ID::internal::GetOwnedMessage(
+          message_arena, var_sos, submessage_arena);
+    }
+    _has_bits_[0] |= 0x00000004u;
+  } else {
+    _has_bits_[0] &= ~0x00000004u;
+  }
+  var_sos_ = var_sos;
+  // @@protoc_insertion_point(field_set_allocated:SAFE_MEMBER.var_sos)
 }
 
 // -------------------------------------------------------------------
@@ -3959,6 +6793,45 @@ inline const ::PROTOBUF_NAMESPACE_ID::RepeatedPtrField< ::SAFE_MEMBER >&
 SAFE_FAMILY_RES::var_members() const {
   // @@protoc_insertion_point(field_list:SAFE_FAMILY_RES.var_members)
   return var_members_;
+}
+
+// repeated .SAFE_ZONE var_zones = 5;
+inline int SAFE_FAMILY_RES::_internal_var_zones_size() const {
+  return var_zones_.size();
+}
+inline int SAFE_FAMILY_RES::var_zones_size() const {
+  return _internal_var_zones_size();
+}
+inline void SAFE_FAMILY_RES::clear_var_zones() {
+  var_zones_.Clear();
+}
+inline ::SAFE_ZONE* SAFE_FAMILY_RES::mutable_var_zones(int index) {
+  // @@protoc_insertion_point(field_mutable:SAFE_FAMILY_RES.var_zones)
+  return var_zones_.Mutable(index);
+}
+inline ::PROTOBUF_NAMESPACE_ID::RepeatedPtrField< ::SAFE_ZONE >*
+SAFE_FAMILY_RES::mutable_var_zones() {
+  // @@protoc_insertion_point(field_mutable_list:SAFE_FAMILY_RES.var_zones)
+  return &var_zones_;
+}
+inline const ::SAFE_ZONE& SAFE_FAMILY_RES::_internal_var_zones(int index) const {
+  return var_zones_.Get(index);
+}
+inline const ::SAFE_ZONE& SAFE_FAMILY_RES::var_zones(int index) const {
+  // @@protoc_insertion_point(field_get:SAFE_FAMILY_RES.var_zones)
+  return _internal_var_zones(index);
+}
+inline ::SAFE_ZONE* SAFE_FAMILY_RES::_internal_add_var_zones() {
+  return var_zones_.Add();
+}
+inline ::SAFE_ZONE* SAFE_FAMILY_RES::add_var_zones() {
+  // @@protoc_insertion_point(field_add:SAFE_FAMILY_RES.var_zones)
+  return _internal_add_var_zones();
+}
+inline const ::PROTOBUF_NAMESPACE_ID::RepeatedPtrField< ::SAFE_ZONE >&
+SAFE_FAMILY_RES::var_zones() const {
+  // @@protoc_insertion_point(field_list:SAFE_FAMILY_RES.var_zones)
+  return var_zones_;
 }
 
 // -------------------------------------------------------------------
@@ -5352,9 +8225,1015 @@ inline void SAFE_LOCATION_NTY::set_allocated_var_location(::SAFE_LOCATION* var_l
   // @@protoc_insertion_point(field_set_allocated:SAFE_LOCATION_NTY.var_location)
 }
 
+// -------------------------------------------------------------------
+
+// SAFE_ZONE_ADD_REQ
+
+// optional .SAFE_PROTOCOL id = 1 [default = ID_PKT_SAFE_ZONE_ADD_REQ];
+inline bool SAFE_ZONE_ADD_REQ::_internal_has_id() const {
+  bool value = (_has_bits_[0] & 0x00000002u) != 0;
+  return value;
+}
+inline bool SAFE_ZONE_ADD_REQ::has_id() const {
+  return _internal_has_id();
+}
+inline void SAFE_ZONE_ADD_REQ::clear_id() {
+  id_ = 1116;
+  _has_bits_[0] &= ~0x00000002u;
+}
+inline ::SAFE_PROTOCOL SAFE_ZONE_ADD_REQ::_internal_id() const {
+  return static_cast< ::SAFE_PROTOCOL >(id_);
+}
+inline ::SAFE_PROTOCOL SAFE_ZONE_ADD_REQ::id() const {
+  // @@protoc_insertion_point(field_get:SAFE_ZONE_ADD_REQ.id)
+  return _internal_id();
+}
+inline void SAFE_ZONE_ADD_REQ::_internal_set_id(::SAFE_PROTOCOL value) {
+  assert(::SAFE_PROTOCOL_IsValid(value));
+  _has_bits_[0] |= 0x00000002u;
+  id_ = value;
+}
+inline void SAFE_ZONE_ADD_REQ::set_id(::SAFE_PROTOCOL value) {
+  _internal_set_id(value);
+  // @@protoc_insertion_point(field_set:SAFE_ZONE_ADD_REQ.id)
+}
+
+// optional .SAFE_ZONE var_zone = 2;
+inline bool SAFE_ZONE_ADD_REQ::_internal_has_var_zone() const {
+  bool value = (_has_bits_[0] & 0x00000001u) != 0;
+  PROTOBUF_ASSUME(!value || var_zone_ != nullptr);
+  return value;
+}
+inline bool SAFE_ZONE_ADD_REQ::has_var_zone() const {
+  return _internal_has_var_zone();
+}
+inline void SAFE_ZONE_ADD_REQ::clear_var_zone() {
+  if (var_zone_ != nullptr) var_zone_->Clear();
+  _has_bits_[0] &= ~0x00000001u;
+}
+inline const ::SAFE_ZONE& SAFE_ZONE_ADD_REQ::_internal_var_zone() const {
+  const ::SAFE_ZONE* p = var_zone_;
+  return p != nullptr ? *p : *reinterpret_cast<const ::SAFE_ZONE*>(
+      &::_SAFE_ZONE_default_instance_);
+}
+inline const ::SAFE_ZONE& SAFE_ZONE_ADD_REQ::var_zone() const {
+  // @@protoc_insertion_point(field_get:SAFE_ZONE_ADD_REQ.var_zone)
+  return _internal_var_zone();
+}
+inline ::SAFE_ZONE* SAFE_ZONE_ADD_REQ::release_var_zone() {
+  // @@protoc_insertion_point(field_release:SAFE_ZONE_ADD_REQ.var_zone)
+  _has_bits_[0] &= ~0x00000001u;
+  ::SAFE_ZONE* temp = var_zone_;
+  var_zone_ = nullptr;
+  return temp;
+}
+inline ::SAFE_ZONE* SAFE_ZONE_ADD_REQ::_internal_mutable_var_zone() {
+  _has_bits_[0] |= 0x00000001u;
+  if (var_zone_ == nullptr) {
+    auto* p = CreateMaybeMessage<::SAFE_ZONE>(GetArenaNoVirtual());
+    var_zone_ = p;
+  }
+  return var_zone_;
+}
+inline ::SAFE_ZONE* SAFE_ZONE_ADD_REQ::mutable_var_zone() {
+  // @@protoc_insertion_point(field_mutable:SAFE_ZONE_ADD_REQ.var_zone)
+  return _internal_mutable_var_zone();
+}
+inline void SAFE_ZONE_ADD_REQ::set_allocated_var_zone(::SAFE_ZONE* var_zone) {
+  ::PROTOBUF_NAMESPACE_ID::Arena* message_arena = GetArenaNoVirtual();
+  if (message_arena == nullptr) {
+    delete var_zone_;
+  }
+  if (var_zone) {
+    ::PROTOBUF_NAMESPACE_ID::Arena* submessage_arena = nullptr;
+    if (message_arena != submessage_arena) {
+      var_zone = ::PROTOBUF_NAMESPACE_ID::internal::GetOwnedMessage(
+          message_arena, var_zone, submessage_arena);
+    }
+    _has_bits_[0] |= 0x00000001u;
+  } else {
+    _has_bits_[0] &= ~0x00000001u;
+  }
+  var_zone_ = var_zone;
+  // @@protoc_insertion_point(field_set_allocated:SAFE_ZONE_ADD_REQ.var_zone)
+}
+
+// -------------------------------------------------------------------
+
+// SAFE_ZONE_ADD_RES
+
+// optional .SAFE_PROTOCOL id = 1 [default = ID_PKT_SAFE_ZONE_ADD_RES];
+inline bool SAFE_ZONE_ADD_RES::_internal_has_id() const {
+  bool value = (_has_bits_[0] & 0x00000002u) != 0;
+  return value;
+}
+inline bool SAFE_ZONE_ADD_RES::has_id() const {
+  return _internal_has_id();
+}
+inline void SAFE_ZONE_ADD_RES::clear_id() {
+  id_ = 1117;
+  _has_bits_[0] &= ~0x00000002u;
+}
+inline ::SAFE_PROTOCOL SAFE_ZONE_ADD_RES::_internal_id() const {
+  return static_cast< ::SAFE_PROTOCOL >(id_);
+}
+inline ::SAFE_PROTOCOL SAFE_ZONE_ADD_RES::id() const {
+  // @@protoc_insertion_point(field_get:SAFE_ZONE_ADD_RES.id)
+  return _internal_id();
+}
+inline void SAFE_ZONE_ADD_RES::_internal_set_id(::SAFE_PROTOCOL value) {
+  assert(::SAFE_PROTOCOL_IsValid(value));
+  _has_bits_[0] |= 0x00000002u;
+  id_ = value;
+}
+inline void SAFE_ZONE_ADD_RES::set_id(::SAFE_PROTOCOL value) {
+  _internal_set_id(value);
+  // @@protoc_insertion_point(field_set:SAFE_ZONE_ADD_RES.id)
+}
+
+// optional .SAFE_RESULT var_result = 2;
+inline bool SAFE_ZONE_ADD_RES::_internal_has_var_result() const {
+  bool value = (_has_bits_[0] & 0x00000001u) != 0;
+  return value;
+}
+inline bool SAFE_ZONE_ADD_RES::has_var_result() const {
+  return _internal_has_var_result();
+}
+inline void SAFE_ZONE_ADD_RES::clear_var_result() {
+  var_result_ = 0;
+  _has_bits_[0] &= ~0x00000001u;
+}
+inline ::SAFE_RESULT SAFE_ZONE_ADD_RES::_internal_var_result() const {
+  return static_cast< ::SAFE_RESULT >(var_result_);
+}
+inline ::SAFE_RESULT SAFE_ZONE_ADD_RES::var_result() const {
+  // @@protoc_insertion_point(field_get:SAFE_ZONE_ADD_RES.var_result)
+  return _internal_var_result();
+}
+inline void SAFE_ZONE_ADD_RES::_internal_set_var_result(::SAFE_RESULT value) {
+  assert(::SAFE_RESULT_IsValid(value));
+  _has_bits_[0] |= 0x00000001u;
+  var_result_ = value;
+}
+inline void SAFE_ZONE_ADD_RES::set_var_result(::SAFE_RESULT value) {
+  _internal_set_var_result(value);
+  // @@protoc_insertion_point(field_set:SAFE_ZONE_ADD_RES.var_result)
+}
+
+// -------------------------------------------------------------------
+
+// SAFE_ZONE_DELETE_REQ
+
+// optional .SAFE_PROTOCOL id = 1 [default = ID_PKT_SAFE_ZONE_DELETE_REQ];
+inline bool SAFE_ZONE_DELETE_REQ::_internal_has_id() const {
+  bool value = (_has_bits_[0] & 0x00000002u) != 0;
+  return value;
+}
+inline bool SAFE_ZONE_DELETE_REQ::has_id() const {
+  return _internal_has_id();
+}
+inline void SAFE_ZONE_DELETE_REQ::clear_id() {
+  id_ = 1118;
+  _has_bits_[0] &= ~0x00000002u;
+}
+inline ::SAFE_PROTOCOL SAFE_ZONE_DELETE_REQ::_internal_id() const {
+  return static_cast< ::SAFE_PROTOCOL >(id_);
+}
+inline ::SAFE_PROTOCOL SAFE_ZONE_DELETE_REQ::id() const {
+  // @@protoc_insertion_point(field_get:SAFE_ZONE_DELETE_REQ.id)
+  return _internal_id();
+}
+inline void SAFE_ZONE_DELETE_REQ::_internal_set_id(::SAFE_PROTOCOL value) {
+  assert(::SAFE_PROTOCOL_IsValid(value));
+  _has_bits_[0] |= 0x00000002u;
+  id_ = value;
+}
+inline void SAFE_ZONE_DELETE_REQ::set_id(::SAFE_PROTOCOL value) {
+  _internal_set_id(value);
+  // @@protoc_insertion_point(field_set:SAFE_ZONE_DELETE_REQ.id)
+}
+
+// optional string var_zone_id = 2;
+inline bool SAFE_ZONE_DELETE_REQ::_internal_has_var_zone_id() const {
+  bool value = (_has_bits_[0] & 0x00000001u) != 0;
+  return value;
+}
+inline bool SAFE_ZONE_DELETE_REQ::has_var_zone_id() const {
+  return _internal_has_var_zone_id();
+}
+inline void SAFE_ZONE_DELETE_REQ::clear_var_zone_id() {
+  var_zone_id_.ClearToEmptyNoArena(&::PROTOBUF_NAMESPACE_ID::internal::GetEmptyStringAlreadyInited());
+  _has_bits_[0] &= ~0x00000001u;
+}
+inline const std::string& SAFE_ZONE_DELETE_REQ::var_zone_id() const {
+  // @@protoc_insertion_point(field_get:SAFE_ZONE_DELETE_REQ.var_zone_id)
+  return _internal_var_zone_id();
+}
+inline void SAFE_ZONE_DELETE_REQ::set_var_zone_id(const std::string& value) {
+  _internal_set_var_zone_id(value);
+  // @@protoc_insertion_point(field_set:SAFE_ZONE_DELETE_REQ.var_zone_id)
+}
+inline std::string* SAFE_ZONE_DELETE_REQ::mutable_var_zone_id() {
+  // @@protoc_insertion_point(field_mutable:SAFE_ZONE_DELETE_REQ.var_zone_id)
+  return _internal_mutable_var_zone_id();
+}
+inline const std::string& SAFE_ZONE_DELETE_REQ::_internal_var_zone_id() const {
+  return var_zone_id_.GetNoArena();
+}
+inline void SAFE_ZONE_DELETE_REQ::_internal_set_var_zone_id(const std::string& value) {
+  _has_bits_[0] |= 0x00000001u;
+  var_zone_id_.SetNoArena(&::PROTOBUF_NAMESPACE_ID::internal::GetEmptyStringAlreadyInited(), value);
+}
+inline void SAFE_ZONE_DELETE_REQ::set_var_zone_id(std::string&& value) {
+  _has_bits_[0] |= 0x00000001u;
+  var_zone_id_.SetNoArena(
+    &::PROTOBUF_NAMESPACE_ID::internal::GetEmptyStringAlreadyInited(), ::std::move(value));
+  // @@protoc_insertion_point(field_set_rvalue:SAFE_ZONE_DELETE_REQ.var_zone_id)
+}
+inline void SAFE_ZONE_DELETE_REQ::set_var_zone_id(const char* value) {
+  GOOGLE_DCHECK(value != nullptr);
+  _has_bits_[0] |= 0x00000001u;
+  var_zone_id_.SetNoArena(&::PROTOBUF_NAMESPACE_ID::internal::GetEmptyStringAlreadyInited(), ::std::string(value));
+  // @@protoc_insertion_point(field_set_char:SAFE_ZONE_DELETE_REQ.var_zone_id)
+}
+inline void SAFE_ZONE_DELETE_REQ::set_var_zone_id(const char* value, size_t size) {
+  _has_bits_[0] |= 0x00000001u;
+  var_zone_id_.SetNoArena(&::PROTOBUF_NAMESPACE_ID::internal::GetEmptyStringAlreadyInited(),
+      ::std::string(reinterpret_cast<const char*>(value), size));
+  // @@protoc_insertion_point(field_set_pointer:SAFE_ZONE_DELETE_REQ.var_zone_id)
+}
+inline std::string* SAFE_ZONE_DELETE_REQ::_internal_mutable_var_zone_id() {
+  _has_bits_[0] |= 0x00000001u;
+  return var_zone_id_.MutableNoArena(&::PROTOBUF_NAMESPACE_ID::internal::GetEmptyStringAlreadyInited());
+}
+inline std::string* SAFE_ZONE_DELETE_REQ::release_var_zone_id() {
+  // @@protoc_insertion_point(field_release:SAFE_ZONE_DELETE_REQ.var_zone_id)
+  if (!_internal_has_var_zone_id()) {
+    return nullptr;
+  }
+  _has_bits_[0] &= ~0x00000001u;
+  return var_zone_id_.ReleaseNonDefaultNoArena(&::PROTOBUF_NAMESPACE_ID::internal::GetEmptyStringAlreadyInited());
+}
+inline void SAFE_ZONE_DELETE_REQ::set_allocated_var_zone_id(std::string* var_zone_id) {
+  if (var_zone_id != nullptr) {
+    _has_bits_[0] |= 0x00000001u;
+  } else {
+    _has_bits_[0] &= ~0x00000001u;
+  }
+  var_zone_id_.SetAllocatedNoArena(&::PROTOBUF_NAMESPACE_ID::internal::GetEmptyStringAlreadyInited(), var_zone_id);
+  // @@protoc_insertion_point(field_set_allocated:SAFE_ZONE_DELETE_REQ.var_zone_id)
+}
+
+// -------------------------------------------------------------------
+
+// SAFE_ZONE_DELETE_RES
+
+// optional .SAFE_PROTOCOL id = 1 [default = ID_PKT_SAFE_ZONE_DELETE_RES];
+inline bool SAFE_ZONE_DELETE_RES::_internal_has_id() const {
+  bool value = (_has_bits_[0] & 0x00000002u) != 0;
+  return value;
+}
+inline bool SAFE_ZONE_DELETE_RES::has_id() const {
+  return _internal_has_id();
+}
+inline void SAFE_ZONE_DELETE_RES::clear_id() {
+  id_ = 1119;
+  _has_bits_[0] &= ~0x00000002u;
+}
+inline ::SAFE_PROTOCOL SAFE_ZONE_DELETE_RES::_internal_id() const {
+  return static_cast< ::SAFE_PROTOCOL >(id_);
+}
+inline ::SAFE_PROTOCOL SAFE_ZONE_DELETE_RES::id() const {
+  // @@protoc_insertion_point(field_get:SAFE_ZONE_DELETE_RES.id)
+  return _internal_id();
+}
+inline void SAFE_ZONE_DELETE_RES::_internal_set_id(::SAFE_PROTOCOL value) {
+  assert(::SAFE_PROTOCOL_IsValid(value));
+  _has_bits_[0] |= 0x00000002u;
+  id_ = value;
+}
+inline void SAFE_ZONE_DELETE_RES::set_id(::SAFE_PROTOCOL value) {
+  _internal_set_id(value);
+  // @@protoc_insertion_point(field_set:SAFE_ZONE_DELETE_RES.id)
+}
+
+// optional .SAFE_RESULT var_result = 2;
+inline bool SAFE_ZONE_DELETE_RES::_internal_has_var_result() const {
+  bool value = (_has_bits_[0] & 0x00000001u) != 0;
+  return value;
+}
+inline bool SAFE_ZONE_DELETE_RES::has_var_result() const {
+  return _internal_has_var_result();
+}
+inline void SAFE_ZONE_DELETE_RES::clear_var_result() {
+  var_result_ = 0;
+  _has_bits_[0] &= ~0x00000001u;
+}
+inline ::SAFE_RESULT SAFE_ZONE_DELETE_RES::_internal_var_result() const {
+  return static_cast< ::SAFE_RESULT >(var_result_);
+}
+inline ::SAFE_RESULT SAFE_ZONE_DELETE_RES::var_result() const {
+  // @@protoc_insertion_point(field_get:SAFE_ZONE_DELETE_RES.var_result)
+  return _internal_var_result();
+}
+inline void SAFE_ZONE_DELETE_RES::_internal_set_var_result(::SAFE_RESULT value) {
+  assert(::SAFE_RESULT_IsValid(value));
+  _has_bits_[0] |= 0x00000001u;
+  var_result_ = value;
+}
+inline void SAFE_ZONE_DELETE_RES::set_var_result(::SAFE_RESULT value) {
+  _internal_set_var_result(value);
+  // @@protoc_insertion_point(field_set:SAFE_ZONE_DELETE_RES.var_result)
+}
+
+// -------------------------------------------------------------------
+
+// SAFE_SOS_REQ
+
+// optional .SAFE_PROTOCOL id = 1 [default = ID_PKT_SAFE_SOS_REQ];
+inline bool SAFE_SOS_REQ::_internal_has_id() const {
+  bool value = (_has_bits_[0] & 0x00000001u) != 0;
+  return value;
+}
+inline bool SAFE_SOS_REQ::has_id() const {
+  return _internal_has_id();
+}
+inline void SAFE_SOS_REQ::clear_id() {
+  id_ = 1120;
+  _has_bits_[0] &= ~0x00000001u;
+}
+inline ::SAFE_PROTOCOL SAFE_SOS_REQ::_internal_id() const {
+  return static_cast< ::SAFE_PROTOCOL >(id_);
+}
+inline ::SAFE_PROTOCOL SAFE_SOS_REQ::id() const {
+  // @@protoc_insertion_point(field_get:SAFE_SOS_REQ.id)
+  return _internal_id();
+}
+inline void SAFE_SOS_REQ::_internal_set_id(::SAFE_PROTOCOL value) {
+  assert(::SAFE_PROTOCOL_IsValid(value));
+  _has_bits_[0] |= 0x00000001u;
+  id_ = value;
+}
+inline void SAFE_SOS_REQ::set_id(::SAFE_PROTOCOL value) {
+  _internal_set_id(value);
+  // @@protoc_insertion_point(field_set:SAFE_SOS_REQ.id)
+}
+
+// -------------------------------------------------------------------
+
+// SAFE_SOS_RES
+
+// optional .SAFE_PROTOCOL id = 1 [default = ID_PKT_SAFE_SOS_RES];
+inline bool SAFE_SOS_RES::_internal_has_id() const {
+  bool value = (_has_bits_[0] & 0x00000002u) != 0;
+  return value;
+}
+inline bool SAFE_SOS_RES::has_id() const {
+  return _internal_has_id();
+}
+inline void SAFE_SOS_RES::clear_id() {
+  id_ = 1121;
+  _has_bits_[0] &= ~0x00000002u;
+}
+inline ::SAFE_PROTOCOL SAFE_SOS_RES::_internal_id() const {
+  return static_cast< ::SAFE_PROTOCOL >(id_);
+}
+inline ::SAFE_PROTOCOL SAFE_SOS_RES::id() const {
+  // @@protoc_insertion_point(field_get:SAFE_SOS_RES.id)
+  return _internal_id();
+}
+inline void SAFE_SOS_RES::_internal_set_id(::SAFE_PROTOCOL value) {
+  assert(::SAFE_PROTOCOL_IsValid(value));
+  _has_bits_[0] |= 0x00000002u;
+  id_ = value;
+}
+inline void SAFE_SOS_RES::set_id(::SAFE_PROTOCOL value) {
+  _internal_set_id(value);
+  // @@protoc_insertion_point(field_set:SAFE_SOS_RES.id)
+}
+
+// optional .SAFE_RESULT var_result = 2;
+inline bool SAFE_SOS_RES::_internal_has_var_result() const {
+  bool value = (_has_bits_[0] & 0x00000001u) != 0;
+  return value;
+}
+inline bool SAFE_SOS_RES::has_var_result() const {
+  return _internal_has_var_result();
+}
+inline void SAFE_SOS_RES::clear_var_result() {
+  var_result_ = 0;
+  _has_bits_[0] &= ~0x00000001u;
+}
+inline ::SAFE_RESULT SAFE_SOS_RES::_internal_var_result() const {
+  return static_cast< ::SAFE_RESULT >(var_result_);
+}
+inline ::SAFE_RESULT SAFE_SOS_RES::var_result() const {
+  // @@protoc_insertion_point(field_get:SAFE_SOS_RES.var_result)
+  return _internal_var_result();
+}
+inline void SAFE_SOS_RES::_internal_set_var_result(::SAFE_RESULT value) {
+  assert(::SAFE_RESULT_IsValid(value));
+  _has_bits_[0] |= 0x00000001u;
+  var_result_ = value;
+}
+inline void SAFE_SOS_RES::set_var_result(::SAFE_RESULT value) {
+  _internal_set_var_result(value);
+  // @@protoc_insertion_point(field_set:SAFE_SOS_RES.var_result)
+}
+
+// -------------------------------------------------------------------
+
+// SAFE_SOS_CLOSE_REQ
+
+// optional .SAFE_PROTOCOL id = 1 [default = ID_PKT_SAFE_SOS_CLOSE_REQ];
+inline bool SAFE_SOS_CLOSE_REQ::_internal_has_id() const {
+  bool value = (_has_bits_[0] & 0x00000002u) != 0;
+  return value;
+}
+inline bool SAFE_SOS_CLOSE_REQ::has_id() const {
+  return _internal_has_id();
+}
+inline void SAFE_SOS_CLOSE_REQ::clear_id() {
+  id_ = 1122;
+  _has_bits_[0] &= ~0x00000002u;
+}
+inline ::SAFE_PROTOCOL SAFE_SOS_CLOSE_REQ::_internal_id() const {
+  return static_cast< ::SAFE_PROTOCOL >(id_);
+}
+inline ::SAFE_PROTOCOL SAFE_SOS_CLOSE_REQ::id() const {
+  // @@protoc_insertion_point(field_get:SAFE_SOS_CLOSE_REQ.id)
+  return _internal_id();
+}
+inline void SAFE_SOS_CLOSE_REQ::_internal_set_id(::SAFE_PROTOCOL value) {
+  assert(::SAFE_PROTOCOL_IsValid(value));
+  _has_bits_[0] |= 0x00000002u;
+  id_ = value;
+}
+inline void SAFE_SOS_CLOSE_REQ::set_id(::SAFE_PROTOCOL value) {
+  _internal_set_id(value);
+  // @@protoc_insertion_point(field_set:SAFE_SOS_CLOSE_REQ.id)
+}
+
+// optional int64 var_index = 2;
+inline bool SAFE_SOS_CLOSE_REQ::_internal_has_var_index() const {
+  bool value = (_has_bits_[0] & 0x00000001u) != 0;
+  return value;
+}
+inline bool SAFE_SOS_CLOSE_REQ::has_var_index() const {
+  return _internal_has_var_index();
+}
+inline void SAFE_SOS_CLOSE_REQ::clear_var_index() {
+  var_index_ = PROTOBUF_LONGLONG(0);
+  _has_bits_[0] &= ~0x00000001u;
+}
+inline ::PROTOBUF_NAMESPACE_ID::int64 SAFE_SOS_CLOSE_REQ::_internal_var_index() const {
+  return var_index_;
+}
+inline ::PROTOBUF_NAMESPACE_ID::int64 SAFE_SOS_CLOSE_REQ::var_index() const {
+  // @@protoc_insertion_point(field_get:SAFE_SOS_CLOSE_REQ.var_index)
+  return _internal_var_index();
+}
+inline void SAFE_SOS_CLOSE_REQ::_internal_set_var_index(::PROTOBUF_NAMESPACE_ID::int64 value) {
+  _has_bits_[0] |= 0x00000001u;
+  var_index_ = value;
+}
+inline void SAFE_SOS_CLOSE_REQ::set_var_index(::PROTOBUF_NAMESPACE_ID::int64 value) {
+  _internal_set_var_index(value);
+  // @@protoc_insertion_point(field_set:SAFE_SOS_CLOSE_REQ.var_index)
+}
+
+// -------------------------------------------------------------------
+
+// SAFE_SOS_CLOSE_RES
+
+// optional .SAFE_PROTOCOL id = 1 [default = ID_PKT_SAFE_SOS_CLOSE_RES];
+inline bool SAFE_SOS_CLOSE_RES::_internal_has_id() const {
+  bool value = (_has_bits_[0] & 0x00000002u) != 0;
+  return value;
+}
+inline bool SAFE_SOS_CLOSE_RES::has_id() const {
+  return _internal_has_id();
+}
+inline void SAFE_SOS_CLOSE_RES::clear_id() {
+  id_ = 1123;
+  _has_bits_[0] &= ~0x00000002u;
+}
+inline ::SAFE_PROTOCOL SAFE_SOS_CLOSE_RES::_internal_id() const {
+  return static_cast< ::SAFE_PROTOCOL >(id_);
+}
+inline ::SAFE_PROTOCOL SAFE_SOS_CLOSE_RES::id() const {
+  // @@protoc_insertion_point(field_get:SAFE_SOS_CLOSE_RES.id)
+  return _internal_id();
+}
+inline void SAFE_SOS_CLOSE_RES::_internal_set_id(::SAFE_PROTOCOL value) {
+  assert(::SAFE_PROTOCOL_IsValid(value));
+  _has_bits_[0] |= 0x00000002u;
+  id_ = value;
+}
+inline void SAFE_SOS_CLOSE_RES::set_id(::SAFE_PROTOCOL value) {
+  _internal_set_id(value);
+  // @@protoc_insertion_point(field_set:SAFE_SOS_CLOSE_RES.id)
+}
+
+// optional .SAFE_RESULT var_result = 2;
+inline bool SAFE_SOS_CLOSE_RES::_internal_has_var_result() const {
+  bool value = (_has_bits_[0] & 0x00000001u) != 0;
+  return value;
+}
+inline bool SAFE_SOS_CLOSE_RES::has_var_result() const {
+  return _internal_has_var_result();
+}
+inline void SAFE_SOS_CLOSE_RES::clear_var_result() {
+  var_result_ = 0;
+  _has_bits_[0] &= ~0x00000001u;
+}
+inline ::SAFE_RESULT SAFE_SOS_CLOSE_RES::_internal_var_result() const {
+  return static_cast< ::SAFE_RESULT >(var_result_);
+}
+inline ::SAFE_RESULT SAFE_SOS_CLOSE_RES::var_result() const {
+  // @@protoc_insertion_point(field_get:SAFE_SOS_CLOSE_RES.var_result)
+  return _internal_var_result();
+}
+inline void SAFE_SOS_CLOSE_RES::_internal_set_var_result(::SAFE_RESULT value) {
+  assert(::SAFE_RESULT_IsValid(value));
+  _has_bits_[0] |= 0x00000001u;
+  var_result_ = value;
+}
+inline void SAFE_SOS_CLOSE_RES::set_var_result(::SAFE_RESULT value) {
+  _internal_set_var_result(value);
+  // @@protoc_insertion_point(field_set:SAFE_SOS_CLOSE_RES.var_result)
+}
+
+// -------------------------------------------------------------------
+
+// SAFE_PUSH_TOKEN_REQ
+
+// optional .SAFE_PROTOCOL id = 1 [default = ID_PKT_SAFE_PUSH_TOKEN_REQ];
+inline bool SAFE_PUSH_TOKEN_REQ::_internal_has_id() const {
+  bool value = (_has_bits_[0] & 0x00000002u) != 0;
+  return value;
+}
+inline bool SAFE_PUSH_TOKEN_REQ::has_id() const {
+  return _internal_has_id();
+}
+inline void SAFE_PUSH_TOKEN_REQ::clear_id() {
+  id_ = 1124;
+  _has_bits_[0] &= ~0x00000002u;
+}
+inline ::SAFE_PROTOCOL SAFE_PUSH_TOKEN_REQ::_internal_id() const {
+  return static_cast< ::SAFE_PROTOCOL >(id_);
+}
+inline ::SAFE_PROTOCOL SAFE_PUSH_TOKEN_REQ::id() const {
+  // @@protoc_insertion_point(field_get:SAFE_PUSH_TOKEN_REQ.id)
+  return _internal_id();
+}
+inline void SAFE_PUSH_TOKEN_REQ::_internal_set_id(::SAFE_PROTOCOL value) {
+  assert(::SAFE_PROTOCOL_IsValid(value));
+  _has_bits_[0] |= 0x00000002u;
+  id_ = value;
+}
+inline void SAFE_PUSH_TOKEN_REQ::set_id(::SAFE_PROTOCOL value) {
+  _internal_set_id(value);
+  // @@protoc_insertion_point(field_set:SAFE_PUSH_TOKEN_REQ.id)
+}
+
+// optional string var_token = 2;
+inline bool SAFE_PUSH_TOKEN_REQ::_internal_has_var_token() const {
+  bool value = (_has_bits_[0] & 0x00000001u) != 0;
+  return value;
+}
+inline bool SAFE_PUSH_TOKEN_REQ::has_var_token() const {
+  return _internal_has_var_token();
+}
+inline void SAFE_PUSH_TOKEN_REQ::clear_var_token() {
+  var_token_.ClearToEmptyNoArena(&::PROTOBUF_NAMESPACE_ID::internal::GetEmptyStringAlreadyInited());
+  _has_bits_[0] &= ~0x00000001u;
+}
+inline const std::string& SAFE_PUSH_TOKEN_REQ::var_token() const {
+  // @@protoc_insertion_point(field_get:SAFE_PUSH_TOKEN_REQ.var_token)
+  return _internal_var_token();
+}
+inline void SAFE_PUSH_TOKEN_REQ::set_var_token(const std::string& value) {
+  _internal_set_var_token(value);
+  // @@protoc_insertion_point(field_set:SAFE_PUSH_TOKEN_REQ.var_token)
+}
+inline std::string* SAFE_PUSH_TOKEN_REQ::mutable_var_token() {
+  // @@protoc_insertion_point(field_mutable:SAFE_PUSH_TOKEN_REQ.var_token)
+  return _internal_mutable_var_token();
+}
+inline const std::string& SAFE_PUSH_TOKEN_REQ::_internal_var_token() const {
+  return var_token_.GetNoArena();
+}
+inline void SAFE_PUSH_TOKEN_REQ::_internal_set_var_token(const std::string& value) {
+  _has_bits_[0] |= 0x00000001u;
+  var_token_.SetNoArena(&::PROTOBUF_NAMESPACE_ID::internal::GetEmptyStringAlreadyInited(), value);
+}
+inline void SAFE_PUSH_TOKEN_REQ::set_var_token(std::string&& value) {
+  _has_bits_[0] |= 0x00000001u;
+  var_token_.SetNoArena(
+    &::PROTOBUF_NAMESPACE_ID::internal::GetEmptyStringAlreadyInited(), ::std::move(value));
+  // @@protoc_insertion_point(field_set_rvalue:SAFE_PUSH_TOKEN_REQ.var_token)
+}
+inline void SAFE_PUSH_TOKEN_REQ::set_var_token(const char* value) {
+  GOOGLE_DCHECK(value != nullptr);
+  _has_bits_[0] |= 0x00000001u;
+  var_token_.SetNoArena(&::PROTOBUF_NAMESPACE_ID::internal::GetEmptyStringAlreadyInited(), ::std::string(value));
+  // @@protoc_insertion_point(field_set_char:SAFE_PUSH_TOKEN_REQ.var_token)
+}
+inline void SAFE_PUSH_TOKEN_REQ::set_var_token(const char* value, size_t size) {
+  _has_bits_[0] |= 0x00000001u;
+  var_token_.SetNoArena(&::PROTOBUF_NAMESPACE_ID::internal::GetEmptyStringAlreadyInited(),
+      ::std::string(reinterpret_cast<const char*>(value), size));
+  // @@protoc_insertion_point(field_set_pointer:SAFE_PUSH_TOKEN_REQ.var_token)
+}
+inline std::string* SAFE_PUSH_TOKEN_REQ::_internal_mutable_var_token() {
+  _has_bits_[0] |= 0x00000001u;
+  return var_token_.MutableNoArena(&::PROTOBUF_NAMESPACE_ID::internal::GetEmptyStringAlreadyInited());
+}
+inline std::string* SAFE_PUSH_TOKEN_REQ::release_var_token() {
+  // @@protoc_insertion_point(field_release:SAFE_PUSH_TOKEN_REQ.var_token)
+  if (!_internal_has_var_token()) {
+    return nullptr;
+  }
+  _has_bits_[0] &= ~0x00000001u;
+  return var_token_.ReleaseNonDefaultNoArena(&::PROTOBUF_NAMESPACE_ID::internal::GetEmptyStringAlreadyInited());
+}
+inline void SAFE_PUSH_TOKEN_REQ::set_allocated_var_token(std::string* var_token) {
+  if (var_token != nullptr) {
+    _has_bits_[0] |= 0x00000001u;
+  } else {
+    _has_bits_[0] &= ~0x00000001u;
+  }
+  var_token_.SetAllocatedNoArena(&::PROTOBUF_NAMESPACE_ID::internal::GetEmptyStringAlreadyInited(), var_token);
+  // @@protoc_insertion_point(field_set_allocated:SAFE_PUSH_TOKEN_REQ.var_token)
+}
+
+// -------------------------------------------------------------------
+
+// SAFE_PUSH_TOKEN_RES
+
+// optional .SAFE_PROTOCOL id = 1 [default = ID_PKT_SAFE_PUSH_TOKEN_RES];
+inline bool SAFE_PUSH_TOKEN_RES::_internal_has_id() const {
+  bool value = (_has_bits_[0] & 0x00000002u) != 0;
+  return value;
+}
+inline bool SAFE_PUSH_TOKEN_RES::has_id() const {
+  return _internal_has_id();
+}
+inline void SAFE_PUSH_TOKEN_RES::clear_id() {
+  id_ = 1125;
+  _has_bits_[0] &= ~0x00000002u;
+}
+inline ::SAFE_PROTOCOL SAFE_PUSH_TOKEN_RES::_internal_id() const {
+  return static_cast< ::SAFE_PROTOCOL >(id_);
+}
+inline ::SAFE_PROTOCOL SAFE_PUSH_TOKEN_RES::id() const {
+  // @@protoc_insertion_point(field_get:SAFE_PUSH_TOKEN_RES.id)
+  return _internal_id();
+}
+inline void SAFE_PUSH_TOKEN_RES::_internal_set_id(::SAFE_PROTOCOL value) {
+  assert(::SAFE_PROTOCOL_IsValid(value));
+  _has_bits_[0] |= 0x00000002u;
+  id_ = value;
+}
+inline void SAFE_PUSH_TOKEN_RES::set_id(::SAFE_PROTOCOL value) {
+  _internal_set_id(value);
+  // @@protoc_insertion_point(field_set:SAFE_PUSH_TOKEN_RES.id)
+}
+
+// optional .SAFE_RESULT var_result = 2;
+inline bool SAFE_PUSH_TOKEN_RES::_internal_has_var_result() const {
+  bool value = (_has_bits_[0] & 0x00000001u) != 0;
+  return value;
+}
+inline bool SAFE_PUSH_TOKEN_RES::has_var_result() const {
+  return _internal_has_var_result();
+}
+inline void SAFE_PUSH_TOKEN_RES::clear_var_result() {
+  var_result_ = 0;
+  _has_bits_[0] &= ~0x00000001u;
+}
+inline ::SAFE_RESULT SAFE_PUSH_TOKEN_RES::_internal_var_result() const {
+  return static_cast< ::SAFE_RESULT >(var_result_);
+}
+inline ::SAFE_RESULT SAFE_PUSH_TOKEN_RES::var_result() const {
+  // @@protoc_insertion_point(field_get:SAFE_PUSH_TOKEN_RES.var_result)
+  return _internal_var_result();
+}
+inline void SAFE_PUSH_TOKEN_RES::_internal_set_var_result(::SAFE_RESULT value) {
+  assert(::SAFE_RESULT_IsValid(value));
+  _has_bits_[0] |= 0x00000001u;
+  var_result_ = value;
+}
+inline void SAFE_PUSH_TOKEN_RES::set_var_result(::SAFE_RESULT value) {
+  _internal_set_var_result(value);
+  // @@protoc_insertion_point(field_set:SAFE_PUSH_TOKEN_RES.var_result)
+}
+
+// -------------------------------------------------------------------
+
+// SAFE_ALERT_NTY
+
+// optional .SAFE_PROTOCOL id = 1 [default = ID_PKT_SAFE_ALERT_NTY];
+inline bool SAFE_ALERT_NTY::_internal_has_id() const {
+  bool value = (_has_bits_[0] & 0x00000010u) != 0;
+  return value;
+}
+inline bool SAFE_ALERT_NTY::has_id() const {
+  return _internal_has_id();
+}
+inline void SAFE_ALERT_NTY::clear_id() {
+  id_ = 1126;
+  _has_bits_[0] &= ~0x00000010u;
+}
+inline ::SAFE_PROTOCOL SAFE_ALERT_NTY::_internal_id() const {
+  return static_cast< ::SAFE_PROTOCOL >(id_);
+}
+inline ::SAFE_PROTOCOL SAFE_ALERT_NTY::id() const {
+  // @@protoc_insertion_point(field_get:SAFE_ALERT_NTY.id)
+  return _internal_id();
+}
+inline void SAFE_ALERT_NTY::_internal_set_id(::SAFE_PROTOCOL value) {
+  assert(::SAFE_PROTOCOL_IsValid(value));
+  _has_bits_[0] |= 0x00000010u;
+  id_ = value;
+}
+inline void SAFE_ALERT_NTY::set_id(::SAFE_PROTOCOL value) {
+  _internal_set_id(value);
+  // @@protoc_insertion_point(field_set:SAFE_ALERT_NTY.id)
+}
+
+// optional .SAFE_ALERT_KIND var_kind = 2;
+inline bool SAFE_ALERT_NTY::_internal_has_var_kind() const {
+  bool value = (_has_bits_[0] & 0x00000008u) != 0;
+  return value;
+}
+inline bool SAFE_ALERT_NTY::has_var_kind() const {
+  return _internal_has_var_kind();
+}
+inline void SAFE_ALERT_NTY::clear_var_kind() {
+  var_kind_ = 0;
+  _has_bits_[0] &= ~0x00000008u;
+}
+inline ::SAFE_ALERT_KIND SAFE_ALERT_NTY::_internal_var_kind() const {
+  return static_cast< ::SAFE_ALERT_KIND >(var_kind_);
+}
+inline ::SAFE_ALERT_KIND SAFE_ALERT_NTY::var_kind() const {
+  // @@protoc_insertion_point(field_get:SAFE_ALERT_NTY.var_kind)
+  return _internal_var_kind();
+}
+inline void SAFE_ALERT_NTY::_internal_set_var_kind(::SAFE_ALERT_KIND value) {
+  assert(::SAFE_ALERT_KIND_IsValid(value));
+  _has_bits_[0] |= 0x00000008u;
+  var_kind_ = value;
+}
+inline void SAFE_ALERT_NTY::set_var_kind(::SAFE_ALERT_KIND value) {
+  _internal_set_var_kind(value);
+  // @@protoc_insertion_point(field_set:SAFE_ALERT_NTY.var_kind)
+}
+
+// optional string var_title = 3;
+inline bool SAFE_ALERT_NTY::_internal_has_var_title() const {
+  bool value = (_has_bits_[0] & 0x00000001u) != 0;
+  return value;
+}
+inline bool SAFE_ALERT_NTY::has_var_title() const {
+  return _internal_has_var_title();
+}
+inline void SAFE_ALERT_NTY::clear_var_title() {
+  var_title_.ClearToEmptyNoArena(&::PROTOBUF_NAMESPACE_ID::internal::GetEmptyStringAlreadyInited());
+  _has_bits_[0] &= ~0x00000001u;
+}
+inline const std::string& SAFE_ALERT_NTY::var_title() const {
+  // @@protoc_insertion_point(field_get:SAFE_ALERT_NTY.var_title)
+  return _internal_var_title();
+}
+inline void SAFE_ALERT_NTY::set_var_title(const std::string& value) {
+  _internal_set_var_title(value);
+  // @@protoc_insertion_point(field_set:SAFE_ALERT_NTY.var_title)
+}
+inline std::string* SAFE_ALERT_NTY::mutable_var_title() {
+  // @@protoc_insertion_point(field_mutable:SAFE_ALERT_NTY.var_title)
+  return _internal_mutable_var_title();
+}
+inline const std::string& SAFE_ALERT_NTY::_internal_var_title() const {
+  return var_title_.GetNoArena();
+}
+inline void SAFE_ALERT_NTY::_internal_set_var_title(const std::string& value) {
+  _has_bits_[0] |= 0x00000001u;
+  var_title_.SetNoArena(&::PROTOBUF_NAMESPACE_ID::internal::GetEmptyStringAlreadyInited(), value);
+}
+inline void SAFE_ALERT_NTY::set_var_title(std::string&& value) {
+  _has_bits_[0] |= 0x00000001u;
+  var_title_.SetNoArena(
+    &::PROTOBUF_NAMESPACE_ID::internal::GetEmptyStringAlreadyInited(), ::std::move(value));
+  // @@protoc_insertion_point(field_set_rvalue:SAFE_ALERT_NTY.var_title)
+}
+inline void SAFE_ALERT_NTY::set_var_title(const char* value) {
+  GOOGLE_DCHECK(value != nullptr);
+  _has_bits_[0] |= 0x00000001u;
+  var_title_.SetNoArena(&::PROTOBUF_NAMESPACE_ID::internal::GetEmptyStringAlreadyInited(), ::std::string(value));
+  // @@protoc_insertion_point(field_set_char:SAFE_ALERT_NTY.var_title)
+}
+inline void SAFE_ALERT_NTY::set_var_title(const char* value, size_t size) {
+  _has_bits_[0] |= 0x00000001u;
+  var_title_.SetNoArena(&::PROTOBUF_NAMESPACE_ID::internal::GetEmptyStringAlreadyInited(),
+      ::std::string(reinterpret_cast<const char*>(value), size));
+  // @@protoc_insertion_point(field_set_pointer:SAFE_ALERT_NTY.var_title)
+}
+inline std::string* SAFE_ALERT_NTY::_internal_mutable_var_title() {
+  _has_bits_[0] |= 0x00000001u;
+  return var_title_.MutableNoArena(&::PROTOBUF_NAMESPACE_ID::internal::GetEmptyStringAlreadyInited());
+}
+inline std::string* SAFE_ALERT_NTY::release_var_title() {
+  // @@protoc_insertion_point(field_release:SAFE_ALERT_NTY.var_title)
+  if (!_internal_has_var_title()) {
+    return nullptr;
+  }
+  _has_bits_[0] &= ~0x00000001u;
+  return var_title_.ReleaseNonDefaultNoArena(&::PROTOBUF_NAMESPACE_ID::internal::GetEmptyStringAlreadyInited());
+}
+inline void SAFE_ALERT_NTY::set_allocated_var_title(std::string* var_title) {
+  if (var_title != nullptr) {
+    _has_bits_[0] |= 0x00000001u;
+  } else {
+    _has_bits_[0] &= ~0x00000001u;
+  }
+  var_title_.SetAllocatedNoArena(&::PROTOBUF_NAMESPACE_ID::internal::GetEmptyStringAlreadyInited(), var_title);
+  // @@protoc_insertion_point(field_set_allocated:SAFE_ALERT_NTY.var_title)
+}
+
+// optional string var_body = 4;
+inline bool SAFE_ALERT_NTY::_internal_has_var_body() const {
+  bool value = (_has_bits_[0] & 0x00000002u) != 0;
+  return value;
+}
+inline bool SAFE_ALERT_NTY::has_var_body() const {
+  return _internal_has_var_body();
+}
+inline void SAFE_ALERT_NTY::clear_var_body() {
+  var_body_.ClearToEmptyNoArena(&::PROTOBUF_NAMESPACE_ID::internal::GetEmptyStringAlreadyInited());
+  _has_bits_[0] &= ~0x00000002u;
+}
+inline const std::string& SAFE_ALERT_NTY::var_body() const {
+  // @@protoc_insertion_point(field_get:SAFE_ALERT_NTY.var_body)
+  return _internal_var_body();
+}
+inline void SAFE_ALERT_NTY::set_var_body(const std::string& value) {
+  _internal_set_var_body(value);
+  // @@protoc_insertion_point(field_set:SAFE_ALERT_NTY.var_body)
+}
+inline std::string* SAFE_ALERT_NTY::mutable_var_body() {
+  // @@protoc_insertion_point(field_mutable:SAFE_ALERT_NTY.var_body)
+  return _internal_mutable_var_body();
+}
+inline const std::string& SAFE_ALERT_NTY::_internal_var_body() const {
+  return var_body_.GetNoArena();
+}
+inline void SAFE_ALERT_NTY::_internal_set_var_body(const std::string& value) {
+  _has_bits_[0] |= 0x00000002u;
+  var_body_.SetNoArena(&::PROTOBUF_NAMESPACE_ID::internal::GetEmptyStringAlreadyInited(), value);
+}
+inline void SAFE_ALERT_NTY::set_var_body(std::string&& value) {
+  _has_bits_[0] |= 0x00000002u;
+  var_body_.SetNoArena(
+    &::PROTOBUF_NAMESPACE_ID::internal::GetEmptyStringAlreadyInited(), ::std::move(value));
+  // @@protoc_insertion_point(field_set_rvalue:SAFE_ALERT_NTY.var_body)
+}
+inline void SAFE_ALERT_NTY::set_var_body(const char* value) {
+  GOOGLE_DCHECK(value != nullptr);
+  _has_bits_[0] |= 0x00000002u;
+  var_body_.SetNoArena(&::PROTOBUF_NAMESPACE_ID::internal::GetEmptyStringAlreadyInited(), ::std::string(value));
+  // @@protoc_insertion_point(field_set_char:SAFE_ALERT_NTY.var_body)
+}
+inline void SAFE_ALERT_NTY::set_var_body(const char* value, size_t size) {
+  _has_bits_[0] |= 0x00000002u;
+  var_body_.SetNoArena(&::PROTOBUF_NAMESPACE_ID::internal::GetEmptyStringAlreadyInited(),
+      ::std::string(reinterpret_cast<const char*>(value), size));
+  // @@protoc_insertion_point(field_set_pointer:SAFE_ALERT_NTY.var_body)
+}
+inline std::string* SAFE_ALERT_NTY::_internal_mutable_var_body() {
+  _has_bits_[0] |= 0x00000002u;
+  return var_body_.MutableNoArena(&::PROTOBUF_NAMESPACE_ID::internal::GetEmptyStringAlreadyInited());
+}
+inline std::string* SAFE_ALERT_NTY::release_var_body() {
+  // @@protoc_insertion_point(field_release:SAFE_ALERT_NTY.var_body)
+  if (!_internal_has_var_body()) {
+    return nullptr;
+  }
+  _has_bits_[0] &= ~0x00000002u;
+  return var_body_.ReleaseNonDefaultNoArena(&::PROTOBUF_NAMESPACE_ID::internal::GetEmptyStringAlreadyInited());
+}
+inline void SAFE_ALERT_NTY::set_allocated_var_body(std::string* var_body) {
+  if (var_body != nullptr) {
+    _has_bits_[0] |= 0x00000002u;
+  } else {
+    _has_bits_[0] &= ~0x00000002u;
+  }
+  var_body_.SetAllocatedNoArena(&::PROTOBUF_NAMESPACE_ID::internal::GetEmptyStringAlreadyInited(), var_body);
+  // @@protoc_insertion_point(field_set_allocated:SAFE_ALERT_NTY.var_body)
+}
+
+// optional string var_tag = 5;
+inline bool SAFE_ALERT_NTY::_internal_has_var_tag() const {
+  bool value = (_has_bits_[0] & 0x00000004u) != 0;
+  return value;
+}
+inline bool SAFE_ALERT_NTY::has_var_tag() const {
+  return _internal_has_var_tag();
+}
+inline void SAFE_ALERT_NTY::clear_var_tag() {
+  var_tag_.ClearToEmptyNoArena(&::PROTOBUF_NAMESPACE_ID::internal::GetEmptyStringAlreadyInited());
+  _has_bits_[0] &= ~0x00000004u;
+}
+inline const std::string& SAFE_ALERT_NTY::var_tag() const {
+  // @@protoc_insertion_point(field_get:SAFE_ALERT_NTY.var_tag)
+  return _internal_var_tag();
+}
+inline void SAFE_ALERT_NTY::set_var_tag(const std::string& value) {
+  _internal_set_var_tag(value);
+  // @@protoc_insertion_point(field_set:SAFE_ALERT_NTY.var_tag)
+}
+inline std::string* SAFE_ALERT_NTY::mutable_var_tag() {
+  // @@protoc_insertion_point(field_mutable:SAFE_ALERT_NTY.var_tag)
+  return _internal_mutable_var_tag();
+}
+inline const std::string& SAFE_ALERT_NTY::_internal_var_tag() const {
+  return var_tag_.GetNoArena();
+}
+inline void SAFE_ALERT_NTY::_internal_set_var_tag(const std::string& value) {
+  _has_bits_[0] |= 0x00000004u;
+  var_tag_.SetNoArena(&::PROTOBUF_NAMESPACE_ID::internal::GetEmptyStringAlreadyInited(), value);
+}
+inline void SAFE_ALERT_NTY::set_var_tag(std::string&& value) {
+  _has_bits_[0] |= 0x00000004u;
+  var_tag_.SetNoArena(
+    &::PROTOBUF_NAMESPACE_ID::internal::GetEmptyStringAlreadyInited(), ::std::move(value));
+  // @@protoc_insertion_point(field_set_rvalue:SAFE_ALERT_NTY.var_tag)
+}
+inline void SAFE_ALERT_NTY::set_var_tag(const char* value) {
+  GOOGLE_DCHECK(value != nullptr);
+  _has_bits_[0] |= 0x00000004u;
+  var_tag_.SetNoArena(&::PROTOBUF_NAMESPACE_ID::internal::GetEmptyStringAlreadyInited(), ::std::string(value));
+  // @@protoc_insertion_point(field_set_char:SAFE_ALERT_NTY.var_tag)
+}
+inline void SAFE_ALERT_NTY::set_var_tag(const char* value, size_t size) {
+  _has_bits_[0] |= 0x00000004u;
+  var_tag_.SetNoArena(&::PROTOBUF_NAMESPACE_ID::internal::GetEmptyStringAlreadyInited(),
+      ::std::string(reinterpret_cast<const char*>(value), size));
+  // @@protoc_insertion_point(field_set_pointer:SAFE_ALERT_NTY.var_tag)
+}
+inline std::string* SAFE_ALERT_NTY::_internal_mutable_var_tag() {
+  _has_bits_[0] |= 0x00000004u;
+  return var_tag_.MutableNoArena(&::PROTOBUF_NAMESPACE_ID::internal::GetEmptyStringAlreadyInited());
+}
+inline std::string* SAFE_ALERT_NTY::release_var_tag() {
+  // @@protoc_insertion_point(field_release:SAFE_ALERT_NTY.var_tag)
+  if (!_internal_has_var_tag()) {
+    return nullptr;
+  }
+  _has_bits_[0] &= ~0x00000004u;
+  return var_tag_.ReleaseNonDefaultNoArena(&::PROTOBUF_NAMESPACE_ID::internal::GetEmptyStringAlreadyInited());
+}
+inline void SAFE_ALERT_NTY::set_allocated_var_tag(std::string* var_tag) {
+  if (var_tag != nullptr) {
+    _has_bits_[0] |= 0x00000004u;
+  } else {
+    _has_bits_[0] &= ~0x00000004u;
+  }
+  var_tag_.SetAllocatedNoArena(&::PROTOBUF_NAMESPACE_ID::internal::GetEmptyStringAlreadyInited(), var_tag);
+  // @@protoc_insertion_point(field_set_allocated:SAFE_ALERT_NTY.var_tag)
+}
+
 #ifdef __GNUC__
   #pragma GCC diagnostic pop
 #endif  // __GNUC__
+// -------------------------------------------------------------------
+
+// -------------------------------------------------------------------
+
+// -------------------------------------------------------------------
+
+// -------------------------------------------------------------------
+
+// -------------------------------------------------------------------
+
+// -------------------------------------------------------------------
+
+// -------------------------------------------------------------------
+
+// -------------------------------------------------------------------
+
+// -------------------------------------------------------------------
+
+// -------------------------------------------------------------------
+
+// -------------------------------------------------------------------
+
+// -------------------------------------------------------------------
+
+// -------------------------------------------------------------------
+
 // -------------------------------------------------------------------
 
 // -------------------------------------------------------------------
@@ -5409,6 +9288,16 @@ template <> struct is_proto_enum< ::SAFE_RESULT> : ::std::true_type {};
 template <>
 inline const EnumDescriptor* GetEnumDescriptor< ::SAFE_RESULT>() {
   return ::SAFE_RESULT_descriptor();
+}
+template <> struct is_proto_enum< ::SAFE_SOS_STATE> : ::std::true_type {};
+template <>
+inline const EnumDescriptor* GetEnumDescriptor< ::SAFE_SOS_STATE>() {
+  return ::SAFE_SOS_STATE_descriptor();
+}
+template <> struct is_proto_enum< ::SAFE_ALERT_KIND> : ::std::true_type {};
+template <>
+inline const EnumDescriptor* GetEnumDescriptor< ::SAFE_ALERT_KIND>() {
+  return ::SAFE_ALERT_KIND_descriptor();
 }
 template <> struct is_proto_enum< ::SAFE_LOCATION_STATE> : ::std::true_type {};
 template <>

@@ -1,4 +1,4 @@
-// 자녀 안심앱(SAFE 채널)의 가족과 초대 코드. 컬렉션 구조는 MongoDB.h 의 SAFE_FEATURE 참고
+﻿// 자녀 안심앱(SAFE 채널)의 가족, 초대 코드, 위치, 안심 구역, SOS, 푸시 토큰. 컬렉션 구조는 MongoDB.h 의 SAFE_FEATURE 참고
 
 #include "pch.h"
 #include "framework.h"
@@ -61,6 +61,14 @@ namespace
 		member.location.longitude = ReadDouble(doc, "Longitude");
 		member.location.accuracy = ReadDouble(doc, "Accuracy");
 		member.location.measuredAtMs = ReadInt64(doc, "LocatedAtMs", 0);
+		member.sos.state = ReadInt32(doc, "SosState");
+		member.sos.raisedAtMs = ReadInt64(doc, "SosAtMs", 0);
+		member.sos.seenBy = ReadString(doc, "SosSeenBy");
+		const auto zones = doc["ZoneStates"];
+		if (zones && zones.type() == bsoncxx::type::k_document)
+			for (const auto& zone : zones.get_document().value)
+				if (zone.type() == bsoncxx::type::k_bool)
+					member.zoneStates[std::string(zone.key())] = zone.get_bool().value;
 		return member;
 	}
 
@@ -281,6 +289,7 @@ int MongoDB::SafeLeave(int64_t index)
 		if (CountParents(db, familyId) == 0)
 		{
 			db["SAFE_INVITES"].delete_many(make_document(kvp("FamilyId", familyId)));
+			db["SAFE_ZONES"].delete_many(make_document(kvp("FamilyId", familyId)));
 			members.delete_many(make_document(kvp("FamilyId", familyId)));
 		}
 		return 0;
@@ -291,7 +300,7 @@ int MongoDB::SafeLeave(int64_t index)
 	}
 }
 
-int MongoDB::SafeSetLocation(int64_t index, const SafeLocation& location)
+int MongoDB::SafeSetLocation(int64_t index, const std::string& familyId, const SafeLocation& location, const SafeZoneStates& zoneStates)
 {
 	try
 	{
@@ -307,16 +316,185 @@ int MongoDB::SafeSetLocation(int64_t index, const SafeLocation& location)
 				kvp("Longitude", location.longitude),
 				kvp("Accuracy", location.accuracy),
 				kvp("LocatedAtMs", location.measuredAtMs));
+
+			bsoncxx::builder::basic::document states;
+			for (const auto& zone : zoneStates)
+				states.append(kvp(zone.first, zone.second));
+			fields.append(kvp("ZoneStates", states.extract()));
 		}
 
 		// 새 문서를 만들지 않으므로, 가족에서 나가는 순간에 온 보고가 위치를 남기지 않는다.
 		const auto result = db["SAFE_MEMBERS"].update_one(
-			make_document(kvp("_id", index), kvp("Role", RoleChild)),
+			make_document(kvp("_id", index), kvp("FamilyId", familyId), kvp("Role", RoleChild)),
 			make_document(kvp("$set", fields.extract())));
 		return result && result->matched_count() == 1 ? 0 : 1;
 	}
 	catch (...)
 	{
 		return LogFailure("SafeSetLocation");
+	}
+}
+
+int MongoDB::SafeListZones(const std::string& familyId, std::vector<SafeZone>& out)
+{
+	try
+	{
+		auto client = SharedMongoPool().acquire();
+		auto db = (*client)[default_db_name];
+		mongocxx::options::find options;
+		options.sort(make_document(kvp("_id", 1)));
+		for (const auto& doc : db["SAFE_ZONES"].find(make_document(kvp("FamilyId", familyId)), options))
+		{
+			SafeZone zone;
+			zone.id = ReadString(doc, "_id");
+			zone.familyId = familyId;
+			zone.name = ReadString(doc, "Name");
+			zone.latitude = ReadDouble(doc, "Latitude");
+			zone.longitude = ReadDouble(doc, "Longitude");
+			zone.radius = ReadInt32(doc, "Radius");
+			out.push_back(zone);
+		}
+		return 0;
+	}
+	catch (...)
+	{
+		return LogFailure("SafeListZones");
+	}
+}
+
+int MongoDB::SafeAddZone(const SafeZone& zone, int maxZones)
+{
+	try
+	{
+		auto client = SharedMongoPool().acquire();
+		auto db = (*client)[default_db_name];
+		auto zones = db["SAFE_ZONES"];
+		if (zones.count_documents(make_document(kvp("FamilyId", zone.familyId))) >= maxZones)
+			return 2;
+
+		const std::string id = bsoncxx::oid().to_string();
+		zones.insert_one(make_document(
+			kvp("_id", id),
+			kvp("FamilyId", zone.familyId),
+			kvp("Name", zone.name),
+			kvp("Latitude", zone.latitude),
+			kvp("Longitude", zone.longitude),
+			kvp("Radius", zone.radius)));
+
+		// 추가하는 사이에 마지막 부모가 나가 가족이 없어졌으면 되돌린다.
+		if (CountParents(db, zone.familyId) == 0)
+		{
+			zones.delete_one(make_document(kvp("_id", id)));
+			return 1;
+		}
+		return 0;
+	}
+	catch (...)
+	{
+		return LogFailure("SafeAddZone");
+	}
+}
+
+int MongoDB::SafeDeleteZone(const std::string& familyId, const std::string& zoneId)
+{
+	try
+	{
+		auto client = SharedMongoPool().acquire();
+		auto db = (*client)[default_db_name];
+		db["SAFE_ZONES"].delete_one(make_document(kvp("_id", zoneId), kvp("FamilyId", familyId)));
+		return 0;
+	}
+	catch (...)
+	{
+		return LogFailure("SafeDeleteZone");
+	}
+}
+
+int MongoDB::SafeRaiseSos(int64_t index, int state)
+{
+	try
+	{
+		auto client = SharedMongoPool().acquire();
+		auto db = (*client)[default_db_name];
+		const auto result = db["SAFE_MEMBERS"].update_one(
+			make_document(kvp("_id", index), kvp("Role", RoleChild)),
+			make_document(kvp("$set", make_document(
+				kvp("SosState", state), kvp("SosAtMs", NowMs()), kvp("SosSeenBy", "")))));
+		return result && result->matched_count() == 1 ? 0 : 1;
+	}
+	catch (...)
+	{
+		return LogFailure("SafeRaiseSos");
+	}
+}
+
+int MongoDB::SafeCloseSos(int64_t index, const std::string& familyId, int activeState, int newState, const std::string& seenBy)
+{
+	try
+	{
+		auto client = SharedMongoPool().acquire();
+		auto db = (*client)[default_db_name];
+		const auto result = db["SAFE_MEMBERS"].update_one(
+			make_document(kvp("_id", index), kvp("FamilyId", familyId), kvp("SosState", activeState)),
+			make_document(kvp("$set", make_document(kvp("SosState", newState), kvp("SosSeenBy", seenBy)))));
+		return result && result->matched_count() == 1 ? 0 : 1;
+	}
+	catch (...)
+	{
+		return LogFailure("SafeCloseSos");
+	}
+}
+
+int MongoDB::SafeSavePushToken(int64_t index, const std::string& token)
+{
+	try
+	{
+		auto client = SharedMongoPool().acquire();
+		auto db = (*client)[default_db_name];
+		mongocxx::options::update options;
+		options.upsert(true);
+
+		// _id 가 토큰이라서, 한 폰에서 다른 계정으로 로그인하면 그 계정으로 옮겨진다.
+		db["SAFE_PUSH_TOKENS"].update_one(
+			make_document(kvp("_id", token)),
+			make_document(kvp("$set", make_document(kvp("INDEX", index), kvp("UpdatedAtMs", NowMs())))),
+			options);
+		return 0;
+	}
+	catch (...)
+	{
+		return LogFailure("SafeSavePushToken");
+	}
+}
+
+int MongoDB::SafeListPushTokens(const std::vector<int64_t>& indexes, std::vector<std::string>& out)
+{
+	try
+	{
+		auto client = SharedMongoPool().acquire();
+		auto db = (*client)[default_db_name];
+		for (const int64_t index : indexes)
+			for (const auto& doc : db["SAFE_PUSH_TOKENS"].find(make_document(kvp("INDEX", index))))
+				out.push_back(ReadString(doc, "_id"));
+		return 0;
+	}
+	catch (...)
+	{
+		return LogFailure("SafeListPushTokens");
+	}
+}
+
+int MongoDB::SafeRemovePushToken(const std::string& token)
+{
+	try
+	{
+		auto client = SharedMongoPool().acquire();
+		auto db = (*client)[default_db_name];
+		db["SAFE_PUSH_TOKENS"].delete_one(make_document(kvp("_id", token)));
+		return 0;
+	}
+	catch (...)
+	{
+		return LogFailure("SafeRemovePushToken");
 	}
 }

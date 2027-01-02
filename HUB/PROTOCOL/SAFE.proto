@@ -23,6 +23,17 @@ enum SAFE_PROTOCOL
 	ID_PKT_SAFE_LOCATION_REPORT_REQ = 1113;
 	ID_PKT_SAFE_LOCATION_REPORT_RES = 1114;
 	ID_PKT_SAFE_LOCATION_NTY = 1115;
+	ID_PKT_SAFE_ZONE_ADD_REQ = 1116;
+	ID_PKT_SAFE_ZONE_ADD_RES = 1117;
+	ID_PKT_SAFE_ZONE_DELETE_REQ = 1118;
+	ID_PKT_SAFE_ZONE_DELETE_RES = 1119;
+	ID_PKT_SAFE_SOS_REQ = 1120;
+	ID_PKT_SAFE_SOS_RES = 1121;
+	ID_PKT_SAFE_SOS_CLOSE_REQ = 1122;
+	ID_PKT_SAFE_SOS_CLOSE_RES = 1123;
+	ID_PKT_SAFE_PUSH_TOKEN_REQ = 1124;
+	ID_PKT_SAFE_PUSH_TOKEN_RES = 1125;
+	ID_PKT_SAFE_ALERT_NTY = 1126;
 }
 
 // 번호는 DB(SAFE_MEMBERS, SAFE_INVITES)에 저장되므로 바꾸지 않는다.
@@ -43,6 +54,22 @@ enum SAFE_RESULT
 	SafeFamilyFull = 5;
 	SafeTooManyTries = 6;		// 틀린 코드를 너무 많이 입력함
 	SafeConsentRequired = 7;	// 위치 공유 동의 없이 참여하려 함
+	SafeZoneFull = 8;			// 안심 구역을 더 만들 수 없음
+}
+
+// 번호는 DB(SAFE_MEMBERS)에 저장되므로 바꾸지 않는다.
+enum SAFE_SOS_STATE
+{
+	SafeSosNone = 0;
+	SafeSosActive = 1;		// 보호자가 아직 확인하지 않음
+	SafeSosSeen = 2;		// 보호자가 확인함
+	SafeSosCancelled = 3;	// 자녀가 취소함
+}
+
+enum SAFE_ALERT_KIND
+{
+	SafeAlertInfo = 0;		// 안심 구역 출입, 위치 공유 꺼짐 등
+	SafeAlertSos = 1;		// SOS. 크게 울린다
 }
 
 // 번호는 DB(SAFE_MEMBERS)에 저장되므로 바꾸지 않는다.
@@ -60,6 +87,24 @@ message SAFE_LOCATION
     optional double     var_longitude       = 3;
     optional float      var_accuracy        = 4;	// 오차 반경, 미터
     optional int64      var_measured_at     = 5;	// 위치를 잰 시각. UTC, 밀리초
+    repeated string     var_zone_names      = 6;	// 지금 들어가 있는 안심 구역. 부모에게만 온다
+}
+
+// 안심 구역. 가족의 모든 자녀에게 적용된다.
+message SAFE_ZONE
+{
+    optional string     var_zone_id         = 1;	// 서버가 정한다
+    optional string     var_name            = 2;
+    optional double     var_latitude        = 3;
+    optional double     var_longitude       = 4;
+    optional int32      var_radius          = 5;	// 미터
+}
+
+message SAFE_SOS
+{
+    optional SAFE_SOS_STATE var_state       = 1;
+    optional int64      var_raised_at       = 2;	// UTC, 밀리초
+    optional string     var_seen_by         = 3;	// 확인한 보호자의 이름
 }
 
 message SAFE_MEMBER
@@ -71,6 +116,7 @@ message SAFE_MEMBER
     optional int64      var_joined_at       = 5;	// UTC, 밀리초
     optional bool       var_is_me           = 6;
     optional SAFE_LOCATION var_location     = 7;	// 부모에게는 자녀의 위치, 자녀에게는 자기 위치만 온다
+    optional SAFE_SOS   var_sos             = 8;	// 부모에게는 자녀의 SOS, 자녀에게는 자기 SOS 만 온다
 }
 
 // 내 가족 조회. 앱은 60초마다 보내 접속 유지(하트비트)로도 쓴다.
@@ -85,6 +131,7 @@ message SAFE_FAMILY_RES
     optional SAFE_RESULT var_result         = 2;
     optional SAFE_ROLE  var_my_role         = 3;	// 가족이 없으면 SafeRoleNone
     repeated SAFE_MEMBER var_members        = 4;
+    repeated SAFE_ZONE  var_zones           = 5;	// 부모에게만 온다
 }
 
 // 부모로 새 가족 만들기
@@ -167,7 +214,7 @@ message SAFE_FAMILY_NTY
 message SAFE_LOCATION_REPORT_REQ
 {
     optional SAFE_PROTOCOL id               = 1 [default = ID_PKT_SAFE_LOCATION_REPORT_REQ];
-    optional SAFE_LOCATION_STATE var_state  = 2;	// SafeLocationOn 이면 좌표 필수, SafeLocationOff 면 좌표 없음
+    optional SAFE_LOCATION_STATE var_state  = 2;	// SafeLocationOn 이면 좌표 필수. SafeLocationOff 면 보통 좌표가 없고, 공유를 끈 채 SOS 를 보낼 때만 있다
     optional double     var_latitude        = 3;
     optional double     var_longitude       = 4;
     optional float      var_accuracy        = 5;
@@ -186,4 +233,77 @@ message SAFE_LOCATION_NTY
     optional SAFE_PROTOCOL id               = 1 [default = ID_PKT_SAFE_LOCATION_NTY];
     optional int64      var_index           = 2;	// 자녀의 계정 번호
     optional SAFE_LOCATION var_location     = 3;
+}
+
+// 부모가 안심 구역 추가. 고치려면 지우고 다시 만든다.
+message SAFE_ZONE_ADD_REQ
+{
+    optional SAFE_PROTOCOL id               = 1 [default = ID_PKT_SAFE_ZONE_ADD_REQ];
+    optional SAFE_ZONE  var_zone            = 2;
+}
+
+message SAFE_ZONE_ADD_RES
+{
+    optional SAFE_PROTOCOL id               = 1 [default = ID_PKT_SAFE_ZONE_ADD_RES];
+    optional SAFE_RESULT var_result         = 2;
+}
+
+message SAFE_ZONE_DELETE_REQ
+{
+    optional SAFE_PROTOCOL id               = 1 [default = ID_PKT_SAFE_ZONE_DELETE_REQ];
+    optional string     var_zone_id         = 2;
+}
+
+message SAFE_ZONE_DELETE_RES
+{
+    optional SAFE_PROTOCOL id               = 1 [default = ID_PKT_SAFE_ZONE_DELETE_RES];
+    optional SAFE_RESULT var_result         = 2;
+}
+
+// 자녀가 SOS 를 보냄. 가족의 모든 부모에게 알린다. 위치는 SAFE_LOCATION_REPORT_REQ 로 이어서 보낸다.
+message SAFE_SOS_REQ
+{
+    optional SAFE_PROTOCOL id               = 1 [default = ID_PKT_SAFE_SOS_REQ];
+}
+
+message SAFE_SOS_RES
+{
+    optional SAFE_PROTOCOL id               = 1 [default = ID_PKT_SAFE_SOS_RES];
+    optional SAFE_RESULT var_result         = 2;
+}
+
+// 부모가 자녀의 SOS 를 확인하거나, 자녀가 자기 SOS 를 취소
+message SAFE_SOS_CLOSE_REQ
+{
+    optional SAFE_PROTOCOL id               = 1 [default = ID_PKT_SAFE_SOS_CLOSE_REQ];
+    optional int64      var_index           = 2;	// 확인할 자녀의 계정 번호. 비우면 나 자신(취소)
+}
+
+message SAFE_SOS_CLOSE_RES
+{
+    optional SAFE_PROTOCOL id               = 1 [default = ID_PKT_SAFE_SOS_CLOSE_RES];
+    optional SAFE_RESULT var_result         = 2;
+}
+
+// 이 폰의 FCM 푸시 토큰 등록. 로그인할 때마다 보낸다.
+message SAFE_PUSH_TOKEN_REQ
+{
+    optional SAFE_PROTOCOL id               = 1 [default = ID_PKT_SAFE_PUSH_TOKEN_REQ];
+    optional string     var_token           = 2;
+}
+
+message SAFE_PUSH_TOKEN_RES
+{
+    optional SAFE_PROTOCOL id               = 1 [default = ID_PKT_SAFE_PUSH_TOKEN_RES];
+    optional SAFE_RESULT var_result         = 2;
+}
+
+// HUB → 접속 중인 클라이언트. 같은 내용을 FCM 으로도 보낸다.
+message SAFE_ALERT_NTY
+{
+    optional SAFE_PROTOCOL id               = 1 [default = ID_PKT_SAFE_ALERT_NTY];
+    optional SAFE_ALERT_KIND var_kind       = 2;
+    optional string     var_title           = 3;
+    optional string     var_body            = 4;
+    optional string     var_tag             = 5;	// 태그가 같은 알림은 새것으로 바뀐다
 }

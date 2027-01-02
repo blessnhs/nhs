@@ -23,6 +23,7 @@ public sealed class App : Application
     public App()
     {
         UserAppTheme = AppTheme.Light;
+        Alerts.CreateChannels();
         _hub = new HubClient(ServerHost, ServerPort, MachineId, () => DeviceInfo.Current.Model);
         _family = new FamilyService(_hub);
         _reporter = new LocationReporter(_hub, Android.OS.SystemClock.ElapsedRealtime);
@@ -33,7 +34,13 @@ public sealed class App : Application
                 await session.SaveAsync();
         });
         _hub.SignedOut += reason => MainThread.BeginInvokeOnMainThread(() => SignOut(reason));
-        _hub.StateChanged += _ => MainThread.BeginInvokeOnMainThread(ShowState);
+        _hub.StateChanged += state =>
+        {
+            if (state == HubState.Ready)
+                RegisterPush();
+            MainThread.BeginInvokeOnMainThread(ShowState);
+        };
+        _family.AlertReceived += alert => Alerts.Show(alert.VarKind == SAFE_ALERT_KIND.SafeAlertSos, alert.VarTitle, alert.VarBody, alert.VarTag);
         _family.Changed += () => MainThread.BeginInvokeOnMainThread(() =>
         {
             // 내보내졌거나 다른 가족에 보호자로 들어간 경우
@@ -89,6 +96,7 @@ public sealed class App : Application
         _hub.Stop();
         Session.Clear();
         _family.Clear();
+        Alerts.ForgetPushToken();
         if (reason == null)
             GoogleSignIn.ForgetAccount();
         ShowState();
@@ -129,6 +137,50 @@ public sealed class App : Application
         ShowState();
     }
 
+    /// <summary>모든 보호자에게 SOS 를 보낸다. 위치는 찾는 데 시간이 걸리므로 SOS 를 먼저 보내고 이어서 보낸다.</summary>
+    /// <exception cref="IOException">20초 동안 다시 시도해도 보내지 못함</exception>
+    public async Task<SAFE_RESULT> SendSosAsync()
+    {
+        long giveUpAt = Environment.TickCount64 + 20_000;
+        while (true)
+        {
+            try
+            {
+                var result = await _family.SendSosAsync();
+                if (result == SAFE_RESULT.SafeOk)
+                    _ = ReportSosPlaceAsync();
+                return result;
+            }
+            catch (IOException) when (Environment.TickCount64 < giveUpAt)
+            {
+                _hub.Wake();
+                await Task.Delay(1000);
+            }
+        }
+    }
+
+    private async Task ReportSosPlaceAsync()
+    {
+        if (await LocationService.LocateNowAsync(Android.App.Application.Context) is { } location)
+            await _reporter.ReportAsync(location.Latitude, location.Longitude, location.HasAccuracy ? location.Accuracy : 0,
+                location.ElapsedRealtimeNanos / 1_000_000, SharingEnabled);
+    }
+
+    /// <summary>이 폰의 푸시 토큰을 HUB 에 알린다. 접속할 때마다, 그리고 토큰이 바뀌었을 때 부른다.</summary>
+    public async void RegisterPush()
+    {
+        try
+        {
+            if (_hub.State == HubState.Ready && await Alerts.GetPushTokenAsync() is { } token)
+                await _family.RegisterPushTokenAsync(token);
+        }
+        catch (IOException)
+        {
+            // 연결이 끊김. 다시 접속되면 보낸다.
+        }
+        MainThread.BeginInvokeOnMainThread(ShowState);
+    }
+
     private void TurnOffSharing()
     {
         _reporter.Clear();
@@ -140,6 +192,7 @@ public sealed class App : Application
     {
         _visible = true;
         _hub.Wake();
+        _family.RefreshSoon();
         if (SharingEnabled && !LocationService.IsRunning && !LocationService.TryStart(Android.App.Application.Context, appVisible: true))
             OnSharingInterrupted();
         else

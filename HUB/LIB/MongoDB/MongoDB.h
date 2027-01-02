@@ -1,6 +1,7 @@
 #pragma once
 
 #include <list>
+#include <map>
 #include <string>
 #include <tuple>
 #include <vector>
@@ -467,8 +468,11 @@ public:
 	// 자녀 안심앱의 가족 (구현: MongoDB_Safe.cpp). 계정 하나는 가족 하나에만 속한다.
 	//   SAFE_MEMBERS: _id = 계정 번호, FamilyId, Role, Name, JoinedAtMs
 	//                 자녀는 LocationState, Latitude, Longitude, Accuracy, LocatedAtMs (마지막 위치 하나). 가족에서 나가면 함께 지워진다
+	//                 ZoneStates = { 안심 구역 번호: 안에 있는지 }, SosState, SosAtMs, SosSeenBy
+	//   SAFE_ZONES: _id = 안심 구역 번호, FamilyId, Name, Latitude, Longitude, Radius
+	//   SAFE_PUSH_TOKENS: _id = FCM 토큰, INDEX = 계정 번호, UpdatedAtMs (CCA 가 쓰는 PUSH_TOKENS 와 섞이지 않게 따로 둔다)
 	//   SAFE_INVITES: _id = 초대 코드, FamilyId, Role, CreatedBy, InviterName, ExpiresAtMs
-	// Role 은 SAFE.proto 의 SAFE_ROLE (1 = 부모, 2 = 자녀), LocationState 는 SAFE_LOCATION_STATE (1 = 켜짐, 2 = 꺼짐)
+	// Role 은 SAFE.proto 의 SAFE_ROLE (1 = 부모, 2 = 자녀), LocationState 는 SAFE_LOCATION_STATE (1 = 켜짐, 2 = 꺼짐), SosState 는 SAFE_SOS_STATE
 	struct SafeLocation
 	{
 		int state = 0;
@@ -478,6 +482,26 @@ public:
 		int64_t measuredAtMs = 0;	// 0 = 위치를 받은 적 없음
 	};
 
+	struct SafeSos
+	{
+		int state = 0;
+		int64_t raisedAtMs = 0;
+		std::string seenBy;
+	};
+
+	struct SafeZone
+	{
+		std::string id;
+		std::string familyId;
+		std::string name;
+		double latitude = 0;
+		double longitude = 0;
+		int radius = 0;
+	};
+
+	// 안심 구역 번호 → 안에 있는지. 아직 판단한 적 없는 구역은 들어 있지 않다.
+	typedef std::map<std::string, bool> SafeZoneStates;
+
 	struct SafeMember
 	{
 		int64_t index = -1;
@@ -486,6 +510,8 @@ public:
 		std::string name;
 		int64_t joinedAtMs = 0;
 		SafeLocation location;
+		SafeZoneStates zoneStates;
+		SafeSos sos;
 	};
 
 	struct SafeInvite
@@ -520,7 +546,34 @@ public:
 	/** @brief 가족에서 나갑니다. 남은 부모가 없으면 가족과 초대 코드를 모두 지웁니다. 0 = 성공, 1 = 가족 없음, -1 = DB 오류 */
 	int SafeLeave(int64_t index);
 
-	/** @brief 자녀의 위치를 저장합니다. measuredAtMs 가 0 이면 상태만 바꾸고 마지막 좌표는 둡니다. 0 = 성공, 1 = 가족의 자녀가 아님, -1 = DB 오류 */
-	int SafeSetLocation(int64_t index, const SafeLocation& location);
+	/**
+	 * @brief 자녀의 위치와 안심 구역 상태를 저장합니다. measuredAtMs 가 0 이면 공유 상태만 바꾸고 마지막 좌표와 구역 상태는 둡니다.
+	 * @return 0 = 성공, 1 = 이 가족의 자녀가 아님, -1 = DB 오류
+	 */
+	int SafeSetLocation(int64_t index, const std::string& familyId, const SafeLocation& location, const SafeZoneStates& zoneStates);
+
+	/** @brief 가족의 안심 구역을 만든 순서로 조회합니다. 0 = 성공, -1 = DB 오류 */
+	int SafeListZones(const std::string& familyId, std::vector<SafeZone>& out);
+
+	/** @brief 안심 구역을 추가합니다 (zone.id 는 새로 정함). 0 = 성공, 1 = 가족이 없어짐, 2 = 개수 초과, -1 = DB 오류 */
+	int SafeAddZone(const SafeZone& zone, int maxZones);
+
+	/** @brief 안심 구역을 지웁니다. 이미 없어도 성공입니다. 0 = 성공, -1 = DB 오류 */
+	int SafeDeleteZone(const std::string& familyId, const std::string& zoneId);
+
+	/** @brief 자녀의 SOS 를 켭니다. 0 = 성공, 1 = 가족의 자녀가 아님, -1 = DB 오류 */
+	int SafeRaiseSos(int64_t index, int state);
+
+	/** @brief 켜져 있는 SOS 를 끝냅니다. 0 = 성공, 1 = 켜진 SOS 가 없음, -1 = DB 오류 */
+	int SafeCloseSos(int64_t index, const std::string& familyId, int activeState, int newState, const std::string& seenBy);
+
+	/** @brief 폰의 FCM 토큰을 이 계정 것으로 저장합니다. 0 = 성공, -1 = DB 오류 */
+	int SafeSavePushToken(int64_t index, const std::string& token);
+
+	/** @brief 계정들의 FCM 토큰을 모두 조회합니다. 0 = 성공, -1 = DB 오류 */
+	int SafeListPushTokens(const std::vector<int64_t>& indexes, std::vector<std::string>& out);
+
+	/** @brief 더는 쓸 수 없는 FCM 토큰을 지웁니다. 0 = 성공, -1 = DB 오류 */
+	int SafeRemovePushToken(const std::string& token);
 #pragma endregion SAFE_FEATURE
 };

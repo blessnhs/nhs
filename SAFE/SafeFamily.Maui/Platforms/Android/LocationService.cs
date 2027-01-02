@@ -1,6 +1,7 @@
 using Android.App;
 using Android.Content;
 using Android.Content.PM;
+using Android.Gms.Extensions;
 using Android.Gms.Location;
 using Android.OS;
 using AndroidX.Core.App;
@@ -51,6 +52,23 @@ public sealed class LocationService : Service
             // 앱이 화면에 없을 때 시작하는 것을 막는 안드로이드의 제한
             Android.Util.Log.Warn("SafeFamily", $"Location service not started: {ex.GetType().Name}");
             return false;
+        }
+    }
+
+    /// <summary>지금 위치를 한 번 잰다. 권한이 없거나 위치를 찾지 못하면 null</summary>
+    public static async Task<Location?> LocateNowAsync(Context context)
+    {
+        if (!HasPermission(context))
+            return null;
+        try
+        {
+            return await LocationServices.GetFusedLocationProviderClient(context)
+                .GetCurrentLocation(Priority.PriorityHighAccuracy, null).AsAsync<Location>();
+        }
+        catch (Java.Lang.Exception ex)
+        {
+            Android.Util.Log.Warn("SafeFamily", $"Current location not available: {ex.GetType().Name}");
+            return null;
         }
     }
 

@@ -2,13 +2,16 @@ using SafeFamily.Network;
 
 namespace SafeFamily.Views;
 
-/// <summary>가족 구성원 목록. 부모에게는 자녀의 위치 지도와 초대, 내보내기가, 자녀에게는 위치 공유 켜기가 보인다.</summary>
+/// <summary>가족 구성원 목록. 부모에게는 자녀의 위치 지도, SOS, 안심 구역, 초대가, 자녀에게는 SOS 보내기와 위치 공유 켜기가 보인다.</summary>
 public sealed class FamilyPage : ContentPage
 {
     private readonly Label _status = new() { FontSize = 14 };
     private readonly VerticalStackLayout _members = new() { Spacing = 10 };
     private readonly VerticalStackLayout _invite = new() { IsVisible = false };
     private readonly VerticalStackLayout _parentActions;
+    private readonly VerticalStackLayout _sosAlarms = new() { Spacing = 8 };
+    private readonly SosCard _sos = new();
+    private readonly AlertCard _alerts = new();
     private readonly SharingCard _sharing = new();
     private readonly Grid _layout;
     private readonly IDispatcherTimer _timer;
@@ -23,6 +26,7 @@ public sealed class FamilyPage : ContentPage
             Spacing = 10,
             Children =
             {
+                Ui.SubButton("안심 구역", () => Navigation.PushModalAsync(new ZonesPage())),
                 Ui.PrimaryButton("자녀 초대하기", () => InviteAsync(SAFE_ROLE.Child)),
                 Ui.SubButton("다른 보호자 초대하기", () => InviteAsync(SAFE_ROLE.Parent)),
             },
@@ -38,6 +42,8 @@ public sealed class FamilyPage : ContentPage
                 {
                     Ui.Title("우리 가족"),
                     _status,
+                    _alerts,
+                    _sos,
                     _sharing,
                     _members,
                     _invite,
@@ -48,9 +54,10 @@ public sealed class FamilyPage : ContentPage
             },
         };
 
-        // 지도는 손가락으로 움직여야 하므로 스크롤되는 목록 밖에 둔다.
-        _layout = new Grid { RowDefinitions = { new RowDefinition(GridLength.Auto), new RowDefinition(GridLength.Star) } };
-        _layout.Add(scroll, 0, 1);
+        // 지도는 손가락으로 움직여야 하므로 스크롤되는 목록 밖에 둔다. SOS 는 늘 맨 위에 보인다.
+        _layout = new Grid { RowDefinitions = { new RowDefinition(GridLength.Auto), new RowDefinition(GridLength.Auto), new RowDefinition(GridLength.Star) } };
+        _layout.Add(_sosAlarms, 0, 0);
+        _layout.Add(scroll, 0, 2);
         Content = _layout;
 
         // "3분 전" 같은 글자를 새로 고친다.
@@ -79,29 +86,69 @@ public sealed class FamilyPage : ContentPage
         bool parent = family.VarMyRole == SAFE_ROLE.Parent;
         _parentActions.IsVisible = parent;
         _sharing.IsVisible = !parent;
+        _sos.IsVisible = !parent;
+        _sosAlarms.Children.Clear();
         if (parent)
-            ShowMap(family.VarMembers.Where(m => m.VarRole == SAFE_ROLE.Child).ToList());
+        {
+            var children = family.VarMembers.Where(m => m.VarRole == SAFE_ROLE.Child).ToList();
+            foreach (var child in children.Where(c => c.VarSos?.VarState == SAFE_SOS_STATE.SafeSosActive))
+                _sosAlarms.Add(SosAlarm(child));
+            _alerts.Show();
+            ShowMap(children, family.VarZones);
+        }
         else
-            _sharing.Show(family.VarMembers.FirstOrDefault(m => m.VarIsMe)?.VarLocation);
+        {
+            var me = family.VarMembers.FirstOrDefault(m => m.VarIsMe);
+            _alerts.IsVisible = false;
+            _sos.Show(me?.VarSos);
+            _sharing.Show(me?.VarLocation);
+        }
         _members.Children.Clear();
         foreach (var member in family.VarMembers)
             _members.Add(MemberCard(member, parent));
     }
 
-    private void ShowMap(List<SAFE_MEMBER> children)
+    private void ShowMap(List<SAFE_MEMBER> children, IEnumerable<SAFE_ZONE> zones)
     {
         bool visible = children.Any(MapView.HasPlace);
         if (visible && _map == null)
         {
             _map = new MapView();
-            _layout.Add(_map, 0, 0);
+            _layout.Add(_map, 0, 1);
         }
-        _layout.RowDefinitions[0].Height = visible ? new GridLength(1, GridUnitType.Star) : GridLength.Auto;
+        _layout.RowDefinitions[1].Height = visible ? new GridLength(1, GridUnitType.Star) : GridLength.Auto;
         if (_map != null)
         {
             _map.IsVisible = visible;
-            _map.Show(children);
+            _map.Show(children, zones);
         }
+    }
+
+    private View SosAlarm(SAFE_MEMBER child)
+    {
+        var buttons = new Grid { ColumnSpacing = 8, ColumnDefinitions = { new ColumnDefinition(GridLength.Star), new ColumnDefinition(GridLength.Star) } };
+        buttons.Add(Ui.SubButton("확인했습니다", () => CloseSosAsync(child)), 0);
+        if (MapView.HasPlace(child))
+            buttons.Add(Ui.SubButton("지도에서 보기", () => { _map?.Focus(child); return Task.CompletedTask; }), 1);
+        return new VerticalStackLayout
+        {
+            BackgroundColor = Ui.Danger,
+            Padding = 16,
+            Spacing = 10,
+            Children =
+            {
+                new Label { Text = $"SOS · {child.VarName} 님 · {Ui.Ago(child.VarSos.VarRaisedAt)}", FontSize = 20, FontAttributes = FontAttributes.Bold, TextColor = Colors.White },
+                new Label { Text = "'확인했습니다'를 누르면 자녀에게 전해집니다.", FontSize = 15, TextColor = Colors.White },
+                buttons,
+            },
+        };
+    }
+
+    private static async Task CloseSosAsync(SAFE_MEMBER child)
+    {
+        var result = await App.Current.Family.CloseSosAsync(child.VarIndex);
+        if (result != SAFE_RESULT.SafeOk)
+            await Ui.AlertAsync(FamilyService.Describe(result));
     }
 
     private View MemberCard(SAFE_MEMBER member, bool iAmParent)
@@ -137,6 +184,8 @@ public sealed class FamilyPage : ContentPage
             FontSize = 15,
             TextColor = off ? Ui.Danger : Ui.Text,
         });
+        if (!off && member.VarLocation?.VarZoneNames.Count > 0)
+            card.Add(new Label { Text = $"안심 구역: {string.Join(", ", member.VarLocation.VarZoneNames)}", FontSize = 15, TextColor = Ui.Online });
         if (place)
         {
             var buttons = new Grid { ColumnSpacing = 8, ColumnDefinitions = { new ColumnDefinition(GridLength.Star), new ColumnDefinition(GridLength.Star) } };

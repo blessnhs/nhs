@@ -2036,6 +2036,7 @@ int MongoDB::DeleteAccountData(int64_t index)
 			"CAMERA",
 			"DEVICE_SESSIONS",
 			"PUSH_TOKENS",
+			"SAFE_PUSH_TOKENS",
 			"CONCURRENTUSER",
 			"SUBSCRIPTIONS",
 			"VIEWING_QUOTA",
