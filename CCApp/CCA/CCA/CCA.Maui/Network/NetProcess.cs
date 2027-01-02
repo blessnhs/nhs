@@ -383,10 +383,14 @@ namespace CCA
                                 else
                                 {
                                     ErrorReporter.Report("Reconnect", $"RECONNECT_RES failed: {res.VarCode} (DBId={User.DBId})");
+                                    bool guest = User.IsGuest;
                                     IsActivate = false;
                                     User.ClearSavedSession();
                                     client.ClearSocket();
-                                    CCA.Droid.MainActivity.activity?.StartInteractiveSignInAfterSessionInvalid();
+                                    if (guest)
+                                        CCA.Droid.MainActivity.activity?.RestartGuestAfterSessionInvalid();
+                                    else
+                                        CCA.Droid.MainActivity.activity?.StartInteractiveSignInAfterSessionInvalid();
                                 }
                             }
                             break;
@@ -401,7 +405,7 @@ namespace CCA
 
                                     MainThread.BeginInvokeOnMainThread(() =>
                                     {
-                                        DependencyService.Get<MethodExt>().ShowToast("로그인 하셨습니다.");
+                                        DependencyService.Get<MethodExt>().ShowToast(User.IsGuest ? "게스트로 로그인했습니다." : "로그인 하셨습니다.");
 
                                         if (PopupNavigation.Instance.PopupStack.All(p => p is not TutorialPage))
                                             _ = PopupNavigation.Instance.PopAllAsync();
@@ -440,7 +444,17 @@ namespace CCA
                                     Mpeg2Stream = new ConcurrentQueue<StreamWrapper>();
                                     User.LoginSuccess = false;
                                     client.ClearSocket();
-                                    if (res.VarCode == ErrorCode.LoginFailed ||
+                                    if (User.IsGuest)
+                                    {
+                                        // 거절이면 멈추고, 일시적인 오류면 그대로 두어 다시 접속하게 한다.
+                                        if (res.VarCode == ErrorCode.LoginFailed)
+                                        {
+                                            IsActivate = false;
+                                            User.ClearSavedSession();
+                                            DependencyService.Get<MethodExt>().ShowToast("서버가 게스트 로그인을 받아 주지 않았습니다. Google로 로그인해 주세요.");
+                                        }
+                                    }
+                                    else if (res.VarCode == ErrorCode.LoginFailed ||
                                         CCA.Droid.MainActivity.activity?.IsGoogleTokenExpired() == true)
                                     {
                                         CCA.Droid.MainActivity.activity?.RefreshExpiredGoogleToken();
@@ -861,6 +875,7 @@ namespace CCA
 
             // LOGIN_REQ: HUB가 구글 id_token 을 검증하고 구글 계정(sub) 기준 고정 DB INDEX 로 로그인
             //  → 같은 구글 계정이면 어느 기기든 같은 INDEX = 등록 카메라 공유
+            //  게스트는 token 이 GuestDevice.LoginToken 이고, HUB가 기기 ID + 기기 키로 계정을 찾는다
             if (string.IsNullOrEmpty(uid) || string.IsNullOrEmpty(token) || User.LoginSuccess == true)
                 return;
 

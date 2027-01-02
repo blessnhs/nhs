@@ -188,10 +188,14 @@ public static class NetProcess
                         }
                         else
                         {
+                            bool guest = User.IsGuest;
                             IsActivate = false;
                             User.ClearSavedSession();
                             client.ClearSocket();
-                            OMOK.Droid.MainActivity.activity?.StartInteractiveSignInAfterSessionInvalid();
+                            if (guest)
+                                OMOK.Droid.MainActivity.activity?.RestartGuestAfterSessionInvalid();
+                            else
+                                OMOK.Droid.MainActivity.activity?.StartInteractiveSignInAfterSessionInvalid();
                         }
                         break;
                     }
@@ -232,17 +236,21 @@ public static class NetProcess
 
                             MainThread.BeginInvokeOnMainThread(() =>
                             {
-                                DependencyService.Get<IMethodExt>()?.ShowToast("구글 로그인 완료!");
+                                DependencyService.Get<IMethodExt>()?.ShowToast(User.IsGuest ? "게스트로 로그인했습니다." : "구글 로그인 완료!");
                                 User.NotifySessionUpdated();
                                 LoginCompleted?.Invoke();
                             });
                         }
                         else if (res.VarCode == ErrorCode.LoginFailed)
                         {
+                            bool guest = User.IsGuest;
                             IsActivate = false;
                             User.ClearSavedSession();
                             client.ClearSocket();
-                            OMOK.Droid.MainActivity.activity?.StartInteractiveSignInAfterSessionInvalid();
+                            if (guest)
+                                DependencyService.Get<IMethodExt>()?.ShowToast("서버가 게스트 로그인을 받아 주지 않았습니다. Google로 로그인해 주세요.");
+                            else
+                                OMOK.Droid.MainActivity.activity?.StartInteractiveSignInAfterSessionInvalid();
                         }
                         else
                         {

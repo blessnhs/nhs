@@ -18,7 +18,7 @@ public partial class ProfilePopup : PopupPage
         string lv = Helper.LevelConverter(User.myInfo.level);
         string name = string.IsNullOrWhiteSpace(User.myInfo.NickName) ? "Guest" : User.myInfo.NickName;
         NameLevelLabel.Text = $"{name} · {lv}";
-        EmailLabel.Text = User.EMail;
+        EmailLabel.Text = !User.IsGuest ? User.EMail : User.Locale != "ko" ? "Guest account" : "게스트 계정";
 
         if (User.Locale != "ko")
         {
@@ -41,7 +41,7 @@ public partial class ProfilePopup : PopupPage
     private async void OnSwitchAccountClicked(object? sender, EventArgs e)
     {
         await PopupNavigation.Instance.RemovePageAsync(this);
-        DependencyService.Get<IMethodExt>()?.SwitchGoogleAccount();
+        DependencyService.Get<IMethodExt>()?.SwitchAccount();
     }
 
     private async void OnCloseClicked(object? sender, EventArgs e)

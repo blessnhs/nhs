@@ -30,6 +30,7 @@ public class MainActivity : MauiAppCompatActivity
     private const string GoogleWebClientId = "926850429943-envuu4ga9i133mbaq5hd77g1b9bdcrj5.apps.googleusercontent.com";
     private CancellationTokenSource signInCancellation;
     private bool startupSignInPending;
+    private bool loginChoiceOpen;
     private long googleTokenExpiry;
     private long lastRefreshAttemptMs;
 
@@ -61,12 +62,58 @@ public class MainActivity : MauiAppCompatActivity
             return;
 
         startupSignInPending = false;
-        _ = SignInAsync(false);
+        ShowLoginChoice(false);
     }
 
-    public void SwitchGoogleAccount()
+    public void SwitchAccount()
     {
-        RunOnUiThread(() => { _ = SignInAsync(true); });
+        RunOnUiThread(() => ShowLoginChoice(true));
+    }
+
+    private void ShowLoginChoice(bool switchAccount)
+    {
+        if (signInCancellation != null || loginChoiceOpen || IsFinishing || IsDestroyed)
+            return;
+
+        bool korean = User.Locale == "ko";
+        loginChoiceOpen = true;
+        var dialog = new AlertDialog.Builder(this)
+            .SetTitle(korean ? "로그인" : "Sign in")
+            .SetMessage(korean
+                ? "게스트는 Google 계정 없이 바로 온라인 대국을 할 수 있습니다.\n\n게스트 전적은 이 휴대폰에만 이어지며, Google 계정으로 옮겨지지 않습니다."
+                : "Guests can play online without a Google account.\n\nA guest record stays on this phone and is not moved to a Google account.")
+            .SetPositiveButton(korean ? "Google로 로그인" : "Google", (_, _) => { _ = SignInAsync(switchAccount); })
+            .SetNegativeButton(korean ? "게스트로 시작" : "Play as guest", (_, _) => StartGuest())
+            .Create();
+        dialog.DismissEvent += (_, _) => loginChoiceOpen = false;
+        dialog.Show();
+    }
+
+    // 이 기기의 게스트 계정으로 접속한다. 같은 기기면 전에 쓰던 게스트 계정이 이어진다.
+    private void StartGuest()
+    {
+        if (signInCancellation != null)
+            return;
+
+        NetProcess.IsActivate = false;
+        User.ClearSavedSession();
+        Interlocked.Exchange(ref googleTokenExpiry, 0);
+        NetProcess.client.ClearSocket();
+
+        User.Token = GuestDevice.LoginToken;
+        User.Uid = GuestDevice.Uid;
+        User.isSwitching = false;
+        NetProcess.ResetReconnectBackoff();
+        NetProcess.IsActivate = true;
+    }
+
+    internal void RestartGuestAfterSessionInvalid()
+    {
+        RunOnUiThread(() =>
+        {
+            if (!IsFinishing && !IsDestroyed)
+                StartGuest();
+        });
     }
 
     internal bool IsGoogleTokenExpired()
@@ -88,7 +135,7 @@ public class MainActivity : MauiAppCompatActivity
         {
             if (signInCancellation != null || IsFinishing || IsDestroyed)
                 return;
-            _ = SignInAsync(false, refresh: false);
+            ShowLoginChoice(false);
         });
     }
 

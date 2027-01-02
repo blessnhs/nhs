@@ -130,9 +130,9 @@ namespace CCA.Page
 
         private void RefreshAccount()
         {
-            vm.UID = string.IsNullOrEmpty(User.Uid) ? "계정 ID 미확인" : "계정 ID  " + User.Uid;
-            vm.EMail = User.EMail;
-            vm.Name = string.IsNullOrWhiteSpace(User.Name) ? "Google 계정" : User.Name;
+            vm.UID = User.IsGuest ? "이 휴대폰에서만 쓰는 계정입니다." : string.IsNullOrEmpty(User.Uid) ? "계정 ID 미확인" : "계정 ID  " + User.Uid;
+            vm.EMail = User.IsGuest ? "게스트 계정" : User.EMail;
+            vm.Name = !string.IsNullOrWhiteSpace(User.Name) ? User.Name : User.IsGuest ? "게스트" : "Google 계정";
             vm.ImageUrl = User.ProfileUrl;
             State.Text = User.LoginSuccess ? "서버 연결됨" :
                 NetProcess.IsActivate ? "서버 로그인 대기 중" : "로그인 필요";
@@ -183,7 +183,7 @@ namespace CCA.Page
             bool firstConfirm = await DisplayAlertAsync(
                 "계정 삭제 (탈퇴)",
                 "계정을 삭제하면 아래 데이터가 즉시 영구 삭제되며 복구할 수 없습니다.\n\n" +
-                "• Google 계정 연동 정보 및 자동 로그인 세션\n" +
+                "• 계정 정보 및 자동 로그인 세션\n" +
                 "• 등록된 모든 카메라 목록 및 알림 토큰\n" +
                 "• 구독 연동 기록 및 문의 내역\n\n" +
                 "※ Google Play 정기 구독은 자동으로 해지되지 않습니다. 유료 구독 중인 경우 Google Play 스토어에서 별도로 해지해 주세요.",
@@ -194,7 +194,7 @@ namespace CCA.Page
 
             bool finalConfirm = await DisplayAlertAsync(
                 "정말 삭제하시겠습니까?",
-                $"계정({User.EMail})과 연결된 모든 기기에서 로그아웃되며 서버 데이터가 영구 삭제됩니다.",
+                $"계정({(User.IsGuest ? User.Name : User.EMail)})과 연결된 모든 기기에서 로그아웃되며 서버 데이터가 영구 삭제됩니다.",
                 "영구 삭제",
                 "취소");
             if (!finalConfirm)

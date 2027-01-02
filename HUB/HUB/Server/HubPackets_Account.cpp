@@ -53,6 +53,7 @@ namespace
 		std::string name;
 		std::string picture;
 		std::string locale;
+		bool guest = false;
 	};
 
 	GoogleAuthInfo GetGoogleAuth(const std::string& token)
@@ -96,6 +97,40 @@ namespace
 
 		return info;
 	}
+
+	const char GuestTokenPrefix[] = "guest:";	// 구글 ID 토큰(JWT)에는 ':' 가 없어 겹치지 않는다
+
+	bool IsGuestToken(const std::string& token)
+	{
+		return token.compare(0, sizeof(GuestTokenPrefix) - 1, GuestTokenPrefix) == 0;
+	}
+
+	bool IsAlnum(const std::string& text, size_t minLength, size_t maxLength)
+	{
+		if (text.size() < minLength || text.size() > maxLength)
+			return false;
+		for (unsigned char c : text)
+		{
+			if (!((c >= '0' && c <= '9') || (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z')))
+				return false;
+		}
+		return true;
+	}
+
+	// 게스트 계정은 채널(앱) + 기기 ID + 기기 키로 정해진다. 기기 ID 는 카메라 목록 등으로 다른 사용자에게도 알려지므로
+	// 그것만으로 로그인시키지 않는다. 앱이 아무에게도 보여 주지 않는 기기 키까지 같아야 같은 계정이다.
+	GoogleAuthInfo GetGuestAuth(DWORD channel, const std::string& machineId, const std::string& token)
+	{
+		GoogleAuthInfo info;
+		const std::string key = token.substr(sizeof(GuestTokenPrefix) - 1);
+		if (!IsAlnum(machineId, 8, 64) || !IsAlnum(key, 32, 128))
+			return info;
+
+		info.valid = true;
+		info.guest = true;
+		info.sub = GuestTokenPrefix + std::to_string(channel) + ":" + machineId + ":" + key;
+		return info;
+	}
 }
 
 // 버전 조회
@@ -113,7 +148,144 @@ HUB_PACKET_NOLOGIN(VERSION_REQ)
 		frontSid, Client->GetId(), connected, serialized, submitted);
 }
 
+// 로그인의 DB 단계: 계정 찾기(없으면 만들기) → 기기 세션 저장 → 플레이어 등록 → LOGIN_RES
+static void PostLoginDB(boost::shared_ptr<GSClient> Client, int dbQueueType, DWORD frontId, DWORD frontSid, uint64_t loginGen,
+	DWORD channel, int directPort, std::string machineId, std::string machineModel, std::string ip, GoogleAuthInfo auth)
+{
+	Hub::PostDB(dbQueueType, [Client, dbQueueType, frontId, frontSid, loginGen, channel, directPort,
+		machineId = std::move(machineId),
+		machineModel = std::move(machineModel),
+		ip = std::move(ip),
+		auth = std::move(auth)](MongoDB& db) mutable
+	{
+		LOGIN_RES res;
+		if (Client == NULL || Client->GetConnected() == false || !PLAYERMGR.IsPendingLoginActive(frontId, frontSid, loginGen))
+		{
+			PLAYERMGR.CancelPendingLogin(frontId, frontSid, loginGen);
+			return;
+		}
+
+		std::string authentickey;
+		INT64 index = 0;
+		int score = 0, level = 0;
+
+		int nRet = db.ProcedureUserLogin(auth.sub, "", authentickey, score, index, level);
+		if (nRet != 0)
+		{
+			PLAYERMGR.CancelPendingLogin(frontId, frontSid, loginGen);
+			SYSLOG().Write("[HUB/auth] Login DB failed sid=%lu ret=%d\n", frontSid, nRet);
+
+			res.set_var_code(DataBaseError);
+			REPLY(res);
+			return;
+		}
+
+		if (auth.guest)
+			auth.name = u8"게스트" + std::to_string(index);
+
+		std::string sessionToken = GenerateSessionToken();
+		if (db.UpsertDeviceSession(index, SessionMachineId(channel, machineId), sessionToken, auth.email, auth.name) != 0)
+		{
+			PLAYERMGR.CancelPendingLogin(frontId, frontSid, loginGen);
+			SYSLOG().Write("[HUB/auth] Device session upsert failed sid=%lu index=%lld\n", frontSid, index);
+
+			res.set_var_code(DataBaseError);
+			REPLY(res);
+			return;
+		}
+
+#pragma region OMOK_FEATURE
+		db.UpdateAccountProfile(index, auth.picture, auth.locale, auth.name);
+
+		int rank = 0, omokScore = score, win = 0, lose = 0, draw = 0, omokLevel = level;
+		std::string dbName;
+		db.GetOmokStats(index, rank, omokScore, win, lose, draw, omokLevel, dbName);
+		if (dbName.empty())
+			dbName = auth.name;
+#pragma endregion OMOK_FEATURE
+
+		std::list<std::string> purchaselist = db.GetPurchaseList(index);
+
+		PlayerPtr pNewPlayer = PLAYERMGR.Create();
+		pNewPlayer->Initialize();
+		pNewPlayer->SetName(dbName);
+#pragma region OMOK_FEATURE
+		pNewPlayer->m_Char[0].SetName(dbName);
+		pNewPlayer->m_Char[0].GetScore().SetScore(rank, omokScore, win, lose, draw);
+		pNewPlayer->m_Char[0].SetLevel(omokLevel);
+#pragma endregion OMOK_FEATURE
+		pNewPlayer->m_Account.SetPicture_url(auth.picture);
+		pNewPlayer->SetMachineName(machineModel);
+		pNewPlayer->SetMachineId(machineId);
+		pNewPlayer->SetChannel(channel);
+		pNewPlayer->SetFront(frontId);
+		pNewPlayer->SetFrontSid(frontSid);
+		pNewPlayer->SetDBIndex(static_cast<DWORD>(index));
+		pNewPlayer->SetPair(frontId);
+		pNewPlayer->m_AliveTime = GetTickCount();
+		pNewPlayer->m_Email = auth.email;
+		pNewPlayer->m_Token = sessionToken;
+		pNewPlayer->m_Ip = ip;
+		pNewPlayer->m_DirectPort = directPort;
+		pNewPlayer->m_PurchaseList = std::move(purchaselist);
+
+		// 해당 구글계정으로는 중복접속이 허용되지만 머신아이디가 동일한 것은 안된다 이전 것을 내보낸다.
+		PlayerPtr existClient;
+		if (!PLAYERMGR.CommitPendingLogin(frontId, frontSid, loginGen, pNewPlayer, existClient))
+		{
+			if (index >= 0)
+				db.ProcedureUserLogout(index);
+			return;
+		}
+
+		if (existClient != NULL)
+		{
+			const DWORD existFrontId = existClient->GetFront();
+			const DWORD existFrontSid = existClient->GetFrontSid();
+			BLOG("2.Login Fail Exist player %s and session close\n", machineId.c_str());
+
+			PLAYERMGR.CleanupPlayer(existClient, dbQueueType);
+
+			GSCLIENT_PTR pPair = SERVER.GetClient(existFrontId);
+			if (pPair != NULL)
+			{
+				CLIENT_KICK kick;
+				SEND_PROTO_BUFFER(kick, pPair, existFrontSid)
+			}
+		}
+
+		res.set_var_code(Success);
+		res.set_var_index(index);
+		res.set_var_player_id(pNewPlayer->GetId());
+		res.set_var_name(dbName);
+#pragma region OMOK_FEATURE
+		res.set_var_locale(auth.locale);
+#pragma endregion OMOK_FEATURE
+		res.set_var_email(auth.email);
+		res.set_var_machineid(machineId);
+		res.set_var_machinename(machineModel);
+		res.set_var_token(sessionToken);
+		res.set_var_is_premium(pNewPlayer->IsPremium());
+		res.set_var_max_cameras(pNewPlayer->GetMaxCameras());
+		res.set_var_max_stream_minutes(pNewPlayer->GetMaxStreamMinutes());
+#pragma region OMOK_FEATURE
+		res.set_var_win(win);
+		res.set_var_lose(lose);
+		res.set_var_draw(draw);
+		res.set_var_score(omokScore);
+		res.set_var_rank(rank);
+		res.set_var_level(omokLevel);
+#pragma endregion OMOK_FEATURE
+		REPLY(res);
+
+		GooglePlayBilling::RefreshUserSubscriptionsIfNeeded(index, dbQueueType);
+		SYSLOG().Write("[HUB/auth] Login success sid=%lu channel=%lu index=%lld machineId=%s guest=%d premium=%d\n",
+			frontSid, channel, index, machineId.c_str(), auth.guest ? 1 : 0, pNewPlayer->IsPremium() ? 1 : 0);
+	});
+}
+
 // 로그인: 대기 등록 → Google OAuth 검증(HTTP 워커) → DB 로그인(DB 워커)
+// 게스트(var_token = "guest:<기기 키>")는 Google 검증 없이 기기 ID 와 기기 키로 계정을 찾는다.
 // 동일 machineId 의 기존 세션이 있으면 정리 후 CLIENT_KICK
 HUB_PACKET_NOLOGIN(LOGIN_REQ)
 {
@@ -141,6 +313,24 @@ HUB_PACKET_NOLOGIN(LOGIN_REQ)
 	std::string machineModel = req.var_cam_name();
 	std::string ip = req.var_ip();
 	const int directPort = req.var_direct_port();
+
+	if (IsGuestToken(token))
+	{
+		GoogleAuthInfo guest = GetGuestAuth(channel, machineId, token);
+		if (!guest.valid)
+		{
+			PLAYERMGR.CancelPendingLogin(frontId, frontSid, loginGen);
+			SYSLOG().Write("[HUB/auth] Guest login rejected (bad machine id or key) sid=%lu channel=%lu\n", frontSid, channel);
+
+			LOGIN_RES res;
+			res.set_var_code(LoginFailed);
+			REPLY(res);
+			return;
+		}
+		PostLoginDB(Client, dbQueueType, frontId, frontSid, loginGen, channel, directPort,
+			std::move(machineId), std::move(machineModel), std::move(ip), std::move(guest));
+		return;
+	}
 
 	Hub::PostHttp([Client, dbQueueType, frontId, frontSid, loginGen, channel, directPort,
 		token = std::move(token),
@@ -173,134 +363,8 @@ HUB_PACKET_NOLOGIN(LOGIN_REQ)
 			return;
 		}
 
-		Hub::PostDB(dbQueueType, [Client, dbQueueType, frontId, frontSid, loginGen, channel, directPort,
-			token = std::move(token),
-			machineId = std::move(machineId),
-			machineModel = std::move(machineModel),
-			ip = std::move(ip),
-			auth = std::move(auth)](MongoDB& db)
-		{
-			LOGIN_RES res;
-			if (Client == NULL || Client->GetConnected() == false || !PLAYERMGR.IsPendingLoginActive(frontId, frontSid, loginGen))
-			{
-				PLAYERMGR.CancelPendingLogin(frontId, frontSid, loginGen);
-				return;
-			}
-
-			std::string authentickey;
-			INT64 index = 0;
-			int score = 0, level = 0;
-
-			int nRet = db.ProcedureUserLogin(auth.sub, "", authentickey, score, index, level);
-			if (nRet != 0)
-			{
-				PLAYERMGR.CancelPendingLogin(frontId, frontSid, loginGen);
-				SYSLOG().Write("[HUB/auth] Login DB failed sid=%lu ret=%d\n", frontSid, nRet);
-
-				res.set_var_code(DataBaseError);
-				REPLY(res);
-				return;
-			}
-
-			std::string sessionToken = GenerateSessionToken();
-			if (db.UpsertDeviceSession(index, SessionMachineId(channel, machineId), sessionToken, auth.email, auth.name) != 0)
-			{
-				PLAYERMGR.CancelPendingLogin(frontId, frontSid, loginGen);
-				SYSLOG().Write("[HUB/auth] Device session upsert failed sid=%lu index=%lld\n", frontSid, index);
-
-				res.set_var_code(DataBaseError);
-				REPLY(res);
-				return;
-			}
-
-#pragma region OMOK_FEATURE
-			db.UpdateAccountProfile(index, auth.picture, auth.locale, auth.name);
-
-			int rank = 0, omokScore = score, win = 0, lose = 0, draw = 0, omokLevel = level;
-			std::string dbName;
-			db.GetOmokStats(index, rank, omokScore, win, lose, draw, omokLevel, dbName);
-			if (dbName.empty())
-				dbName = auth.name;
-#pragma endregion OMOK_FEATURE
-
-			std::list<std::string> purchaselist = db.GetPurchaseList(index);
-
-			PlayerPtr pNewPlayer = PLAYERMGR.Create();
-			pNewPlayer->Initialize();
-			pNewPlayer->SetName(dbName);
-#pragma region OMOK_FEATURE
-			pNewPlayer->m_Char[0].SetName(dbName);
-			pNewPlayer->m_Char[0].GetScore().SetScore(rank, omokScore, win, lose, draw);
-			pNewPlayer->m_Char[0].SetLevel(omokLevel);
-#pragma endregion OMOK_FEATURE
-			pNewPlayer->m_Account.SetPicture_url(auth.picture);
-			pNewPlayer->SetMachineName(machineModel);
-			pNewPlayer->SetMachineId(machineId);
-			pNewPlayer->SetChannel(channel);
-			pNewPlayer->SetFront(frontId);
-			pNewPlayer->SetFrontSid(frontSid);
-			pNewPlayer->SetDBIndex(static_cast<DWORD>(index));
-			pNewPlayer->SetPair(frontId);
-			pNewPlayer->m_AliveTime = GetTickCount();
-			pNewPlayer->m_Email = auth.email;
-			pNewPlayer->m_Token = sessionToken;
-			pNewPlayer->m_Ip = ip;
-			pNewPlayer->m_DirectPort = directPort;
-			pNewPlayer->m_PurchaseList = std::move(purchaselist);
-
-			// 해당 구글계정으로는 중복접속이 허용되지만 머신아이디가 동일한 것은 안된다 이전 것을 내보낸다.
-			PlayerPtr existClient;
-			if (!PLAYERMGR.CommitPendingLogin(frontId, frontSid, loginGen, pNewPlayer, existClient))
-			{
-				if (index >= 0)
-					db.ProcedureUserLogout(index);
-				return;
-			}
-
-			if (existClient != NULL)
-			{
-				const DWORD existFrontId = existClient->GetFront();
-				const DWORD existFrontSid = existClient->GetFrontSid();
-				BLOG("2.Login Fail Exist player %s and session close\n", machineId.c_str());
-
-				PLAYERMGR.CleanupPlayer(existClient, dbQueueType);
-
-				GSCLIENT_PTR pPair = SERVER.GetClient(existFrontId);
-				if (pPair != NULL)
-				{
-					CLIENT_KICK kick;
-					SEND_PROTO_BUFFER(kick, pPair, existFrontSid)
-				}
-			}
-
-			res.set_var_code(Success);
-			res.set_var_index(index);
-			res.set_var_player_id(pNewPlayer->GetId());
-			res.set_var_name(dbName);
-#pragma region OMOK_FEATURE
-			res.set_var_locale(auth.locale);
-#pragma endregion OMOK_FEATURE
-			res.set_var_email(auth.email);
-			res.set_var_machineid(machineId);
-			res.set_var_machinename(machineModel);
-			res.set_var_token(sessionToken);
-			res.set_var_is_premium(pNewPlayer->IsPremium());
-			res.set_var_max_cameras(pNewPlayer->GetMaxCameras());
-			res.set_var_max_stream_minutes(pNewPlayer->GetMaxStreamMinutes());
-#pragma region OMOK_FEATURE
-			res.set_var_win(win);
-			res.set_var_lose(lose);
-			res.set_var_draw(draw);
-			res.set_var_score(omokScore);
-			res.set_var_rank(rank);
-			res.set_var_level(omokLevel);
-#pragma endregion OMOK_FEATURE
-			REPLY(res);
-
-			GooglePlayBilling::RefreshUserSubscriptionsIfNeeded(index, dbQueueType);
-			SYSLOG().Write("[HUB/auth] Login success sid=%lu channel=%lu index=%lld machineId=%s premium=%d\n",
-				frontSid, channel, index, machineId.c_str(), pNewPlayer->IsPremium() ? 1 : 0);
-		});
+		PostLoginDB(Client, dbQueueType, frontId, frontSid, loginGen, channel, directPort,
+			std::move(machineId), std::move(machineModel), std::move(ip), std::move(auth));
 	});
 }
 
@@ -315,7 +379,6 @@ HUB_PACKET_NOLOGIN(RECONNECT_REQ)
 	const INT64 index = req.var_index();
 	std::string machineId = req.var_machine_id();
 	std::string machineName = req.var_machine_name();
-	std::string email = req.var_email();
 	std::string name = req.var_name();
 	std::string token = req.var_token();
 	std::string ip = req.var_ip();
@@ -350,7 +413,6 @@ HUB_PACKET_NOLOGIN(RECONNECT_REQ)
 	Hub::PostDB(dbQueueType, [Client, dbQueueType, frontId, frontSid, loginGen, channel, index, directPort,
 		machineId = std::move(machineId),
 		machineName = std::move(machineName),
-		email = std::move(email),
 		name = std::move(name),
 		token = std::move(token),
 		ip = std::move(ip)](MongoDB& db) mutable
@@ -421,7 +483,7 @@ HUB_PACKET_NOLOGIN(RECONNECT_REQ)
 		pNewPlayer->SetDBIndex(static_cast<DWORD>(index));
 		pNewPlayer->SetPair(frontId);
 		pNewPlayer->m_AliveTime = GetTickCount();
-		pNewPlayer->m_Email = !dbEmail.empty() ? dbEmail : email;
+		pNewPlayer->m_Email = dbEmail;	// 공유 카메라 권한이 이메일로 정해지므로, 앱이 보낸 값은 믿지 않는다 (게스트는 비어 있음)
 		pNewPlayer->m_Token = token;
 		pNewPlayer->m_Ip = ip;
 		pNewPlayer->m_DirectPort = directPort;

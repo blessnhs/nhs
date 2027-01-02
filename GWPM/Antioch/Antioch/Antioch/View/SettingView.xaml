@@ -52,7 +52,7 @@
                             </Grid>
                         </Border>
                         <VerticalStackLayout Grid.Column="1" Spacing="3" VerticalOptions="Center">
-                            <Label Text="Google 계정" FontSize="12" TextColor="#536679"/>
+                            <Label Text="계정" FontSize="12" TextColor="#536679"/>
                             <Label x:Name="accountLabel" FontSize="19" FontAttributes="Bold"
                                    TextColor="#14263B" MaxLines="1" LineBreakMode="TailTruncation"/>
                             <Label x:Name="accountStatus" FontSize="12"/>
@@ -61,6 +61,11 @@
                     <Button x:Name="loginbutton" Text="Google로 로그인" Clicked="login_btn"
                             BackgroundColor="#14263B" TextColor="White" FontAttributes="Bold"
                             CornerRadius="12" MinimumHeightRequest="44"/>
+                    <Button x:Name="guestButton" Text="게스트로 시작" Clicked="OnGuestClicked"
+                            BackgroundColor="#EDF2F7" TextColor="#14263B" FontAttributes="Bold"
+                            CornerRadius="12" MinimumHeightRequest="44"/>
+                    <Label x:Name="guestNote" FontSize="12" TextColor="#536679"
+                           Text="게스트는 Google 계정 없이 쓸 수 있습니다. 대화방은 이 기기의 게스트 계정에만 남고 Google 계정으로 옮겨지지 않습니다."/>
                     <Label x:Name="messageLabel" Text="{Binding Message}" IsVisible="False"
                            FontSize="13" TextColor="#536679"/>
                     <Button x:Name="googleAccountSettings" Text="Google 계정 설정" IsVisible="False"

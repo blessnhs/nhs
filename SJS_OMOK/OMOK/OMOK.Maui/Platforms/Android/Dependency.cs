@@ -32,8 +32,8 @@ public class Method_Android : IMethodExt
 
     public string MachineName() => Android.OS.Build.Model ?? "OMOK";
 
-    public void SwitchGoogleAccount()
+    public void SwitchAccount()
     {
-        MainActivity.activity?.SwitchGoogleAccount();
+        MainActivity.activity?.SwitchAccount();
     }
 }

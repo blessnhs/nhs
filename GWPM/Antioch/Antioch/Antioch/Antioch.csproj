@@ -31,6 +31,7 @@
     <Compile Include="..\..\..\..\HUB\PROTOCOL\CSharp\Enum.cs" Link="Network\Protocol\Enum.cs" />
     <Compile Include="..\..\..\..\HUB\PROTOCOL\CSharp\GSCLI.cs" Link="Network\Protocol\GSCLI.cs" />
     <Compile Include="..\..\..\..\HUB\PROTOCOL\CSharp\Structure.cs" Link="Network\Protocol\Structure.cs" />
+    <Compile Include="..\..\..\..\HUB\PROTOCOL\Client\GuestDevice.cs" Link="Network\GuestDevice.cs" />
     <EmbeddedResource Include="Resource\**\*.txt;Resource\**\*.png;Resource\**\*.jpg;Resource\**\*.gif" />
     <MauiIcon Include="Resources\AppIcon\antioch.png" />
     <MauiSplashScreen Include="Resources\Splash\antioch_splash.png" Color="#10243B" BaseSize="160,160" />

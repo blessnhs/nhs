@@ -106,7 +106,7 @@ public partial class LobbyPage : ContentPage
         {
             NameLabel.Text = "Guest";
             LevelBadgeLabel.Text = "-";
-            RecordLabel.Text = User.Locale != "ko" ? "Sign in with Google for Online" : "구글 로그인 후 온라인 대국 가능";
+            RecordLabel.Text = User.Locale != "ko" ? "Sign in to play online" : "로그인하면 온라인 대국 가능";
             AccountBtn.Text = User.Locale != "ko" ? "Sign In" : "로그인";
         }
 
@@ -257,7 +257,7 @@ public partial class LobbyPage : ContentPage
     {
         if (!User.IsLogin)
         {
-            DependencyService.Get<IMethodExt>()?.SwitchGoogleAccount();
+            DependencyService.Get<IMethodExt>()?.SwitchAccount();
             return;
         }
         await PopupNavigation.Instance.PushAsync(new ProfilePopup());
@@ -279,8 +279,8 @@ public partial class LobbyPage : ContentPage
 
         if (!User.IsLogin)
         {
-            DependencyService.Get<IMethodExt>()?.ShowToast("먼저 구글 로그인을 완료해 주세요.");
-            DependencyService.Get<IMethodExt>()?.SwitchGoogleAccount();
+            DependencyService.Get<IMethodExt>()?.ShowToast("먼저 로그인해 주세요.");
+            DependencyService.Get<IMethodExt>()?.SwitchAccount();
             return;
         }
 
@@ -316,8 +316,8 @@ public partial class LobbyPage : ContentPage
 
         if (!User.IsLogin)
         {
-            DependencyService.Get<IMethodExt>()?.ShowToast("먼저 구글 로그인을 완료해 주세요.");
-            DependencyService.Get<IMethodExt>()?.SwitchGoogleAccount();
+            DependencyService.Get<IMethodExt>()?.ShowToast("먼저 로그인해 주세요.");
+            DependencyService.Get<IMethodExt>()?.SwitchAccount();
             return;
         }
 

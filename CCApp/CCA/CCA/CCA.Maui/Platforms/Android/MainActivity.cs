@@ -119,6 +119,7 @@ namespace CCA.Droid
         private CancellationTokenSource signInCancellation;
         private TaskCompletionSource<Intent> driveAuthTcs;
         private bool startupSignInPending;
+        private bool loginChoiceOpen;
         private long googleTokenExpiry;
         private long lastRefreshAttemptMs;
 
@@ -180,12 +181,58 @@ namespace CCA.Droid
                 return;
 
             startupSignInPending = false;
-            _ = SignInAsync(false);
+            ShowLoginChoice(false);
         }
 
-        public void SwitchGoogleAccount()
+        public void SwitchAccount()
         {
-            RunOnUiThread(() => { _ = SignInAsync(true); });
+            RunOnUiThread(() => ShowLoginChoice(true));
+        }
+
+        private void ShowLoginChoice(bool switchAccount)
+        {
+            if (signInCancellation != null || loginChoiceOpen || IsFinishing || IsDestroyed)
+                return;
+
+            loginChoiceOpen = true;
+            var dialog = new AlertDialog.Builder(this)
+                .SetTitle("로그인")
+                .SetMessage("게스트는 Google 계정 없이 바로 쓸 수 있지만, 이 휴대폰에서 등록한 카메라만 볼 수 있습니다.\n\n" +
+                    "카메라 휴대폰과 보는 휴대폰을 따로 쓰려면 같은 Google 계정으로 로그인하세요.\n\n" +
+                    "게스트와 Google 계정의 카메라 목록은 서로 이어지지 않습니다.")
+                .SetPositiveButton("Google로 로그인", (_, _) => { _ = SignInAsync(switchAccount); })
+                .SetNegativeButton("게스트로 시작", (_, _) => StartGuest())
+                .Create();
+            dialog.DismissEvent += (_, _) => loginChoiceOpen = false;
+            dialog.Show();
+        }
+
+        // 이 기기의 게스트 계정으로 접속한다. 같은 기기면 전에 쓰던 게스트 계정이 이어진다.
+        private void StartGuest()
+        {
+            if (signInCancellation != null)
+                return;
+
+            NetProcess.IsActivate = false;
+            User.ClearSavedSession();
+            Interlocked.Exchange(ref googleTokenExpiry, 0);
+            NetProcess.client.ClearSocket();
+
+            User.Token = GuestDevice.LoginToken;
+            User.Uid = GuestDevice.Uid;
+            User.isSwitching = false;
+            CcaFirebaseMessagingService.FetchAndRegisterToken();
+            NetProcess.ResetReconnectBackoff();
+            NetProcess.IsActivate = true;
+        }
+
+        internal void RestartGuestAfterSessionInvalid()
+        {
+            RunOnUiThread(() =>
+            {
+                if (!IsFinishing && !IsDestroyed)
+                    StartGuest();
+            });
         }
 
         internal void ClearGoogleCredentialAfterAccountDelete()
@@ -229,7 +276,7 @@ namespace CCA.Droid
             {
                 if (signInCancellation != null || IsFinishing || IsDestroyed)
                     return;
-                _ = SignInAsync(false, refresh: false);
+                ShowLoginChoice(false);
             });
         }
 

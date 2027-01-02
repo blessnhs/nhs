@@ -14,6 +14,7 @@ namespace Antioch
         public static long? PlayerId;
         public static string ProfilePictureUri;
         public static bool IsPremium;
+        public static bool IsGuest;
 
         static public HashSet<int> RoomIdList = new HashSet<int>();
 

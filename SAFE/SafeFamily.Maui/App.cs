@@ -88,6 +88,13 @@ public sealed class App : Application
             Connect(null, idToken);
     }
 
+    /// <summary>구글 계정 없이 이 폰의 게스트 계정으로 로그인한다. 같은 폰이면 전에 쓰던 게스트 계정이 이어진다.</summary>
+    public Task SignInAsGuestAsync()
+    {
+        Connect(null, GuestDevice.LoginToken);
+        return Task.CompletedTask;
+    }
+
     public void SignOut(string? reason = null)
     {
         _step = Step.SignedOut;
@@ -215,10 +222,10 @@ public sealed class App : Application
         });
     }
 
-    private void Connect(Session? session, string? googleIdToken)
+    private void Connect(Session? session, string? loginToken)
     {
         _step = Step.SignedIn;
-        _hub.Start(session, googleIdToken);
+        _hub.Start(session, loginToken);
         ShowState();
     }
 

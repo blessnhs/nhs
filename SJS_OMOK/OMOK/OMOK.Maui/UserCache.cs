@@ -53,6 +53,7 @@ public static class User
 
     public static volatile bool LoginSuccess = false;
     public static volatile bool isSwitching = false;
+    public static bool IsGuest => Uid == GuestDevice.Uid;
     public static bool OnceVersionNotify = false;
 
     public static PlayerState state = PlayerState.None;

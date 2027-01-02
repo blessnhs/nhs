@@ -131,6 +131,8 @@ namespace CCA
 
         static public bool isSwitching = false;
 
+        static public bool IsGuest => Uid == GuestDevice.Uid;
+
 
         static public bool LoginSuccess = false;
 

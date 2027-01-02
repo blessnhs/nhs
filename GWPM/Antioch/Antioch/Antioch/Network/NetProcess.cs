@@ -32,6 +32,10 @@ namespace Antioch
         public static void QueueGoogleLogin(string subject, string token, long expires, string pictureUri) =>
             Volatile.Write(ref googleLogin, new GoogleLogin(subject, token, expires, pictureUri));
 
+        // 게스트도 같은 길로 로그인한다. 토큰 자리에 기기 키를 보내면 HUB 가 기기 ID 와 함께 계정을 찾는다.
+        public static void QueueGuestLogin() =>
+            QueueGoogleLogin(GuestDevice.Uid, GuestDevice.LoginToken, long.MaxValue, null);
+
         private static void TrySendGoogleLogin()
         {
             var login = Volatile.Read(ref googleLogin);
@@ -60,7 +64,7 @@ namespace Antioch
                 VarUid = login.Subject,
                 VarToken = login.Token,
                 VarCamName = DeviceInfo.Model,
-                VarMachineId = InstallationId,
+                VarMachineId = login.Subject == GuestDevice.Uid ? GuestDevice.MachineId : InstallationId,
                 VarIp = (socket.LocalEndPoint as IPEndPoint)?.Address.ToString() ?? "",
 #if ANDROID
                 VarDirectPort = DirectServer.Port
@@ -228,6 +232,7 @@ namespace Antioch
 
                                     User.PlayerId = res.HasVarPlayerId ? res.VarPlayerId : null;
                                     User.LoginSuccess = true;
+                                    User.IsGuest = sentGoogleLogin?.Subject == GuestDevice.Uid;
                                     User.IsPremium = res.VarIsPremium;
                                     User.CacheData.UserName = res.VarName;
                                     User.ProfilePictureUri = sentGoogleLogin?.PictureUri;
@@ -248,9 +253,12 @@ namespace Antioch
                                 }
                                 else
                                 {
+                                    string refused = sentGoogleLogin?.Subject == GuestDevice.Uid
+                                        ? "HUB에서 게스트 로그인을 승인하지 않았습니다."
+                                        : "HUB에서 Google 로그인을 승인하지 않았습니다.";
                                     Device.BeginInvokeOnMainThread(() =>
                                     {
-                                        mainpage.setting.UpdateLoginState("HUB에서 Google 로그인을 승인하지 않았습니다.");
+                                        mainpage.setting.UpdateLoginState(refused);
                                     });
 
                                     loginSocket = null;

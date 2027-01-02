@@ -53,16 +53,19 @@ namespace Antioch.View
         {
             bool connected = User.LoginSuccess;
             string name = User.CacheData.UserName;
-            accountLabel.Text = connected && !string.IsNullOrWhiteSpace(name) ? name : "Google 로그인";
+            accountLabel.Text = connected && !string.IsNullOrWhiteSpace(name) ? name : "로그인";
             accountInitial.Text = connected && !string.IsNullOrWhiteSpace(name)
                 ? System.Globalization.StringInfo.GetNextTextElement(name.Trim())
-                : "G";
+                : "?";
             accountPhoto.Source = connected ? ChatRoomUser.GooglePhoto(User.ProfilePictureUri) : null;
-            accountStatus.Text = connected ? "로그인됨" : "로그인 필요";
+            bool guest = connected && User.IsGuest;
+            accountStatus.Text = guest ? "게스트로 로그인됨" : connected ? "로그인됨" : "로그인 필요";
             accountStatus.TextColor = Color.FromArgb(connected ? "#226443" : "#536679");
-            loginbutton.IsVisible = !connected;
-            messageLabel.IsVisible = !connected && !string.IsNullOrWhiteSpace(vm.Message);
-            if (connected)
+            loginbutton.IsVisible = !connected || guest;
+            guestButton.IsVisible = !connected;
+            guestNote.IsVisible = !connected || guest;
+            messageLabel.IsVisible = (!connected || guest) && !string.IsNullOrWhiteSpace(vm.Message);
+            if (connected && !guest)
                 googleAccountSettings.IsVisible = false;
         }
 
@@ -117,6 +120,36 @@ namespace Antioch.View
 #endif
         }
 
+        private const string LoginMethodKey = "LoginMethod";
+
+        /// <summary>마지막에 고른 로그인 방법. 게스트면 GuestDevice.Uid, 구글이면 "google", 고른 적이 없으면 빈 문자열</summary>
+        internal static string LastLoginMethod
+        {
+            get => Preferences.Default.Get(LoginMethodKey, "");
+            private set => Preferences.Default.Set(LoginMethodKey, value);
+        }
+
+        /// <returns>고른 로그인 방법. 고르지 않고 닫으면 null</returns>
+        internal async Task<string> AskLoginMethodAsync()
+        {
+            const string google = "Google로 로그인";
+            const string guest = "게스트로 시작";
+            string choice = await App.Current.Windows[0].Page.DisplayActionSheetAsync("로그인 방법", "나중에", null, google, guest);
+            return choice == google ? "google" : choice == guest ? GuestDevice.Uid : null;
+        }
+
+        internal void SignInAsGuest()
+        {
+            if (User.LoginSuccess)
+                return;
+
+            LastLoginMethod = GuestDevice.Uid;
+            NetProcess.QueueGuestLogin();
+            UpdateLoginState("HUB에서 게스트 로그인 확인 중…");
+        }
+
+        private void OnGuestClicked(object sender, EventArgs e) => SignInAsGuest();
+
         private async void login_btn(object sender, EventArgs e)
         {
 #if ANDROID
@@ -127,7 +160,7 @@ namespace Antioch.View
 #if ANDROID
         internal async Task<bool> SignInWithGoogleAsync(System.Threading.CancellationToken token = default)
         {
-            if (User.LoginSuccess || !loginbutton.IsEnabled || token.IsCancellationRequested)
+            if ((User.LoginSuccess && !User.IsGuest) || !loginbutton.IsEnabled || token.IsCancellationRequested)
                 return false;
 
             loginbutton.IsEnabled = false;
@@ -137,6 +170,13 @@ namespace Antioch.View
                 var credential = await GoogleSignIn.RequestAsync(token);
                 token.ThrowIfCancellationRequested();
                 NetProcess.QueueGoogleLogin(credential.Subject, credential.Token, credential.Expires, credential.PictureUri);
+                LastLoginMethod = "google";
+                if (User.LoginSuccess && NetProcess.client.socket is { } guestConnection)
+                {
+                    // 게스트 접속을 끊으면, 다시 접속하면서 위에서 넣어 둔 구글 계정으로 로그인한다.
+                    User.RoomIdList.Clear();
+                    NetProcess.client.Disconnect(guestConnection);
+                }
                 UpdateLoginState("HUB에서 로그인 확인 중…");
                 return false;
             }

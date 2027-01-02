@@ -39,6 +39,18 @@ public class MainActivity : MauiAppCompatActivity
             return;
 
         startupSignInAttempted = true;
+        // 처음에만 묻고, 다음부터는 마지막에 고른 방법으로 로그인한다.
+        var method = Antioch.View.SettingView.LastLoginMethod;
+        if (string.IsNullOrEmpty(method))
+            method = await page.setting.AskLoginMethodAsync();
+        if (IsFinishing || IsDestroyed || string.IsNullOrEmpty(method))
+            return;
+        if (method == GuestDevice.Uid)
+        {
+            page.setting.SignInAsGuest();
+            return;
+        }
+
         bool needsAttention = await page.setting.SignInWithGoogleAsync(signInLifetime.Token);
         if (needsAttention && !IsFinishing && !IsDestroyed && ReferenceEquals(page.CurrentView(), page.lobby))
             page.LoadSetting();

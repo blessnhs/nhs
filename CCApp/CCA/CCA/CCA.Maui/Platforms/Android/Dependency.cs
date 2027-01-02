@@ -74,7 +74,7 @@ namespace DependencyHelper.Droid
 
         public void Logout()
         {
-            MainActivity.activity?.SwitchGoogleAccount();
+            MainActivity.activity?.SwitchAccount();
         }
 
         public void RestartApp()

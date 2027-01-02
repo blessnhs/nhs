@@ -65,7 +65,7 @@ public partial class SettingPage : ContentPage
 
     private void OnSwitchAccountClicked(object? sender, EventArgs e)
     {
-        DependencyService.Get<IMethodExt>()?.SwitchGoogleAccount();
+        DependencyService.Get<IMethodExt>()?.SwitchAccount();
     }
 
     private async void OnSendClicked(object? sender, EventArgs e)

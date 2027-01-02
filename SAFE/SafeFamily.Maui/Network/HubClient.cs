@@ -38,14 +38,14 @@ public sealed class HubClient(string host, int port, Func<string> machineId, Fun
     /// <summary>서버가 먼저 보낸 패킷 (번호, 본문)</summary>
     public event Action<int, byte[]>? Pushed;
 
-    /// <summary>저장된 세션 또는 구글 ID 토큰 중 하나로 접속을 시작한다.</summary>
-    public void Start(Session? session, string? googleIdToken)
+    /// <summary>저장된 세션 또는 로그인 토큰(구글 ID 토큰이나 GuestDevice.LoginToken) 중 하나로 접속을 시작한다.</summary>
+    public void Start(Session? session, string? loginToken)
     {
         Stop();
         var running = new CancellationTokenSource();
         lock (_lock)
             _running = running;
-        _ = Task.Run(() => RunAsync(session, googleIdToken, running.Token));
+        _ = Task.Run(() => RunAsync(session, loginToken, running.Token));
     }
 
     public void Stop()
@@ -105,7 +105,7 @@ public sealed class HubClient(string host, int port, Func<string> machineId, Fun
         }
     }
 
-    private async Task RunAsync(Session? session, string? googleIdToken, CancellationToken token)
+    private async Task RunAsync(Session? session, string? loginToken, CancellationToken token)
     {
         int failures = 0;
         while (!token.IsCancellationRequested)
@@ -117,10 +117,10 @@ public sealed class HubClient(string host, int port, Func<string> machineId, Fun
                 timeout.CancelAfter(LoginTimeout);
                 using var stream = await PacketStream.ConnectAsync(host, port, timeout.Token);
 
-                var (result, newSession) = await LoginAsync(stream, session, googleIdToken, timeout.Token);
+                var (result, newSession) = await LoginAsync(stream, session, loginToken, timeout.Token);
                 if (result == LoginResult.Refused)
                 {
-                    End("로그인이 만료됐습니다. 다시 로그인해 주세요.", token);
+                    End(loginToken != null ? "로그인하지 못했습니다. 다시 시도해 주세요." : "로그인이 만료됐습니다. 다시 로그인해 주세요.", token);
                     return;
                 }
                 if (result == LoginResult.Ok)
@@ -128,7 +128,7 @@ public sealed class HubClient(string host, int port, Func<string> machineId, Fun
                     timeout.CancelAfter(Timeout.InfiniteTimeSpan);
                     failures = 0;
                     session = newSession;
-                    googleIdToken = null;
+                    loginToken = null;
                     if (!token.IsCancellationRequested)
                         SignedIn?.Invoke(newSession!);
                     await ReceiveUntilKickedAsync(stream, token);
@@ -151,7 +151,7 @@ public sealed class HubClient(string host, int port, Func<string> machineId, Fun
 
     private enum LoginResult { Ok, Retry, Refused }
 
-    private async Task<(LoginResult, Session?)> LoginAsync(PacketStream stream, Session? session, string? googleIdToken, CancellationToken token)
+    private async Task<(LoginResult, Session?)> LoginAsync(PacketStream stream, Session? session, string? loginToken, CancellationToken token)
     {
         await stream.WriteAsync((int)PROTOCOL.IdPktVersionReq, new VERSION_REQ(), token);
         await ReadReplyAsync(stream, (int)PROTOCOL.IdPktVersionRes, token);
@@ -159,12 +159,12 @@ public sealed class HubClient(string host, int port, Func<string> machineId, Fun
         await stream.WriteAsync((int)CHANNEL_PROTOCOL.IdPktChannelEnterReq,
             new CHANNEL_ENTER_REQ { VarChannelId = (int)CHANNEL_ID.ChannelSafe }, token);
 
-        if (googleIdToken != null)
+        if (loginToken != null)
         {
             await stream.WriteAsync((int)PROTOCOL.IdPktLoginReq, new LOGIN_REQ
             {
-                VarUid = "",  // 필수 필드지만 HUB 는 토큰에서 확인한 계정만 쓴다
-                VarToken = googleIdToken,
+                VarUid = "",  // 필수 필드지만 HUB 는 토큰으로 확인한 계정만 쓴다
+                VarToken = loginToken,
                 VarMachineId = machineId(),
                 VarCamName = machineName(),
                 VarIp = "",
